@@ -27,7 +27,7 @@ fn path_strategy() -> impl Strategy<Value = String> {
     ]
 }
 
-fn diff_line_strategy(secret: &str) -> impl Strategy<Value = (LineKind, String)> {
+fn diff_line_strategy(secret: &str) -> impl Strategy<Value = (LineKind, String)> + use<> {
     let secret = secret.to_owned();
     prop_oneof![
         3 => Just((LineKind::Context, "fn main() {}".to_owned())),
@@ -47,7 +47,7 @@ fn diff_line_strategy(secret: &str) -> impl Strategy<Value = (LineKind, String)>
     ]
 }
 
-fn diff_strategy(secret: &str) -> impl Strategy<Value = Diff> {
+fn diff_strategy(secret: &str) -> impl Strategy<Value = Diff> + use<> {
     (
         prop::collection::vec(path_strategy(), 0..6),
         prop::collection::vec(diff_line_strategy(secret), 0..12),
