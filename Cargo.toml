@@ -1,0 +1,46 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/hallmark-core",
+    "crates/hallmark-git",
+    "crates/hallmark-jj",
+    "crates/hallmark-forge",
+    "crates/hallmark-review",
+    "crates/hallmark-agent",
+    "crates/hallmark-cli",
+    "crates/hallmark-app",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/HuntedRaven7/Hallmark"
+rust-version = "1.100.1"
+
+[workspace.dependencies]
+hallmark-core = { path = "crates/hallmark-core" }
+hallmark-git = { path = "crates/hallmark-git" }
+hallmark-jj = { path = "crates/hallmark-jj" }
+hallmark-forge = { path = "crates/hallmark-forge" }
+hallmark-review = { path = "crates/hallmark-review" }
+hallmark-agent = { path = "crates/hallmark-agent" }
+hallmark-app = { path = "crates/hallmark-app" }
+
+# Rune is pre-release: every Rune dependency in this workspace must inherit this single
+# `(git URL, rev)` pair. Verified by scripts/check_rune_pins.py in CI.
+rune = { git = "https://github.com/anomalyco/rune", rev = "c62320682976b6886bfdcc3145913c95ab4bb96e" }
+rune-fs-watch = { git = "https://github.com/anomalyco/rune", rev = "c62320682976b6886bfdcc3145913c95ab4bb96e" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "warn"
+
+# M0 crates are stubs; crates will adopt their dependencies as milestones land.
+[workspace.lints.cargo]
+unused_dependencies = "allow"
+unused_workspace_dependencies = "allow"

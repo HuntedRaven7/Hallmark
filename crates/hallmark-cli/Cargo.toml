@@ -1,0 +1,18 @@
+[package]
+name = "hallmark-cli"
+description = "The `hallmark` command-line interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "hallmark"
+path = "src/main.rs"
+
+[dependencies]
+hallmark-core.workspace = true
+
+[lints]
+workspace = true
