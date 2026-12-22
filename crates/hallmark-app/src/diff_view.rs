@@ -14,8 +14,9 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use hallmark_core::diff::{
-    Diff, DiffLine as CoreDiffLine, FileDiff, FileStatus, Hunk, LineKind, Rename,
+use hallmark_core::{
+    BinaryDiff, Diff, DiffLine as CoreDiffLine, FileDiff, FileStatus, Hunk, LineKind, LineRange,
+    Rename,
 };
 use rune::tok::{self, space, type_};
 use rune::{
@@ -282,8 +283,8 @@ impl DiffViewerState {
                     hunks.push(h);
                 }
                 current = Some(Hunk {
-                    old_range: hallmark_core::diff::LineRange::new(old_start, 0),
-                    new_range: hallmark_core::diff::LineRange::new(new_start, 0),
+                    old_range: LineRange::new(old_start, 0),
+                    new_range: LineRange::new(new_start, 0),
                     header: Some(line.text.clone()),
                     lines: Vec::new(),
                 });
@@ -300,8 +301,8 @@ impl DiffViewerState {
                 _ => LineKind::Context,
             };
             let h = current.get_or_insert_with(|| Hunk {
-                old_range: hallmark_core::diff::LineRange::new(old_start, 0),
-                new_range: hallmark_core::diff::LineRange::new(new_start, 0),
+                old_range: LineRange::new(old_start, 0),
+                new_range: LineRange::new(new_start, 0),
                 header: None,
                 lines: Vec::new(),
             });
@@ -691,7 +692,7 @@ fn format_line(raw: &str, options: &DiffOptions) -> (String, Vec<usize>) {
     };
     let mut display = String::with_capacity(body.len() + 8);
     let mut map = Vec::with_capacity(raw.len() + 1);
-    for (offset, ch) in body.char_indices() {
+    for ch in body.chars() {
         map.push(display.len());
         match ch {
             '\t' if options.show_whitespace => display.push('→'),
@@ -1086,10 +1087,10 @@ fn render_row(s: &State, i: usize) -> El {
     let red = tok::accent(0, true);
     let green = tok::accent(3, true);
     let opts = &s.diff_view.options;
-    let Some(row) = s.diff_view.row(i) else {
+    let Some(diff_row) = s.diff_view.row(i) else {
         return row().h(ROW_HEIGHT);
     };
-    let anchor = row.anchor().clone();
+    let anchor = diff_row.anchor().clone();
     let marker = s.diff_view.annotation_marker(&anchor);
     let selected = s
         .diff_view
@@ -1114,7 +1115,7 @@ fn render_row(s: &State, i: usize) -> El {
         .focusable(true)
         .on_press(move |st: &mut State, _: &mut Tx| st.diff_view.select_anchor(anchor.clone()));
 
-    match row {
+    match diff_row {
         DiffRow::FileHeader {
             path,
             status,
@@ -1247,7 +1248,7 @@ fn render_row(s: &State, i: usize) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hallmark_core::diff::{BinaryDiff, LineRange, Rename};
+    use hallmark_core::{BinaryDiff, LineRange, Rename};
 
     fn hunk(raw: &[(LineKind, &str)]) -> Hunk {
         Hunk::from_parts(1, 1, Some("@@ -1,2 +1,2 @@".to_owned()), raw)

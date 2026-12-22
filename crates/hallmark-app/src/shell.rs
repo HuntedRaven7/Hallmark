@@ -3,7 +3,7 @@
 use rune::tok::{self, space, type_};
 use rune::{
     App, AppSpec, Chord, ChordKey, ChordMod, Color, Cx, El, Env, Key, KeyEvent, KeyPlatform, Mods,
-    Tx, col, el, row, text, text_input,
+    ScrollSpec, Tx, col, el, row, text, text_input,
 };
 
 use crate::State;
@@ -423,7 +423,7 @@ fn nav_button(
     })
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
+fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(true);
     let accent = tok::accent(2, true);
     let count = s.lines.len();
