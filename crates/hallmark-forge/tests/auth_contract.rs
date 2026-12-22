@@ -132,7 +132,7 @@ async fn device_flow_requests_only_public_client_id_and_minimal_scopes() {
         );
         assert!(!body.to_ascii_lowercase().contains("secret"));
         for (name, value) in &request.headers {
-            assert!(!name.to_ascii_lowercase().contains("secret"));
+            assert!(!name.as_str().to_ascii_lowercase().contains("secret"));
             assert!(!value.to_str().unwrap_or_default().contains("client_secret"));
         }
     }
@@ -299,11 +299,11 @@ async fn gh_config_import_contract_is_read_only_and_secret_free() {
     assert!(!json.contains(GH_CONFIG_TOKEN));
     assert!(!json.contains("gho_fixture_bob"));
 
-    let creds = ForgeCredentials::new(
+    let creds = Arc::new(ForgeCredentials::new(
         Arc::new(MemoryCredentialStore::new()),
         Arc::new(NoopCredentialObserver),
-    );
-    let accounts = AccountStore::new(Arc::new(creds.clone()));
+    ));
+    let accounts = AccountStore::new(Arc::clone(&creds));
     let imported = accounts.import_gh(&importer).await.unwrap();
     assert_eq!(imported.len(), 2);
     assert_eq!(

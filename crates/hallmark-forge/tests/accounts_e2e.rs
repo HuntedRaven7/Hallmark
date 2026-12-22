@@ -82,7 +82,7 @@ async fn mount_sign_in(server: &MockServer, login: &str, token: &str) {
             "expires_in": 900,
             "interval": 0
         })))
-        .mount(&server)
+        .mount(server)
         .await;
     Mock::given(method("POST"))
         .and(path("/login/oauth/access_token"))
@@ -91,7 +91,7 @@ async fn mount_sign_in(server: &MockServer, login: &str, token: &str) {
             "token_type": "bearer",
             "scope": "read:user,repo"
         })))
-        .mount(&server)
+        .mount(server)
         .await;
     Mock::given(method("GET"))
         .and(path("/user"))
@@ -100,7 +100,7 @@ async fn mount_sign_in(server: &MockServer, login: &str, token: &str) {
             "login": login,
             "id": 1
         })))
-        .mount(&server)
+        .mount(server)
         .await;
 }
 
@@ -218,7 +218,7 @@ async fn end_to_end_sign_in_import_switch_and_repo_account_mapping() {
             .and(header("authorization", &format!("Bearer {expected_token}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([{"number": 7}])))
             .expect(1)
-            .mount(&server)
+            .mount(server)
             .await;
         let (info, token) = accounts
             .token_for_remote(&remote(repo_url))

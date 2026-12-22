@@ -19,8 +19,8 @@ pub use device_flow::{
     DevicePollOutcome, GitHubDeviceFlow, SignedInAccount,
 };
 pub use gh_import::{
-    GhAccountCandidate, GhAccountPreview, GhCliOutput, GhCliRunner, GhHostConfig, GhImportError,
-    GhImportPreview, GhImporter, GhStatusEntry, GhTokenSource, ProcessGhCliRunner,
+    FnGhCliRunner, GhAccountCandidate, GhAccountPreview, GhCliOutput, GhCliRunner, GhHostConfig,
+    GhImportError, GhImportPreview, GhImporter, GhStatusEntry, GhTokenSource, ProcessGhCliRunner,
     parse_gh_auth_status, parse_gh_hosts_yaml,
 };
 pub use scopes::{GitHubScope, ScopeProfile, ScopeRequest};
