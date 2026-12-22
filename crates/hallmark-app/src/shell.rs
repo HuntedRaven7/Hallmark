@@ -319,17 +319,17 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn is_text_editing_key(ev: &KeyEvent) -> bool {
-    match &ev.key {
+    matches!(
+        ev.key,
         Key::Text(_)
-        | Key::Backspace
-        | Key::Delete
-        | Key::Left
-        | Key::Right
-        | Key::Home
-        | Key::End => true,
-        Key::Command('a' | 'c' | 'v' | 'x' | 'z' | 'y') => true,
-        _ => false,
-    }
+            | Key::Backspace
+            | Key::Delete
+            | Key::Left
+            | Key::Right
+            | Key::Home
+            | Key::End
+            | Key::Command('a' | 'c' | 'v' | 'x' | 'z' | 'y')
+    )
 }
 
 /// The Rune app spec used by both the windowed binary and headless tooling.

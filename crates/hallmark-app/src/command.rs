@@ -467,21 +467,24 @@ mod tests {
         for command in registry.commands() {
             assert!(registry.keymap().binding(command.id).is_some());
         }
+        type Handler = fn(&mut State, &mut Tx);
         assert_eq!(
-            registry.get("palette.open").map(|c| c.run as usize),
-            Some(command_palette as usize)
+            registry.get("palette.open").map(|c| c.run as Handler),
+            Some(command_palette as Handler)
         );
         assert_eq!(
-            registry.get("shell.focus_next").map(|c| c.run as usize),
-            Some(focus_next as usize)
+            registry.get("shell.focus_next").map(|c| c.run as Handler),
+            Some(focus_next as Handler)
         );
         assert_eq!(
-            registry.get("shell.focus_previous").map(|c| c.run as usize),
-            Some(focus_previous as usize)
+            registry
+                .get("shell.focus_previous")
+                .map(|c| c.run as Handler),
+            Some(focus_previous as Handler)
         );
         assert_eq!(
-            registry.get("view.history").map(|c| c.run as usize),
-            Some(open_history as usize)
+            registry.get("view.history").map(|c| c.run as Handler),
+            Some(open_history as Handler)
         );
     }
 }
