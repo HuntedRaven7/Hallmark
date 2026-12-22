@@ -162,7 +162,14 @@ async fn token_revocation_clears_storage_on_success_and_failure() {
         .mount(&server)
         .await;
 
-    let client = ForgeHttpClient::new(HttpConfig::default()).unwrap();
+    let client = ForgeHttpClient::new(HttpConfig {
+        retry: hallmark_forge::http::RetryPolicy {
+            max_retries: 0,
+            ..Default::default()
+        },
+        ..HttpConfig::default()
+    })
+    .unwrap();
     let endpoint = RevocationEndpoint {
         url: format!("{}/oauth/revoke", server.uri()),
         method: reqwest::Method::DELETE,
