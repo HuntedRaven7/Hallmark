@@ -390,6 +390,24 @@ impl fmt::Display for Capability {
     }
 }
 
+impl From<Capability> for String {
+    fn from(cap: Capability) -> Self {
+        cap.name().to_owned()
+    }
+}
+
+impl From<VcsCapability> for String {
+    fn from(cap: VcsCapability) -> Self {
+        cap.name().to_owned()
+    }
+}
+
+impl From<ForgeCapability> for String {
+    fn from(cap: ForgeCapability) -> Self {
+        cap.name().to_owned()
+    }
+}
+
 impl From<VcsCapability> for Capability {
     fn from(cap: VcsCapability) -> Self {
         Self::Vcs(cap)

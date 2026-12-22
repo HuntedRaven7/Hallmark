@@ -5,6 +5,7 @@
 //! construction.
 
 use proptest::{collection::vec, prelude::*};
+use serde::{Deserialize, Serialize};
 
 use super::super::*;
 
@@ -133,7 +134,7 @@ fn arb_line_text() -> impl Strategy<Value = String> {
     "[a-zA-Z0-9 -]{0,12}\r?"
 }
 
-fn arb_id<T: From<String>>() -> impl Strategy<Value = T> {
+fn arb_id<T: From<String> + std::fmt::Debug>() -> impl Strategy<Value = T> {
     arb_string().prop_map(T::from)
 }
 
@@ -246,28 +247,38 @@ fn arb_file_diff() -> BoxedStrategy<FileDiff> {
                     mode_change_only: false,
                 })
                 .boxed();
+
+                let renamed_path = path.clone();
+                let renamed_from = from.clone();
+                let renamed_hunks = hunks.clone();
                 let renamed = (
                     prop::sample::select(vec![FileStatus::Renamed, FileStatus::Copied]),
                     any::<bool>(),
                 )
                     .prop_map(move |(status, mode_only)| FileDiff {
-                        path: path.clone(),
+                        path: renamed_path.clone(),
                         status,
                         old_mode,
                         new_mode,
-                        rename: from.as_ref().map(|from| Rename {
+                        rename: renamed_from.as_ref().map(|from| Rename {
                             from: from.clone(),
-                            to: path.clone(),
+                            to: renamed_path.clone(),
                             similarity,
                         }),
                         binary: None,
-                        hunks: if mode_only { vec![] } else { hunks.clone() },
+                        hunks: if mode_only {
+                            vec![]
+                        } else {
+                            renamed_hunks.clone()
+                        },
                         mode_change_only: mode_only,
                     })
                     .boxed();
+
+                let binary_path = path.clone();
                 let binary = arb_binary_diff()
                     .prop_map(move |binary| FileDiff {
-                        path: path.clone(),
+                        path: binary_path.clone(),
                         status: FileStatus::Modified,
                         old_mode,
                         new_mode,
@@ -277,8 +288,9 @@ fn arb_file_diff() -> BoxedStrategy<FileDiff> {
                         mode_change_only: false,
                     })
                     .boxed();
+
                 let mode_only = Just(FileDiff {
-                    path: path.clone(),
+                    path,
                     status: FileStatus::TypeChange,
                     old_mode,
                     new_mode,
@@ -288,6 +300,7 @@ fn arb_file_diff() -> BoxedStrategy<FileDiff> {
                     mode_change_only: true,
                 })
                 .boxed();
+
                 prop_oneof![text, renamed, binary, mode_only].prop_map(move |mut file| {
                     if force_metadata && file.binary.is_none() && file.hunks.is_empty() {
                         file.mode_change_only = true;
@@ -441,37 +454,29 @@ fn arb_conflict() -> impl Strategy<Value = Conflict> {
 
 fn arb_change() -> impl Strategy<Value = Change> {
     (
-        arb_id::<ChangeId>(),
-        proptest::option::of(arb_id::<CommitId>()),
-        vec(arb_id::<CommitId>(), 0..3),
-        arb_change_kind(),
-        arb_change_status(),
-        arb_string(),
-        arb_string(),
-        proptest::option::of(arb_author()),
-        proptest::option::of(-1_800_000_000_000i64..2_000_000_000_000),
-        vec(arb_bookmark(), 0..2),
-        vec(arb_branch(), 0..2),
-        arb_diff(),
-        any::<bool>(),
-        any::<bool>(),
+        (
+            arb_id::<ChangeId>(),
+            proptest::option::of(arb_id::<CommitId>()),
+            vec(arb_id::<CommitId>(), 0..3),
+            arb_change_kind(),
+            arb_change_status(),
+            arb_string(),
+            arb_string(),
+        ),
+        (
+            proptest::option::of(arb_author()),
+            proptest::option::of(-1_800_000_000_000i64..2_000_000_000_000),
+            vec(arb_bookmark(), 0..2),
+            vec(arb_branch(), 0..2),
+            arb_diff(),
+            any::<bool>(),
+            any::<bool>(),
+        ),
     )
         .prop_map(
             |(
-                id,
-                commit_id,
-                parents,
-                kind,
-                status,
-                title,
-                description,
-                author,
-                timestamp,
-                bookmarks,
-                branches,
-                diff,
-                is_working_copy,
-                has_conflicts,
+                (id, commit_id, parents, kind, status, title, description),
+                (author, timestamp, bookmarks, branches, diff, is_working_copy, has_conflicts),
             )| Change {
                 id,
                 commit_id,
@@ -595,47 +600,45 @@ fn arb_reviewer() -> impl Strategy<Value = Reviewer> {
 
 fn arb_pull_request() -> impl Strategy<Value = PullRequest> {
     (
-        arb_id::<String>(),
-        1u64..10_000,
-        arb_string(),
-        arb_string(),
-        arb_review_state(),
-        arb_author(),
-        arb_string(),
-        arb_string(),
-        proptest::option::of(arb_string()),
-        arb_id::<CommitId>(),
-        arb_id::<CommitId>(),
-        "https://[a-z0-9.-]+/[a-z0-9_/-]+",
-        any::<bool>(),
-        proptest::option::of(any::<bool>()),
-        vec(arb_reviewer(), 0..3),
-        vec(arb_comment(), 0..3),
-        vec(arb_check_run(), 0..3),
-        proptest::option::of(-1_800_000_000_000i64..2_000_000_000_000),
-        arb_diff(),
+        (
+            arb_id::<String>(),
+            1u64..10_000,
+            arb_string(),
+            arb_string(),
+            arb_review_state(),
+            arb_author(),
+            arb_string(),
+            arb_string(),
+            proptest::option::of(arb_string()),
+            arb_id::<CommitId>(),
+        ),
+        (
+            arb_id::<CommitId>(),
+            "https://[a-z0-9.-]+/[a-z0-9_/-]+",
+            any::<bool>(),
+            proptest::option::of(any::<bool>()),
+            vec(arb_reviewer(), 0..3),
+            vec(arb_comment(), 0..3),
+            vec(arb_check_run(), 0..3),
+            proptest::option::of(-1_800_000_000_000i64..2_000_000_000_000),
+            arb_diff(),
+        ),
     )
         .prop_map(
             |(
-                id,
-                number,
-                title,
-                body,
-                state,
-                author,
-                source_branch,
-                target_branch,
-                source_repo,
-                base_commit,
-                head_commit,
-                url,
-                draft,
-                mergeable,
-                reviewers,
-                comments,
-                checks,
-                updated_at,
-                diff,
+                (
+                    id,
+                    number,
+                    title,
+                    body,
+                    state,
+                    author,
+                    source_branch,
+                    target_branch,
+                    source_repo,
+                    base_commit,
+                ),
+                (head_commit, url, draft, mergeable, reviewers, comments, checks, updated_at, diff),
             )| PullRequest {
                 id,
                 number,
@@ -685,69 +688,77 @@ struct DomainFixture {
 
 fn arb_domain_fixture() -> impl Strategy<Value = DomainFixture> {
     (
-        arb_repo(),
-        arb_change(),
-        arb_diff(),
-        arb_diff_line(),
-        arb_line_range(),
-        arb_diff_stats(),
-        arb_branch(),
-        arb_bookmark(),
-        arb_worktree(),
-        arb_operation(),
-        arb_conflict(),
-        arb_capability_set(),
-        arb_pull_request(),
-        arb_comment(),
-        arb_check_run(),
         (
-            arb_string(),
-            0usize..10,
-            proptest::option::of(vec(0usize..20, 0..5)),
-        ),
-        prop_oneof![
-            Just(ConflictResolution::Ours),
-            Just(ConflictResolution::Theirs),
-            Just(ConflictResolution::Base),
-            Just(ConflictResolution::Both),
-            arb_string().prop_map(ConflictResolution::Custom),
-        ],
-        (
-            arb_string(),
-            proptest::option::of(arb_string()),
-            proptest::option::of(1u64..10_000),
-            proptest::option::of(arb_diff_side()),
-            proptest::option::of(arb_string()),
-            proptest::option::of(arb_string()),
+            arb_repo(),
+            arb_change(),
+            arb_diff(),
+            arb_diff_line(),
+            arb_line_range(),
+            arb_diff_stats(),
+            arb_branch(),
+            arb_bookmark(),
+            arb_worktree(),
+            arb_operation(),
         ),
         (
-            proptest::option::of(arb_review_state()),
-            proptest::option::of(arb_string()),
-            proptest::option::of(arb_string()),
-            proptest::option::of(0usize..100),
+            arb_conflict(),
+            arb_capability_set(),
+            arb_pull_request(),
+            arb_comment(),
+            arb_check_run(),
+            (
+                arb_string(),
+                0usize..10,
+                proptest::option::of(vec(0usize..20, 0..5)),
+            ),
+            prop_oneof![
+                Just(ConflictResolution::Ours),
+                Just(ConflictResolution::Theirs),
+                Just(ConflictResolution::Base),
+                Just(ConflictResolution::Both),
+                arb_string().prop_map(ConflictResolution::Custom),
+            ],
+            (
+                arb_string(),
+                proptest::option::of(arb_string()),
+                proptest::option::of(1u64..10_000),
+                proptest::option::of(arb_diff_side()),
+                proptest::option::of(arb_string()),
+                proptest::option::of(arb_string()),
+            ),
+            (
+                proptest::option::of(arb_review_state()),
+                proptest::option::of(arb_string()),
+                proptest::option::of(arb_string()),
+                proptest::option::of(0usize..100),
+            ),
         ),
     )
         .prop_map(
             |(
-                repo,
-                change,
-                diff,
-                diff_line,
-                line_range,
-                diff_stats,
-                branch,
-                bookmark,
-                worktree,
-                operation,
-                conflict,
-                capability_set,
-                pull_request,
-                comment,
-                check_run,
-                (path, hunk_index, line_indices),
-                conflict_resolution,
-                (body, new_path, line, side, thread_id, suggestion),
-                (state, author, assigned_to, limit),
+                (
+                    repo,
+                    change,
+                    diff,
+                    diff_line,
+                    line_range,
+                    diff_stats,
+                    branch,
+                    bookmark,
+                    worktree,
+                    operation,
+                ),
+                (
+                    conflict,
+                    capability_set,
+                    pull_request,
+                    comment,
+                    check_run,
+                    (path, hunk_index, line_indices),
+                    conflict_resolution,
+                    (body, new_path, line, side, thread_id, suggestion),
+                    (state, author, assigned_to, limit),
+                ),
             )| DomainFixture {
                 repo,
                 change,
@@ -871,7 +882,7 @@ proptest! {
     fn hunk_reversal_is_an_involution(hunk in arb_hunk()) {
         let reversed = hunk.reversed();
         prop_assert!(reversed.validate().is_ok());
-        prop_assert_eq!(reversed.reversed(), hunk);
+        prop_assert_eq!(reversed.reversed(), hunk.clone());
         prop_assert_eq!(reversed.additions(), hunk.deletions());
         prop_assert_eq!(reversed.deletions(), hunk.additions());
         prop_assert_eq!(reversed.old_lines(), hunk.new_lines());

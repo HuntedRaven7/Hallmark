@@ -299,7 +299,7 @@ impl Hunk {
         if old_lines.len() != self.old_range.count as usize
             || lines[start..end]
                 .iter()
-                .zip(old_lines)
+                .zip(old_lines.iter().copied())
                 .any(|(actual, expected)| actual != expected)
         {
             return Err(CoreError::InvalidDiff(

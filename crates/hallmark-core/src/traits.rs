@@ -13,9 +13,9 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Bookmark, Branch, CapabilitySet, Change, ChangeId, Comment, Conflict, Diff, ForgeCapabilities,
+    Bookmark, Branch, CapabilitySet, Change, ChangeId, Comment, Conflict, Diff, ForgeCapability,
     ForgeKind, NewComment, Operation, OperationId, PullRequest, PullRequestFilter, RefName, Remote,
-    Repo, RepoId, Result, ReviewEvent, VcsCapabilities, Worktree, capabilities::Capability,
+    Repo, RepoId, Result, ReviewEvent, VcsCapability, Worktree, capabilities::Capability,
     forge::CheckRun, model::ConflictSide,
 };
 
