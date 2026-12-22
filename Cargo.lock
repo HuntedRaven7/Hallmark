@@ -248,6 +248,11 @@ name = "hallmark-review"
 version = "0.0.1"
 dependencies = [
  "hallmark-core",
+ "hallmark-test",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

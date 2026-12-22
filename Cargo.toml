@@ -27,6 +27,7 @@ hallmark-forge = { path = "crates/hallmark-forge" }
 hallmark-review = { path = "crates/hallmark-review" }
 hallmark-agent = { path = "crates/hallmark-agent" }
 hallmark-app = { path = "crates/hallmark-app" }
+hallmark-test = { path = "crates/hallmark-test" }
 
 # Shared domain model dependencies.
 serde = { version = "1", features = ["derive"] }
