@@ -333,7 +333,7 @@ async fn explicit_proxy_routes_requests_through_configured_proxy() {
         ..fast_config()
     };
     let client = ForgeHttpClient::new(config).unwrap();
-    let result: HttpResponse<serde_json::Value> = client
+    let result: serde_json::Value = client
         .get("http://forge.invalid/api/proxy-check")
         .await
         .unwrap()
