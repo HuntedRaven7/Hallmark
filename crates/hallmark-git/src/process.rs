@@ -165,6 +165,8 @@ pub struct CommandSpec {
     pub args: Vec<OsString>,
     pub cwd: PathBuf,
     pub env: Vec<(OsString, OsString)>,
+    /// Optional bytes written to the child's stdin (defaults to `/dev/null`).
+    pub stdin: Option<Vec<u8>>,
     /// Optional sink receiving each line of stderr as it is produced (for progress).
     pub stderr_sink: Option<mpsc::Sender<String>>,
 }
@@ -183,6 +185,7 @@ impl CommandSpec {
             args: args.into_iter().map(Into::into).collect(),
             cwd: cwd.into(),
             env: Vec::new(),
+            stdin: None,
             stderr_sink: None,
         }
     }
@@ -206,6 +209,13 @@ impl CommandSpec {
         V: Into<OsString>,
     {
         self.env.push((key.into(), value.into()));
+        self
+    }
+
+    /// Provide bytes to write to the child's stdin.
+    #[must_use]
+    pub fn with_stdin(mut self, bytes: impl Into<Vec<u8>>) -> Self {
+        self.stdin = Some(bytes.into());
         self
     }
 
@@ -323,7 +333,7 @@ impl Wake for ThreadWaker {
 }
 
 /// Minimal single-threaded executor for callers that need a blocking wait.
-fn block_on<F: Future>(future: F) -> F::Output {
+pub fn block_on<F: Future>(future: F) -> F::Output {
     let mut future = Box::pin(future);
     let waker = Waker::from(Arc::new(ThreadWaker(thread::current())));
     let mut cx = Context::from_waker(&waker);
@@ -522,8 +532,22 @@ fn execute_command(spec: CommandSpec, cancel: &CancelToken) -> Result<CommandOut
             GitError::Io(err)
         }
     })?;
+    let mut stdin = child.stdin.take();
     let stdout = child.stdout.take().expect("stdout is piped");
     let stderr = child.stderr.take().expect("stderr is piped");
+
+    let input = spec.stdin.clone();
+    let stdin_thread = input.map(|bytes| {
+        thread::spawn(move || -> std::io::Result<()> {
+            use std::io::Write;
+            let mut stdin = stdin;
+            if let Some(stdin) = stdin.as_mut() {
+                stdin.write_all(&bytes)?;
+                stdin.flush()?;
+            }
+            Ok(())
+        })
+    });
 
     let sink = spec.stderr_sink.clone();
     let cancel_reader = cancel.clone();
@@ -554,6 +578,9 @@ fn execute_command(spec: CommandSpec, cancel: &CancelToken) -> Result<CommandOut
     });
 
     let status = wait_or_kill(&mut child, cancel)?;
+    if let Some(handle) = stdin_thread {
+        let _ = handle.join();
+    }
     let stdout = stdout_thread
         .join()
         .unwrap_or_else(|_| Ok(Vec::new()))

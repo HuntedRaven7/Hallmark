@@ -18,7 +18,7 @@ pub enum GitError {
 
     /// A repository of the given VCS kind was found, but its CLI is not installed.
     #[error(
-        "{kind} repository detected at {path}, but `{binary}` is not available on PATH; install {binary} to work with this repository"
+        "{kind:?} repository detected at {path}, but `{binary}` is not available on PATH; install {binary} to work with this repository"
     )]
     VcsBinaryMissing {
         kind: VcsKind,

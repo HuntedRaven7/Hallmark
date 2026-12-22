@@ -94,6 +94,9 @@ pub struct Status {
     /// Short HEAD branch name, if available.
     pub head: Option<String>,
     pub is_bare: bool,
+    /// Diagnostic message when status could not be computed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     /// Time spent computing this status snapshot.
     #[serde(skip)]
     pub elapsed: Duration,
@@ -185,6 +188,7 @@ pub fn status_for(repo: &gix::Repository) -> Result<Status> {
             entries: Vec::new(),
             head,
             is_bare,
+            error: None,
             elapsed: started.elapsed(),
         });
     }
@@ -256,6 +260,7 @@ pub fn status_for(repo: &gix::Repository) -> Result<Status> {
         entries: entries.into_values().collect(),
         head,
         is_bare,
+        error: None,
         elapsed: started.elapsed(),
     })
 }
