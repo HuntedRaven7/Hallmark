@@ -282,7 +282,7 @@ fn process_pool_runs_hooks_and_credential_helpers() {
         let config = repo
             .git(["config", "--local", "--get", "credential.helper"])
             .expect("read credential helper");
-        assert!(config.stdout_utf8().contains("cred-helper-ran.txt"));
+        assert!(config.stdout.contains("cred-helper-ran.txt"));
     });
 }
 
@@ -404,7 +404,7 @@ fn stage_unstage_stage_all_discard_and_undo() {
         );
 
         // Untracked file discard is recoverable too.
-        let snapshot = backend
+        let _snapshot = backend
             .discard_file(&id, "new.txt", DiscardApproval::Confirmed)
             .await
             .expect("discard untracked");
