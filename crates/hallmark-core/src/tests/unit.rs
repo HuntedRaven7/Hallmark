@@ -189,7 +189,9 @@ fn diff_stats_and_validation_cover_binary_renames_modes_and_hunks() {
     assert_eq!(reversed.validate(), Ok(()));
     assert_eq!(reversed.additions(), 1);
     assert_eq!(reversed.deletions(), 2);
-    assert_eq!(reversed.reversed(), text_hunk);
+    let mut without_header = text_hunk.clone();
+    without_header.header = None;
+    assert_eq!(reversed.reversed(), without_header);
 }
 
 #[test]

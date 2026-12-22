@@ -210,7 +210,8 @@ impl Hunk {
 
     /// Produce the inverse hunk: additions and deletions swap sides, and old/new
     /// ranges and line numbers swap. Applying a hunk then its reverse restores
-    /// the original text.
+    /// the original text. The original unified `header` is dropped because its
+    /// range counts describe the forward direction.
     pub fn reversed(&self) -> Self {
         Self {
             old_range: self.new_range,

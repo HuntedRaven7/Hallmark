@@ -231,9 +231,9 @@ through `VcsBackend::stage_hunks`/`commit` with explicit human approval.
 - Property-based tests (`proptest`, in `crates/hallmark-core/src/tests/proptests.rs`)
   generate valid diffs and full `DomainFixture` values and assert JSON
   serialization round-trips, diff structural invariants, `DiffStats`
-  consistency, hunk reversal involution (`reversed().reversed() == hunk`), and
-  patch-inverse invariants (`apply(hunk)` then `apply(hunk.reversed())`
-  restores the original CRLF text).
+  consistency, hunk reversal involution (modulo the forward-only unified
+  header), and patch-inverse invariants (`apply(hunk)` then
+  `apply(hunk.reversed())` restores the original CRLF text).
 
 ## Consequences
 

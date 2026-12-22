@@ -883,7 +883,9 @@ proptest! {
     fn hunk_reversal_is_an_involution(hunk in arb_hunk()) {
         let reversed = hunk.reversed();
         prop_assert!(reversed.validate().is_ok());
-        prop_assert_eq!(reversed.reversed(), hunk.clone());
+        let mut without_header = hunk.clone();
+        without_header.header = None;
+        prop_assert_eq!(reversed.reversed(), without_header);
         prop_assert_eq!(reversed.additions(), hunk.deletions());
         prop_assert_eq!(reversed.deletions(), hunk.additions());
         prop_assert_eq!(reversed.old_lines(), hunk.new_lines());
