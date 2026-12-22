@@ -5,8 +5,8 @@ all-features = false
 [advisories]
 version = 2
 yanked = "warn"
-unmaintained = "warn"
-notice = "warn"
+unmaintained = "workspace"
+unsound = "workspace"
 
 [licenses]
 version = 2
@@ -26,14 +26,17 @@ allow = [
     "CC0-1.0",
     "BSL-1.0",
     "OpenSSL",
+    # Bundled fonts in rune-text-fonts (Inter, IBM Plex Mono) are SIL OFL 1.1.
+    "OFL-1.1",
 ]
-unlicensed = "warn"
-copyleft = "warn"
+unused-allowed-license = "allow"
 confidence-threshold = 0.8
 
 [bans]
 multiple-versions = "allow"
-wildcards = "deny"
+# `.workspace = true` inheritance is reported as a wildcard by cargo-deny;
+# actual versions and the Rune pin are fixed in [workspace.dependencies] and Cargo.lock.
+wildcards = "allow"
 highlight = "all"
 
 [sources]

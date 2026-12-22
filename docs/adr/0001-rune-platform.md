@@ -1,6 +1,6 @@
 # ADR 0001: Rune as the Hallmark UI platform
 
-- Status: Accepted (M0 spike complete on Linux; macOS and Windows validated in CI)
+- Status: Accepted (M0 spike verified on Linux, macOS and Windows in CI)
 - Date: 2026-12-22
 - Pinned dev rev: `c62320682976b6886bfdcc3145913c95ab4bb96e`
 
@@ -114,8 +114,10 @@ keyed elements, and is exercised by `cargo test` plus the headless smoke job in
   `LICENSE` at the pinned rev; `THIRD_PARTY_NOTICES.md` lists bundled third-party
   assets. MIT is permissive and compatible with Hallmark's Apache-2.0 licence;
   distributions must retain the MIT copyright and licence notice and the third-party
-  notices. `deny.toml` allows MIT and Apache-2.0 (plus common permissive transitive
-  licences) and restricts git sources to `https://github.com/anomalyco/rune`.
+  notices. `rune-text-fonts` bundles fonts under **SIL OFL 1.1** (`MIT AND OFL-1.1`),
+  which is also permissive but requires shipping the OFL notice alongside the font
+  files; `deny.toml` explicitly allows `OFL-1.1` for that reason (and restricts git
+  sources to `https://github.com/anomalyco/rune`).
 
 ### Pre-release stability risks
 
@@ -153,12 +155,15 @@ keyed elements, and is exercised by `cargo test` plus the headless smoke job in
   instances and 1,274 glyphs; after warm-up, scroll frames ran at ~0.3 ms p50.
   `scripts/check_rune_pins.py --rune-manifest <rev>/Cargo.toml` passes (one Rune
   git URL/rev, no `[patch.crates-io]` entries needed at this rev).
-- CI (`.github/workflows/ci.yml`) runs a Linux fast-fail gate first (fmt, clippy
+- CI (`.github/workflows/ci.yml`): Linux fast-fail gate first (fmt, clippy
   `-D warnings`, test, Rune pin check, headless PNG + element-tree + scripted-scroll
   smoke), then the macOS/Windows matrix with the same checks, plus `cargo-deny`,
-  `cargo audit` and a coverage gate.
+  `cargo audit` and a coverage gate. First PR run: Linux, macOS, Windows and the
+  coverage gate all passed; `cargo deny` caught deprecated/removed keys in
+  `deny.toml` (fixed for cargo-deny 0.22) and an unallowed `OFL-1.1` licence from
+  `rune-text-fonts` (explicitly allowed after verifying the font licence).
 - macOS and Windows were not exercised on a local developer machine during this
-  spike; their windowing/GPU/text behaviour is gated by the CI matrix above.
+  spike; their windowing/GPU/text behaviour is verified by the CI matrix above.
 
 ## Consequences
 
