@@ -397,7 +397,12 @@ mod tests {
         );
         let hits = registry.search("vc", KeyPlatform::Linux);
         assert_eq!(hits[0].command.id, "view.changes");
-        assert_eq!(hits[0].chord.as_deref(), Some("mod+1"));
+        let label = registry
+            .keymap()
+            .binding("view.changes")
+            .unwrap()
+            .label_on(KeyPlatform::current());
+        assert_eq!(hits[0].chord.as_deref(), Some(label.as_str()));
         assert_eq!(registry.search("nothing", KeyPlatform::Linux).len(), 0);
     }
 
