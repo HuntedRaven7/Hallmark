@@ -1,10 +1,16 @@
-//! Git backend: `gix` for reads (repo open, revwalk, trees, blob diffs, status) and
-//! the `git` CLI for writes (staging via `git apply --cached`, rebase, stash, worktree,
-//! reflog, cherry-pick, rerere), executed through a process pool so the UI never blocks.
+//! Git backend: `gix` for reads (repo open, status, revwalk, trees, blob diffs) and
+//! the `git` CLI for writes (staging, rebase, stash, worktree, reflog, cherry-pick,
+//! rerere), executed through a bounded process pool so the UI never blocks.
 //!
 //! See [docs/PLAN.md](../../../docs/PLAN.md) for the architecture.
 
 #![forbid(unsafe_code)]
+
+pub mod detect;
+pub mod error;
+pub mod paths;
+pub mod process;
+pub mod status;
 
 /// Name of this crate, useful for diagnostics and capability reporting.
 pub const NAME: &str = "hallmark-git";

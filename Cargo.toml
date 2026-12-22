@@ -36,6 +36,9 @@ thiserror = "2"
 async-trait = "0.1"
 proptest = "1"
 
+# Fast in-process Git reads (repository metadata, status, diffs).
+gix = "0.91"
+
 # Rune is pre-release: every Rune dependency in this workspace must inherit this single
 # `(git URL, rev)` pair. Verified by scripts/check_rune_pins.py in CI.
 rune = { git = "https://github.com/anomalyco/rune", rev = "c62320682976b6886bfdcc3145913c95ab4bb96e" }
