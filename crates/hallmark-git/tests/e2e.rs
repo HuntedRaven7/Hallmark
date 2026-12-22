@@ -254,7 +254,7 @@ fn process_pool_runs_hooks_and_credential_helpers() {
         // Verify the credential helper is invoked by `git credential fill` through the pool.
         let spec = CommandSpec::git(["credential", "fill"], repo.path())
             .expect("git spec")
-            .with_stdin(b"url=https://example.invalid\n\n".to_vec());
+            .with_stdin(b"protocol=https\nhost=example.invalid\n\n".to_vec());
         backend
             .pool()
             .submit(spec)
@@ -331,7 +331,7 @@ fn stage_unstage_stage_all_discard_and_undo() {
             .expect("stage file");
         assert_eq!(
             backend.status(&id).await.expect("status").to_porcelain(),
-            "A  new.txt\n D deleted.txt\n M tracked.txt\n"
+            " D deleted.txt\nA  new.txt\n M tracked.txt\n"
         );
         backend
             .unstage_file(&id, "new.txt")
@@ -339,13 +339,13 @@ fn stage_unstage_stage_all_discard_and_undo() {
             .expect("unstage file");
         assert_eq!(
             backend.status(&id).await.expect("status").to_porcelain(),
-            "?? new.txt\n D deleted.txt\n M tracked.txt\n"
+            " D deleted.txt\n?? new.txt\n M tracked.txt\n"
         );
 
         backend.stage_all(&id).await.expect("stage all");
         assert_eq!(
             backend.status(&id).await.expect("status").to_porcelain(),
-            "A  new.txt\nD  deleted.txt\nM  tracked.txt\n"
+            "D  deleted.txt\nA  new.txt\nM  tracked.txt\n"
         );
         // Restore baseline via backend APIs.
         backend
@@ -361,7 +361,7 @@ fn stage_unstage_stage_all_discard_and_undo() {
             .await
             .expect("unstage tracked");
         let baseline = backend.status(&id).await.expect("status").to_porcelain();
-        assert_eq!(baseline, "?? new.txt\n D deleted.txt\n M tracked.txt\n");
+        assert_eq!(baseline, " D deleted.txt\n?? new.txt\n M tracked.txt\n");
 
         // Discard requires explicit confirmation.
         let err = backend
@@ -380,7 +380,7 @@ fn stage_unstage_stage_all_discard_and_undo() {
             .expect("discard");
         assert_eq!(
             backend.status(&id).await.expect("status").to_porcelain(),
-            "?? new.txt\n D deleted.txt\n"
+            " D deleted.txt\n?? new.txt\n"
         );
         assert_eq!(
             fs::read_to_string(repo.path().join("tracked.txt")).unwrap(),
