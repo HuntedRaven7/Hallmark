@@ -302,7 +302,10 @@ fn parse_hunk_header(rest: &str, raw: &str) -> Result<Hunk> {
         .unwrap_or_default()
         .strip_prefix('+')
         .unwrap_or_default();
-    if parts.next() != Some("@@") {
+    if !parts
+        .next()
+        .is_some_and(|end| end == "@@" || end.starts_with("@@ "))
+    {
         return Err(CoreError::InvalidDiff(format!(
             "malformed unified diff header: {raw}"
         )));

@@ -70,7 +70,6 @@ pub fn parse_materialized(text: &str, path: &str, change_id: &ChangeId) -> Vec<C
             if rest.starts_with("diff from:") {
                 state = State::BaseDiff;
             } else {
-                base.push(rest.to_owned());
                 state = State::Base;
             }
             continue;
@@ -80,8 +79,11 @@ pub fn parse_materialized(text: &str, path: &str, change_id: &ChangeId) -> Vec<C
             continue;
         }
         if let Some(rest) = line.strip_prefix("+++++++ ") {
-            if !seen_ours && ours.is_empty() && state != State::BaseDiff && state != State::OursDiff
-            {
+            if matches!(state, State::BaseDiff | State::OursDiff) {
+                // In diff form this header names the right-hand side; the following
+                // lines are its contents, not the header itself.
+                state = State::Theirs;
+            } else if !seen_ours && state != State::Theirs {
                 ours.push(rest.to_owned());
                 seen_ours = true;
                 state = State::Ours;
