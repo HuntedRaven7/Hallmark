@@ -353,7 +353,7 @@ fn stage_unstage_stage_all_discard_and_undo() {
             .expect("unstage file");
         assert_eq!(
             backend.status(&id).await.expect("status").to_porcelain(),
-            " D deleted.txt\n?? new.txt\n M tracked.txt\n"
+            " D deleted.txt\n M tracked.txt\n?? new.txt\n"
         );
 
         backend.stage_all(&id).await.expect("stage all");
@@ -375,7 +375,7 @@ fn stage_unstage_stage_all_discard_and_undo() {
             .await
             .expect("unstage tracked");
         let baseline = backend.status(&id).await.expect("status").to_porcelain();
-        assert_eq!(baseline, " D deleted.txt\n?? new.txt\n M tracked.txt\n");
+        assert_eq!(baseline, " D deleted.txt\n M tracked.txt\n?? new.txt\n");
 
         // Discard requires explicit confirmation.
         let err = backend

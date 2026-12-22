@@ -153,10 +153,33 @@ impl Status {
     }
 
     /// Render as porcelain v1 text, directly comparable with `git status --porcelain -uall`.
+    ///
+    /// Git emits tracked changes first (sorted by path), followed by untracked entries
+    /// (sorted by path); [`Self::entries`] stays sorted by path for UI consumers.
     #[must_use]
     pub fn to_porcelain(&self) -> String {
         let mut out = String::new();
-        for entry in &self.entries {
+        for entry in self.entries.iter().filter(|entry| {
+            entry.staged != StageStatus::Unmodified
+                || !matches!(
+                    entry.unstaged,
+                    StageStatus::Unmodified | StageStatus::Untracked | StageStatus::Ignored
+                )
+        }) {
+            out.push_str(&entry.porcelain());
+            out.push('\n');
+        }
+        for entry in self
+            .entries
+            .iter()
+            .filter(|entry| entry.unstaged == StageStatus::Untracked)
+        {
+            out.push_str(&entry.porcelain());
+            out.push('\n');
+        }
+        for entry in self.entries.iter().filter(|entry| {
+            entry.unstaged == StageStatus::Ignored && entry.staged == StageStatus::Unmodified
+        }) {
             out.push_str(&entry.porcelain());
             out.push('\n');
         }
