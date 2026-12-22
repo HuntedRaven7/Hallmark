@@ -11,7 +11,9 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use hallmark_core::{ForgeKind, Remote};
-use hallmark_forge::accounts::{AccountId, AccountSource, AccountStore, RemoteIdentity};
+use hallmark_forge::accounts::{
+    AccountId, AccountMappingRule, AccountSource, AccountStore, RemoteIdentity,
+};
 use hallmark_forge::auth::{DeviceFlowConfig, GhImporter, GitHubDeviceFlow, ScopeRequest};
 use hallmark_forge::credentials::{
     ForgeCredentials, MemoryCredentialStore, NoopCredentialObserver,
@@ -242,6 +244,11 @@ async fn end_to_end_sign_in_import_switch_and_repo_account_mapping() {
     }
 
     // 5. Switch active/default accounts and remove an account with mappings.
+    // Removing the explicit host rule lets the host default take effect.
+    assert!(accounts.remove_mapping(&AccountMappingRule::Host {
+        host: "github.com".to_owned(),
+        account: alice.clone(),
+    }));
     accounts.set_active(Some(carol.clone())).unwrap();
     assert_eq!(accounts.active_account().unwrap().id, carol);
     accounts.set_default(&carol).unwrap();
