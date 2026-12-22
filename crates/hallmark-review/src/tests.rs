@@ -320,11 +320,13 @@ fn detects_large_diffs_with_configurable_thresholds() {
         RiskEngine::default().analyze(&diff, &RepoState::default(), &RiskConfig::default());
     assert_eq!(default_report.by_kind(FlagKind::LargeDiff).count(), 2);
 
-    let mut config = RiskConfig::default();
-    config.thresholds = RiskThresholds {
-        max_files: 200,
-        max_lines_changed: 1000,
-        max_single_file_lines: 100,
+    let config = RiskConfig {
+        thresholds: RiskThresholds {
+            max_files: 200,
+            max_lines_changed: 1000,
+            max_single_file_lines: 100,
+        },
+        ..RiskConfig::default()
     };
     let relaxed = RiskEngine::default().analyze(&diff, &RepoState::default(), &config);
     assert_eq!(relaxed.by_kind(FlagKind::LargeDiff).count(), 0);
@@ -416,13 +418,17 @@ fn rules_are_pluggable_and_configurable() {
     assert_eq!(report.flags.len(), 1);
     assert_eq!(report.flags[0].rule, "custom.no_todo");
 
-    let mut config = RiskConfig::default();
-    config.enabled_rules = Some(vec!["custom.no_todo".to_owned()]);
+    let config = RiskConfig {
+        enabled_rules: Some(vec!["custom.no_todo".to_owned()]),
+        ..RiskConfig::default()
+    };
     let report = engine.analyze(&diff, &RepoState::default(), &config);
     assert_eq!(report.flags.len(), 1);
 
-    let mut config = RiskConfig::default();
-    config.disabled_rules = vec!["risk.new_dependency".to_owned()];
+    let config = RiskConfig {
+        disabled_rules: vec!["risk.new_dependency".to_owned()],
+        ..RiskConfig::default()
+    };
     let builtin = RiskEngine::default().analyze(&diff, &RepoState::default(), &config);
     assert_eq!(builtin.by_kind(FlagKind::NewDependency).count(), 0);
 }
@@ -448,19 +454,21 @@ fn suppression_requires_a_recorded_reason() {
         ],
         truncated: false,
     };
-    let mut config = RiskConfig::default();
-    config.suppressions = vec![
-        SuppressionRule {
-            rule: "risk.ci_config".to_owned(),
-            path: Some(".github/workflows/*".to_owned()),
-            reason: "expected workflow update for release".to_owned(),
-        },
-        SuppressionRule {
-            rule: "*".to_owned(),
-            path: None,
-            reason: "   ".to_owned(),
-        },
-    ];
+    let config = RiskConfig {
+        suppressions: vec![
+            SuppressionRule {
+                rule: "risk.ci_config".to_owned(),
+                path: Some(".github/workflows/*".to_owned()),
+                reason: "expected workflow update for release".to_owned(),
+            },
+            SuppressionRule {
+                rule: "*".to_owned(),
+                path: None,
+                reason: "   ".to_owned(),
+            },
+        ],
+        ..RiskConfig::default()
+    };
     config.validate().unwrap_err();
     let report = RiskEngine::default().analyze(&diff, &RepoState::default(), &config);
     assert_eq!(report.active().count(), 1);

@@ -197,12 +197,10 @@ pub struct RiskReport {
 }
 
 impl RiskReport {
-    #[must_use]
     pub fn active(&self) -> impl Iterator<Item = &RiskFlag> {
         self.flags.iter().filter(|flag| flag.is_active())
     }
 
-    #[must_use]
     pub fn suppressed(&self) -> impl Iterator<Item = &RiskFlag> {
         self.flags.iter().filter(|flag| !flag.is_active())
     }
@@ -212,7 +210,6 @@ impl RiskReport {
         self.active().next().is_some()
     }
 
-    #[must_use]
     pub fn by_kind(&self, kind: FlagKind) -> impl Iterator<Item = &RiskFlag> {
         self.flags.iter().filter(move |flag| flag.kind == kind)
     }
@@ -368,15 +365,15 @@ impl RiskConfig {
     }
 
     fn rule_enabled(&self, rule: &str, kind: FlagKind) -> bool {
-        if let Some(enabled) = &self.enabled_rules {
-            if !enabled.iter().any(|id| id == rule || id == kind.as_str()) {
-                return false;
-            }
-        }
-        !self
-            .disabled_rules
-            .iter()
-            .any(|id| id == rule || id == kind.as_str())
+        let allowed = self
+            .enabled_rules
+            .as_ref()
+            .is_none_or(|enabled| enabled.iter().any(|id| id == rule || id == kind.as_str()));
+        allowed
+            && !self
+                .disabled_rules
+                .iter()
+                .any(|id| id == rule || id == kind.as_str())
     }
 }
 

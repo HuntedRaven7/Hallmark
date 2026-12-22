@@ -149,15 +149,13 @@ fn make_flag(
 
 /// First changed line anchor in the diff, falling back to the first file path.
 fn first_anchor(diff: &Diff) -> Option<Anchor> {
-    for file in &diff.files {
-        for hunk in &file.hunks {
-            if let Some(line) = hunk.lines.first() {
-                return Some(Anchor::new(file.path.clone(), line.old_line, line.new_line));
-            }
+    let file = diff.files.first()?;
+    for hunk in &file.hunks {
+        if let Some(line) = hunk.lines.first() {
+            return Some(Anchor::new(file.path.clone(), line.old_line, line.new_line));
         }
-        return Some(Anchor::file(file.path.clone()));
     }
-    None
+    Some(Anchor::file(file.path.clone()))
 }
 
 /// First line anchor of a specific file, falling back to a file-only anchor.
@@ -833,7 +831,7 @@ impl RiskRule for PublishedHistoryRule {
         }
 
         for operation in &ctx.state.rewrite_operations {
-            for (ref_name, _) in &ctx.state.published_refs {
+            for ref_name in ctx.state.published_refs.keys() {
                 if operation.contains(ref_name) {
                     let anchor = fallback_anchor
                         .clone()
