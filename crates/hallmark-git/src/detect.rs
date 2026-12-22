@@ -375,8 +375,7 @@ mod tests {
     #[test]
     fn missing_jj_binary_error_is_actionable() {
         let err = ensure_vcs_binary(VcsKind::Jj, Path::new("/tmp/example"))
-            .err()
-            .expect("jj may be installed on CI");
+            .expect_err("jj may be installed on CI");
         let msg = err.to_string();
         assert!(msg.contains("jj"), "unexpected message: {msg}");
         assert!(msg.contains("PATH"), "unexpected message: {msg}");

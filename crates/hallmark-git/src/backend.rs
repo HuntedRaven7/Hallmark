@@ -12,7 +12,7 @@ use hallmark_core::{
 };
 
 use crate::detect::{detect_git, git_capabilities, require_git_capability};
-use crate::error::{GitError, Result as GitResult};
+use crate::error::Result as GitResult;
 use crate::paths::slash_string;
 use crate::process::{CancelToken, CommandSpec, ProcessPool, ProcessPoolConfig};
 use crate::repos::{CloneOptions, CloneProgress, RecentRepo, RepoMatch, RepoRegistry};
@@ -234,7 +234,7 @@ impl VcsBackend for GitBackend {
     }
 
     async fn detect(&self, path: &Path) -> Result<Option<Repo>> {
-        if detect_git(path).map_err(GitError::from)?.is_none() {
+        if detect_git(path)?.is_none() {
             return Ok(None);
         }
         self.registry
@@ -348,24 +348,19 @@ impl VcsBackend for GitBackend {
         let (root, _) = self.repo_paths(repo).map_err(CoreError::from)?;
         let out = self
             .pool
-            .submit(
-                CommandSpec::git(["commit", "-q", "-m", message], root.as_path())
-                    .map_err(GitError::from)?,
-            )
-            .map_err(GitError::from)?
+            .submit(CommandSpec::git(
+                ["commit", "-q", "-m", message],
+                root.as_path(),
+            )?)?
             .await
             .map_err(CoreError::from)?;
         let _ = out;
         let meta = self
             .pool
-            .submit(
-                CommandSpec::git(
-                    ["log", "-1", "--format=%H%n%P%n%an%n%ae%n%ct%n%s%n%B"],
-                    root.as_path(),
-                )
-                .map_err(GitError::from)?,
-            )
-            .map_err(GitError::from)?
+            .submit(CommandSpec::git(
+                ["log", "-1", "--format=%H%n%P%n%an%n%ae%n%ct%n%s%n%B"],
+                root.as_path(),
+            )?)?
             .await
             .map_err(CoreError::from)?;
         let lines: Vec<String> = meta.stdout_utf8().lines().map(str::to_owned).collect();
@@ -424,14 +419,13 @@ impl VcsBackend for GitBackend {
 
     async fn push(&self, repo: &RepoId, target: &RefName, remote: &str) -> Result<()> {
         require_git_capability(VcsCapability::Push).map_err(CoreError::from)?;
-        crate::detect::safe_name(remote).map_err(GitError::from)?;
+        crate::detect::safe_name(remote)?;
         let (root, _) = self.repo_paths(repo).map_err(CoreError::from)?;
         self.pool
-            .submit(
-                CommandSpec::git(["push", remote, &target.0], root.as_path())
-                    .map_err(GitError::from)?,
-            )
-            .map_err(GitError::from)?
+            .submit(CommandSpec::git(
+                ["push", remote, &target.0],
+                root.as_path(),
+            )?)?
             .await
             .map_err(CoreError::from)?;
         Ok(())
@@ -439,11 +433,10 @@ impl VcsBackend for GitBackend {
 
     async fn fetch(&self, repo: &RepoId, remote: &str) -> Result<()> {
         require_git_capability(VcsCapability::Fetch).map_err(CoreError::from)?;
-        crate::detect::safe_name(remote).map_err(GitError::from)?;
+        crate::detect::safe_name(remote)?;
         let (root, _) = self.repo_paths(repo).map_err(CoreError::from)?;
         self.pool
-            .submit(CommandSpec::git(["fetch", remote], root.as_path()).map_err(GitError::from)?)
-            .map_err(GitError::from)?
+            .submit(CommandSpec::git(["fetch", remote], root.as_path())?)?
             .await
             .map_err(CoreError::from)?;
         Ok(())

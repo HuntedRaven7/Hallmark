@@ -317,10 +317,10 @@ impl RepoRegistry {
             .name("hallmark-clone-progress".to_owned())
             .spawn(move || {
                 for line in line_rx {
-                    if let Some(update) = parse_clone_progress(&line) {
-                        if let Some(tx) = &parser_progress {
-                            let _ = tx.send(update);
-                        }
+                    if let (Some(update), Some(tx)) =
+                        (parse_clone_progress(&line), &parser_progress)
+                    {
+                        let _ = tx.send(update);
                     }
                 }
             });
@@ -610,10 +610,11 @@ fn touch_recent(state: &mut RegistryState, repo: &Repo) {
 }
 
 fn save_recent(state: &RegistryState) {
-    if let Some(file) = &state.recent_file {
-        if let Ok(json) = serde_json::to_string_pretty(&state.recent) {
-            let _ = fs::write(file, json);
-        }
+    let Some(file) = &state.recent_file else {
+        return;
+    };
+    if let Ok(json) = serde_json::to_string_pretty(&state.recent) {
+        let _ = fs::write(file, json);
     }
 }
 

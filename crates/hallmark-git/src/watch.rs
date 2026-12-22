@@ -222,27 +222,25 @@ fn watch_loop(
                 last_event = Some(Instant::now());
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                if let Some(at) = last_event {
-                    if Instant::now() >= at + debounce {
-                        let notification_latency = at.elapsed();
-                        let status = status_at(&root).unwrap_or_else(|err| Status {
-                            head: None,
-                            is_bare: false,
-                            error: Some(err.to_string()),
-                            elapsed: Duration::ZERO,
-                            entries: Vec::new(),
-                        });
-                        let notification = WatchNotification {
-                            repo: repo.clone(),
-                            status,
-                            paths: std::mem::take(&mut pending),
-                            event_count,
-                            notification_latency,
-                        };
-                        publish(&shared, notification);
-                        event_count = 0;
-                        last_event = None;
-                    }
+                if let Some(at) = last_event.filter(|at| Instant::now() >= *at + debounce) {
+                    let notification_latency = at.elapsed();
+                    let status = status_at(&root).unwrap_or_else(|err| Status {
+                        head: None,
+                        is_bare: false,
+                        error: Some(err.to_string()),
+                        elapsed: Duration::ZERO,
+                        entries: Vec::new(),
+                    });
+                    let notification = WatchNotification {
+                        repo: repo.clone(),
+                        status,
+                        paths: std::mem::take(&mut pending),
+                        event_count,
+                        notification_latency,
+                    };
+                    publish(&shared, notification);
+                    event_count = 0;
+                    last_event = None;
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
