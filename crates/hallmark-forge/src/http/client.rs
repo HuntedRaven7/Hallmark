@@ -62,9 +62,10 @@ pub enum HttpError {
 }
 
 /// Proxy configuration for a [`ForgeHttpClient`].
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub enum ProxyConfig {
     /// Read `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` from the environment.
+    #[default]
     FromEnv,
     /// Disable all proxies, including environment proxies.
     None,
@@ -76,12 +77,6 @@ pub enum ProxyConfig {
         https: Option<String>,
         no_proxy: Vec<String>,
     },
-}
-
-impl Default for ProxyConfig {
-    fn default() -> Self {
-        Self::FromEnv
-    }
 }
 
 impl fmt::Debug for ProxyConfig {
@@ -476,16 +471,16 @@ impl ForgeHttpClient {
         };
 
         let mut headers = request.headers.clone();
-        if let Some(entry) = &cached {
-            if let Some(etag) = &entry.etag {
-                if let Ok(value) = HeaderValue::from_str(etag) {
-                    headers.insert(IF_NONE_MATCH, value);
-                }
-            } else if let Some(last_modified) = &entry.last_modified {
-                if let Ok(value) = HeaderValue::from_str(last_modified) {
-                    headers.insert(IF_MODIFIED_SINCE, value);
-                }
-            }
+        if let Some(entry) = &cached
+            && let Some(etag) = &entry.etag
+            && let Ok(value) = HeaderValue::from_str(etag)
+        {
+            headers.insert(IF_NONE_MATCH, value);
+        } else if let Some(entry) = &cached
+            && let Some(last_modified) = &entry.last_modified
+            && let Ok(value) = HeaderValue::from_str(last_modified)
+        {
+            headers.insert(IF_MODIFIED_SINCE, value);
         }
 
         let max_retries = self.config.retry.max_retries;

@@ -65,10 +65,10 @@ impl RetryPolicy {
     /// deadline). Otherwise the delay is exponential with `+[0, jitter]` random jitter,
     /// capped at `max_delay`.
     pub fn delay(&self, failed_attempt: u32, retry_after: Option<Duration>) -> Duration {
-        if self.respect_retry_after {
-            if let Some(explicit) = retry_after {
-                return explicit;
-            }
+        if self.respect_retry_after
+            && let Some(explicit) = retry_after
+        {
+            return explicit;
         }
         let shift = failed_attempt.saturating_sub(1).min(16);
         let exp = self
