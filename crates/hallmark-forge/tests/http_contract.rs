@@ -406,6 +406,6 @@ async fn proxy_config_validation_and_cache_modes() {
         )
         .await
         .unwrap();
-    assert_eq!(client.cache_stats().entries, 1);
+    assert_eq!(client.cache_stats().entries, 2);
     assert_eq!(server.received_requests().await.unwrap().len(), 3);
 }

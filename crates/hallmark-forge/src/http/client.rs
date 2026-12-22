@@ -484,8 +484,8 @@ impl ForgeHttpClient {
         }
 
         let max_retries = self.config.retry.max_retries;
-        for attempt in 0..=max_retries {
-            let failed_attempt = (attempt + 1) as usize;
+        for failed_attempt in 1..=max_retries.saturating_add(1) {
+            let attempt = failed_attempt as u32;
             let url = reqwest::Url::parse(&request.url).map_err(|e| {
                 HttpError::Config(format!(
                     "invalid request URL: {}",
@@ -532,7 +532,7 @@ impl ForgeHttpClient {
 
                     if let Some(kind) = retry_kind {
                         if self.config.retry.should_retry(attempt, kind) {
-                            let delay = self.config.retry.delay(attempt + 1, snapshot.retry_after);
+                            let delay = self.config.retry.delay(attempt, snapshot.retry_after);
                             self.pause(failed_attempt, delay, kind.into(), Some(snapshot))
                                 .await;
                             continue;
@@ -601,7 +601,7 @@ impl ForgeHttpClient {
                 Err(error) => {
                     let kind = RetryKind::TransientTransport;
                     if self.config.retry.should_retry(attempt, kind) {
-                        let delay = self.config.retry.delay(attempt + 1, None);
+                        let delay = self.config.retry.delay(attempt, None);
                         self.pause(failed_attempt, delay, kind.into(), self.rate_limit())
                             .await;
                         continue;
