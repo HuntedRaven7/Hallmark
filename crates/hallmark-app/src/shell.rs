@@ -313,7 +313,12 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         // Executing a non-palette command from the palette dismisses it first.
         close_palette(s, tx);
     }
-    execute(s, tx, command.id);
+    if command.id == "palette.execute" {
+        // Delegates to the selected command, which records its own status.
+        palette_execute(s, tx);
+    } else {
+        execute(s, tx, command.id);
+    }
     true
 }
 
