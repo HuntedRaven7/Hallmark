@@ -162,13 +162,15 @@ impl Staging {
             )));
         }
 
-        let snapshot = self.create_snapshot(
-            repo_id,
-            repo_root,
-            git_dir,
-            UndoKind::DiscardFile,
-            &[path.clone()],
-        )?;
+        let snapshot = self
+            .create_snapshot(
+                repo_id,
+                repo_root,
+                git_dir,
+                UndoKind::DiscardFile,
+                &[path.clone()],
+            )
+            .await?;
 
         let discard: Result<()> = async {
             if entry.staged == StageStatus::Added {
@@ -225,7 +227,7 @@ impl Staging {
             return Vec::new();
         };
         let mut out: Vec<UndoSnapshot> = entries
-            .filter_map(Result::ok)
+            .filter_map(|entry| entry.ok())
             .filter_map(|entry| {
                 let meta = fs::read_to_string(entry.path().join("meta.json")).ok()?;
                 serde_json::from_str::<UndoSnapshot>(&meta).ok()
@@ -261,11 +263,11 @@ impl Staging {
         let dir = git_dir.to_path_buf();
         let snapshot = target.clone();
         self.pool
-            .submit_fn(move || restore_snapshot(&root, &dir, &snapshot))
+            .submit_fn(move || restore_snapshot(&root, &dir, &snapshot))?
             .await?
     }
 
-    fn create_snapshot(
+    async fn create_snapshot(
         &self,
         repo_id: &RepoId,
         repo_root: &Path,
@@ -279,7 +281,7 @@ impl Staging {
         let kind_copy = kind;
         let affected_copy = affected.to_vec();
         self.pool
-            .submit_fn(move || write_snapshot(&id, &root, &dir, kind_copy, &affected_copy))
+            .submit_fn(move || write_snapshot(&id, &root, &dir, kind_copy, &affected_copy))?
             .await?
     }
 }

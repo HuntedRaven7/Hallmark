@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use gix::bstr::ByteSlice;
 use gix::progress::Discard;
 use gix::status::{Item, UntrackedFiles, tree_index::TrackRenames};
 use serde::{Deserialize, Serialize};
@@ -195,6 +196,7 @@ pub fn status_for(repo: &gix::Repository) -> Result<Status> {
 
     let platform = repo
         .status(Discard)
+        .map_err(|err| GitError::backend(format!("gix status: {err}")))?
         .untracked_files(UntrackedFiles::Files)
         .tree_index_track_renames(TrackRenames::Disabled);
     let iter = platform
@@ -219,7 +221,7 @@ pub fn status_for(repo: &gix::Repository) -> Result<Status> {
                         }
                         StageStatus::Untracked => {
                             // Empty directories are not reported by `git status --porcelain -uall`.
-                            if !repo.work_dir().is_some_and(|workdir| {
+                            if !repo.workdir().is_some_and(|workdir| {
                                 let full = workdir.join(&path);
                                 full.symlink_metadata().is_ok_and(|meta| !meta.is_dir())
                             }) {

@@ -232,7 +232,7 @@ fn detect_git_at(dir: &Path) -> Option<VcsDetection> {
     }
     let repo = gix::open(dir).ok()?;
     let git_dir = repo.git_dir().to_path_buf();
-    let bare = repo.work_dir().is_none();
+    let bare = repo.workdir().is_none();
     let linked_worktree = dot_git.is_file();
     Some(VcsDetection {
         kind: VcsKind::Git,

@@ -67,6 +67,10 @@ pub enum GitError {
     /// Underlying I/O failure.
     #[error(transparent)]
     Io(#[from] std::io::Error),
+
+    /// Undo snapshot metadata serialization failure.
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
 }
 
 impl GitError {

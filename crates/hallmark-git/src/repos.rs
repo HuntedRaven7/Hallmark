@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use hallmark_core::{
-    Branch, CoreError, RefName, Remote, Repo, RepoId, VcsKind, Worktree, WorktreeId, WorktreeStatus,
+    CoreError, RefName, Remote, Repo, RepoId, VcsKind, Worktree, WorktreeId, WorktreeStatus,
 };
 use serde::{Deserialize, Serialize};
 
@@ -87,7 +87,7 @@ pub struct CloneProgress {
 #[derive(Clone, Debug)]
 pub struct AddOutcome {
     pub path: PathBuf,
-    pub result: Result<Repo, GitError>,
+    pub result: std::result::Result<Repo, GitError>,
 }
 
 /// Which field matched a quick-switcher query.
@@ -123,11 +123,21 @@ struct RegistryState {
 }
 
 /// Repository registry backing open/clone/switch, recent list and quick switcher.
-#[derive(Clone, Debug)]
 pub struct RepoRegistry {
     pool: Arc<ProcessPool>,
     watch_config: WatchConfig,
     state: Mutex<RegistryState>,
+}
+
+impl std::fmt::Debug for RepoRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let count = self.state.lock().map_or(0, |state| state.repos.len());
+        f.debug_struct("RepoRegistry")
+            .field("pool", &self.pool.config())
+            .field("watch_config", &self.watch_config)
+            .field("repo_count", &count)
+            .finish()
+    }
 }
 
 impl RepoRegistry {
@@ -426,15 +436,11 @@ impl RepoRegistry {
     pub fn quick_switcher(&self, query: &str) -> Vec<RepoMatch> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let needle = query.trim().to_ascii_lowercase();
-        let mut candidates: BTreeMap<RepoId, Repo> = BTreeMap::new();
-        for managed in state.repos.values() {
-            candidates.insert(managed.repo.id.clone(), managed.repo.clone());
-        }
         let mut matches: Vec<RepoMatch> = Vec::new();
-        for (id, repo) in candidates {
-            if let Some((score, matched)) = score_repo(&repo, &needle) {
+        for managed in state.repos.values() {
+            if let Some((score, matched)) = score_repo(&managed.repo, &needle) {
                 matches.push(RepoMatch {
-                    repo,
+                    repo: managed.repo.clone(),
                     score,
                     matched,
                 });
@@ -442,7 +448,7 @@ impl RepoRegistry {
         }
         // Include recent repos that are not currently open in this process.
         for recent in &state.recent {
-            if candidates.contains_key(&recent.id) || state.repos.contains_key(&recent.id) {
+            if state.repos.contains_key(&recent.id) {
                 continue;
             }
             let synthetic = Repo {
@@ -860,12 +866,9 @@ mod tests {
             colocated: false,
             worktree: None,
         };
-        assert_eq!(score_repo(&repo, "hallmark").unwrap().score, 1000);
-        assert_eq!(score_repo(&repo, "/work/hallmark").unwrap().score, 900);
-        assert_eq!(
-            score_repo(&repo, "main").unwrap().matched,
-            MatchField::Branch
-        );
+        assert_eq!(score_repo(&repo, "hallmark").unwrap().0, 1000);
+        assert_eq!(score_repo(&repo, "/work/hallmark").unwrap().0, 900);
+        assert_eq!(score_repo(&repo, "main").unwrap().1, MatchField::Branch);
         assert!(score_repo(&repo, "zzz").is_none());
     }
 

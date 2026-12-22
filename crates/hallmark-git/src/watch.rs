@@ -54,6 +54,7 @@ pub struct WatchNotification {
     pub notification_latency: Duration,
 }
 
+#[derive(Debug)]
 struct WatchShared {
     subscribers: Mutex<Vec<mpsc::Sender<WatchNotification>>>,
     stop: CancelToken,

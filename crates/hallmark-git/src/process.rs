@@ -350,6 +350,7 @@ struct Job {
     run: Box<dyn FnOnce(&CancelToken) + Send>,
 }
 
+#[derive(Debug)]
 struct PoolInner {
     sender: mpsc::SyncSender<Job>,
 }
@@ -365,12 +366,17 @@ impl ProcessPool {
     /// Start a pool with the given configuration.
     pub fn new(config: ProcessPoolConfig) -> Self {
         let (sender, receiver) = mpsc::sync_channel::<Job>(config.queue_capacity);
+        let receiver = Arc::new(std::sync::Mutex::new(receiver));
         for index in 0..config.workers {
-            let rx = receiver.clone();
+            let rx = Arc::clone(&receiver);
             let name = format!("hallmark-git-worker-{index}");
             if let Err(err) = thread::Builder::new().name(name).spawn(move || {
-                while let Ok(job) = rx.recv() {
-                    (job.run)(&job.cancel);
+                loop {
+                    let job = rx.lock().unwrap_or_else(|e| e.into_inner()).recv();
+                    match job {
+                        Ok(job) => (job.run)(&job.cancel),
+                        Err(_) => break,
+                    }
                 }
             }) {
                 // Only reachable if OS thread creation fails; workers already started still drain the queue.
@@ -532,11 +538,11 @@ fn execute_command(spec: CommandSpec, cancel: &CancelToken) -> Result<CommandOut
             GitError::Io(err)
         }
     })?;
-    let mut stdin = child.stdin.take();
-    let stdout = child.stdout.take().expect("stdout is piped");
+    let stdin = child.stdin.take();
+    let mut stdout = child.stdout.take().expect("stdout is piped");
     let stderr = child.stderr.take().expect("stderr is piped");
 
-    let input = spec.stdin.clone();
+    let input = spec.stdin;
     let stdin_thread = input.map(|bytes| {
         thread::spawn(move || -> std::io::Result<()> {
             use std::io::Write;
@@ -549,7 +555,7 @@ fn execute_command(spec: CommandSpec, cancel: &CancelToken) -> Result<CommandOut
         })
     });
 
-    let sink = spec.stderr_sink.clone();
+    let sink = spec.stderr_sink;
     let cancel_reader = cancel.clone();
     let stderr_thread = thread::spawn(move || -> std::io::Result<Vec<u8>> {
         let mut collected = Vec::new();
