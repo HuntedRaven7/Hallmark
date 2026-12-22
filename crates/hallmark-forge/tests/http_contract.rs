@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use hallmark_forge::http::{
     BackoffEvent, BackoffReason, CacheMode, FnBackoffObserver, ForgeHttpClient, HttpConfig,
-    HttpError, ProxyConfig, Request, ResponseSource, RetryPolicy,
+    HttpError, HttpResponse, ProxyConfig, Request, ResponseSource, RetryPolicy,
 };
 use serde::Deserialize;
 use wiremock::matchers::{header_exists, method, path};
@@ -105,7 +105,7 @@ async fn etag_conditional_request_reuses_cached_body_on_304() {
         .await;
 
     let client = ForgeHttpClient::new(fast_config()).unwrap();
-    let first_response: serde_json::Value = client
+    let first_response: HttpResponse<serde_json::Value> = client
         .send(Request::get(&url).bearer_token(EXAMPLE_TOKEN))
         .await
         .unwrap();
@@ -122,7 +122,7 @@ async fn etag_conditional_request_reuses_cached_body_on_304() {
     assert_eq!(limit.remaining, Some(4999));
     assert_eq!(client.rate_limit().unwrap().remaining, Some(4999));
 
-    let second_response: serde_json::Value = client
+    let second_response: HttpResponse<serde_json::Value> = client
         .send(Request::get(&url).bearer_token(EXAMPLE_TOKEN))
         .await
         .unwrap();
@@ -145,7 +145,12 @@ async fn etag_conditional_request_reuses_cached_body_on_304() {
         "W/\"pr-7-v1\""
     );
     assert_eq!(
-        requests[1].headers.get("authorization").unwrap(),
+        requests[1]
+            .headers
+            .get("authorization")
+            .unwrap()
+            .to_str()
+            .unwrap(),
         format!("Bearer {EXAMPLE_TOKEN}")
     );
 }
@@ -175,7 +180,7 @@ async fn rate_limited_response_emits_user_visible_backoff_and_recovers() {
 
     let (observer, events) = recording_observer();
     let client = ForgeHttpClient::with_observer(fast_config(), observer).unwrap();
-    let response: serde_json::Value = client.send(Request::get(&url)).await.unwrap();
+    let response: HttpResponse<serde_json::Value> = client.send(Request::get(&url)).await.unwrap();
     assert_eq!(response.status, 200);
     assert_eq!(response.attempts, 2);
     assert!(!client.rate_limit().unwrap().is_exhausted());
@@ -230,13 +235,13 @@ async fn exhausted_rate_limit_retries_return_a_descriptive_error() {
 #[tokio::test]
 async fn server_error_retries_with_jittered_backoff() {
     let server = MockServer::start().await;
-    let path = "/repos/acme/widget/checks";
-    let url = format!("{}{path}", server.uri());
+    let endpoint_path = "/repos/acme/widget/checks";
+    let url = format!("{}{endpoint_path}", server.uri());
     let unavailable = fixture("github_server_error_503.json");
     let ok = fixture("github_pr_ok.json");
 
     Mock::given(method("GET"))
-        .and(path(path))
+        .and(path(endpoint_path))
         .respond_with(reply(&unavailable))
         .up_to_n_times(1)
         .with_priority(1)
@@ -244,7 +249,7 @@ async fn server_error_retries_with_jittered_backoff() {
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path(path))
+        .and(path(endpoint_path))
         .respond_with(reply(&ok))
         .with_priority(2)
         .expect(1)
@@ -253,7 +258,7 @@ async fn server_error_retries_with_jittered_backoff() {
 
     let (observer, events) = recording_observer();
     let client = ForgeHttpClient::with_observer(fast_config(), observer).unwrap();
-    let response: serde_json::Value = client.send(Request::get(&url)).await.unwrap();
+    let response: HttpResponse<serde_json::Value> = client.send(Request::get(&url)).await.unwrap();
     assert_eq!(response.status, 200);
     assert_eq!(response.attempts, 2);
 
@@ -328,7 +333,7 @@ async fn explicit_proxy_routes_requests_through_configured_proxy() {
         ..fast_config()
     };
     let client = ForgeHttpClient::new(config).unwrap();
-    let result: serde_json::Value = client
+    let result: HttpResponse<serde_json::Value> = client
         .get("http://forge.invalid/api/proxy-check")
         .await
         .unwrap()
@@ -374,11 +379,11 @@ async fn proxy_config_validation_and_cache_modes() {
     );
 
     let server = MockServer::start().await;
-    let path = PR_PATH;
-    let url = format!("{}{path}", server.uri());
+    let endpoint_path = PR_PATH;
+    let url = format!("{}{endpoint_path}", server.uri());
     let first = fixture("github_pr_v1.json");
     Mock::given(method("GET"))
-        .and(path(path))
+        .and(path(endpoint_path))
         .respond_with(reply(&first))
         .expect(3)
         .mount(&server)
@@ -386,13 +391,14 @@ async fn proxy_config_validation_and_cache_modes() {
 
     let client = ForgeHttpClient::new(fast_config()).unwrap();
     // Different scopes do not share cached entries.
-    let _: serde_json::Value = client
+    let _: HttpResponse<serde_json::Value> = client
         .send(Request::get(&url).scope("alice"))
         .await
         .unwrap();
-    let _: serde_json::Value = client.send(Request::get(&url).scope("bob")).await.unwrap();
+    let _: HttpResponse<serde_json::Value> =
+        client.send(Request::get(&url).scope("bob")).await.unwrap();
     // Bypass skips the cache.
-    let _: serde_json::Value = client
+    let _: HttpResponse<serde_json::Value> = client
         .send(
             Request::get(&url)
                 .scope("alice")

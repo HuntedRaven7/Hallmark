@@ -12,8 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use hallmark_forge::credentials::{
     AsyncCredentialStore, CredentialBackend, CredentialError, CredentialObserver, CredentialStore,
-    CredentialWarning, FnCredentialObserver, ForgeCredentials, MemoryCredentialStore,
-    OsCredentialStore, RevocationEndpoint, RevocationOutcome, RevocationTokenLocation, SecretToken,
+    CredentialWarning, ForgeCredentials, MemoryCredentialStore, OsCredentialStore,
+    RevocationEndpoint, RevocationOutcome, RevocationTokenLocation, SecretToken,
 };
 use hallmark_forge::http::{ForgeHttpClient, HttpConfig};
 use serde_json::json;
