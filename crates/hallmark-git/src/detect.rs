@@ -102,18 +102,17 @@ pub fn find_binary(name: &str) -> Option<PathBuf> {
 }
 
 fn is_executable(path: &Path) -> bool {
-    if !path.is_file() {
-        return false;
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        path.metadata()
-            .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+        path.is_file()
+            && path
+                .metadata()
+                .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
     }
     #[cfg(not(unix))]
     {
-        true
+        path.is_file()
     }
 }
 
@@ -358,7 +357,7 @@ mod tests {
         assert_eq!(found.kind, VcsKind::Git);
         assert!(!found.bare);
         assert!(!found.linked_worktree);
-        assert_eq!(found.root, repo.path());
+        assert_eq!(found.root, crate::paths::canonical(repo.path()));
     }
 
     #[test]
@@ -367,7 +366,7 @@ mod tests {
         let bare = fixture.bare_remote("remote.git").expect("bare");
         let found = detect_git(&bare).expect("detect").expect("detection");
         assert!(found.bare);
-        assert_eq!(found.root, bare);
+        assert_eq!(found.root, crate::paths::canonical(&bare));
     }
 
     #[test]

@@ -623,6 +623,7 @@ fn wait_or_kill(child: &mut Child, cancel: &CancelToken) -> Result<Option<i32>> 
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
+    #[cfg(unix)]
     use std::time::Instant;
 
     #[test]
