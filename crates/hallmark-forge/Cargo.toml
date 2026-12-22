@@ -1,0 +1,14 @@
+[package]
+name = "hallmark-forge"
+description = "ForgeProvider trait and GitHub, GitLab, Forgejo, Gitea providers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+hallmark-core.workspace = true
+
+[lints]
+workspace = true

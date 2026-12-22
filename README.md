@@ -4,6 +4,6 @@
 
 A desktop Git and forge client centred on **reviewing changes**: your own before you push, pull requests on GitHub, GitLab, Forgejo, Gitea and Codeberg, and work produced by coding agents. Built with [Rune](https://github.com/anomalyco/rune).
 
-Status: planning. See [docs/PLAN.md](docs/PLAN.md) and the [milestones](../../milestones).
+Status: implementation started (M0 foundation). See [docs/PLAN.md](docs/PLAN.md) and the [milestones](../../milestones).
 
 License: Apache-2.0.

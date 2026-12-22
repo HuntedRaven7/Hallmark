@@ -1,0 +1,22 @@
+# Rust build output
+/target
+**/*.rs.bk
+
+# Headless smoke artifacts
+/*.png
+/*.jsonl
+/smoke/
+
+# Local environment and editor state
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Coverage and cargo tools
+/coverage/
+cobertura.xml
+lcov.info

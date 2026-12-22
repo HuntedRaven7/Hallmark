@@ -1,0 +1,14 @@
+[package]
+name = "hallmark-agent"
+description = "MCP server, local socket, permissions and checkpoints"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+hallmark-core.workspace = true
+
+[lints]
+workspace = true
