@@ -484,7 +484,7 @@ impl ForgeHttpClient {
         }
 
         let max_retries = self.config.retry.max_retries;
-        for failed_attempt in 1..=max_retries.saturating_add(1) {
+        for failed_attempt in 1..=(max_retries.saturating_add(1) as usize) {
             let attempt = failed_attempt as u32;
             let url = reqwest::Url::parse(&request.url).map_err(|e| {
                 HttpError::Config(format!(
