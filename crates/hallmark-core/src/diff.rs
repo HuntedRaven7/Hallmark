@@ -366,13 +366,11 @@ pub struct FileDiff {
 impl FileDiff {
     /// Check file-level invariants and all hunks.
     pub fn validate(&self) -> Result<()> {
-        if self.binary.is_some() || self.mode_change_only {
-            if !self.hunks.is_empty() {
-                return Err(CoreError::InvalidDiff(format!(
-                    "binary or metadata-only file {} must not have hunks",
-                    self.path
-                )));
-            }
+        if (self.binary.is_some() || self.mode_change_only) && !self.hunks.is_empty() {
+            return Err(CoreError::InvalidDiff(format!(
+                "binary or metadata-only file {} must not have hunks",
+                self.path
+            )));
         }
         if let Some(rename) = &self.rename {
             if !matches!(self.status, FileStatus::Renamed | FileStatus::Copied) {

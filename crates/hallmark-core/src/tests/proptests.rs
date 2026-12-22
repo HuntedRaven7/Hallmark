@@ -227,6 +227,7 @@ fn arb_binary_diff() -> impl Strategy<Value = BinaryDiff> {
 fn arb_file_diff() -> BoxedStrategy<FileDiff> {
     (
         arb_string(),
+        arb_file_status(),
         proptest::option::of(arb_file_mode()),
         proptest::option::of(arb_file_mode()),
         proptest::option::of(arb_string()),
@@ -235,10 +236,10 @@ fn arb_file_diff() -> BoxedStrategy<FileDiff> {
         any::<bool>(),
     )
         .prop_flat_map(
-            |(path, old_mode, new_mode, from, similarity, hunks, force_metadata)| {
+            |(path, status, old_mode, new_mode, from, similarity, hunks, force_metadata)| {
                 let text = Just(FileDiff {
                     path: path.clone(),
-                    status: FileStatus::Modified,
+                    status,
                     old_mode,
                     new_mode,
                     rename: None,
@@ -279,7 +280,7 @@ fn arb_file_diff() -> BoxedStrategy<FileDiff> {
                 let binary = arb_binary_diff()
                     .prop_map(move |binary| FileDiff {
                         path: binary_path.clone(),
-                        status: FileStatus::Modified,
+                        status,
                         old_mode,
                         new_mode,
                         rename: None,
@@ -291,7 +292,7 @@ fn arb_file_diff() -> BoxedStrategy<FileDiff> {
 
                 let mode_only = Just(FileDiff {
                     path,
-                    status: FileStatus::TypeChange,
+                    status,
                     old_mode,
                     new_mode,
                     rename: None,
