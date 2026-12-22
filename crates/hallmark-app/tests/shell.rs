@@ -131,9 +131,10 @@ fn scripted_palette_opens_searches_and_reports_accessibility() {
     for expected in [
         "command-palette",
         "palette-search",
+        "palette-results",
         "palette-result-view.history",
-        "Open command palette",
-        "Main navigation",
+        "Search commands",
+        "Matching commands",
     ] {
         assert!(tree.contains(expected), "element tree missing {expected:?}");
     }
@@ -167,8 +168,9 @@ fn scripted_keyboard_navigation_moves_visible_focus() {
         rt.state.status
     );
 
+    // Tab clamps at the last stop; Shift+Tab steps back to the previous navigation button.
     send_key(&mut rt, Key::Tab, Mods::SHIFT);
-    assert_eq!(rt.presented_focus_key(), Some("nav-keymap"));
+    assert_eq!(rt.presented_focus_key(), Some("nav-history"));
     // Focus ring is visible on the focused nav button.
     let tree = rt.accessibility_json().to_string();
     assert!(tree.contains("nav-keymap"), "tree: {tree}");

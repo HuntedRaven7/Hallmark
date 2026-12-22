@@ -74,7 +74,7 @@ jobs:
           target/debug/hallmark-app --snap smoke/palette.png --tree smoke/palette-tree.json \
             --script scripts/smoke/palette.json --frames 30 --every 5 --settle --size 900x640
           python3 scripts/check_smoke.py smoke/palette.png smoke/palette-tree.json
-          python3 scripts/check_shell.py smoke/palette-tree.json
+          python3 scripts/check_shell.py --palette smoke/palette-tree.json
           grep -q '"command-palette"' smoke/palette-tree.json
           grep -q '"palette-result-view.history"' smoke/palette-tree.json
       - name: Keyboard scripted smoke
@@ -152,7 +152,7 @@ jobs:
           target/debug/hallmark-app --snap smoke/palette.png --tree smoke/palette-tree.json \
             --script scripts/smoke/palette.json --frames 30 --every 5 --settle --size 900x640
           python3 scripts/check_smoke.py smoke/palette.png smoke/palette-tree.json
-          python3 scripts/check_shell.py smoke/palette-tree.json
+          python3 scripts/check_shell.py --palette smoke/palette-tree.json
           grep -q '"command-palette"' smoke/palette-tree.json
           grep -q '"palette-result-view.history"' smoke/palette-tree.json
       - name: Keyboard scripted smoke
