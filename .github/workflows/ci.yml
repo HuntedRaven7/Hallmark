@@ -29,6 +29,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon0 libwayland-client0 libxkbcommon-x11-0 mesa-vulkan-drivers
+      - uses: ./.github/actions/setup-jj
       - name: Toolchain versions
         run: rustc --version && cargo --version
       - name: cargo fmt
@@ -87,6 +88,7 @@ jobs:
           toolchain: 1.100.1
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/setup-jj
       - name: Toolchain versions
         run: rustc --version && cargo --version
       - name: cargo fmt
@@ -144,6 +146,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon0 libwayland-client0 libxkbcommon-x11-0 mesa-vulkan-drivers
+      - uses: ./.github/actions/setup-jj
       - name: Install cargo-llvm-cov
         run: cargo install cargo-llvm-cov --locked
       - name: Measure coverage
