@@ -106,7 +106,10 @@ fn scripted_palette_opens_searches_and_reports_accessibility() {
 
     let p = rt.state.palette.as_ref().expect("palette is open");
     assert_eq!(p.query.text, "hst");
-    assert_eq!(p.hits.first().copied(), Some("view.history"));
+    assert_eq!(
+        shell::palette_hits(&rt.state).first().copied(),
+        Some("view.history")
+    );
     assert!(rt.find("command-palette").is_some());
     assert!(rt.find("palette-search").is_some());
     assert_eq!(rt.presented_focus_key(), Some("palette-search"));

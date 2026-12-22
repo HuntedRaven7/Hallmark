@@ -36,7 +36,6 @@ impl ViewId {
 pub struct PaletteState {
     pub query: rune::TextEdit,
     pub selected: usize,
-    pub hits: Vec<CommandId>,
 }
 
 impl Default for PaletteState {
@@ -44,7 +43,6 @@ impl Default for PaletteState {
         Self {
             query: rune::TextEdit::new(""),
             selected: 0,
-            hits: Vec::new(),
         }
     }
 }
@@ -189,7 +187,6 @@ pub fn command_palette(s: &mut State, tx: &mut Tx) {
         return;
     }
     s.palette = Some(PaletteState::default());
-    sync_palette(s);
     tx.focus("palette-search", true);
     s.status = "Command palette".to_owned();
 }
@@ -201,27 +198,45 @@ pub fn close_palette(s: &mut State, tx: &mut Tx) {
     }
 }
 
+/// Fuzzy-filtered command ids for the current palette query.
+///
+/// Derived on demand from `State` (not cached), so Rune's `text_input` edits immediately update
+/// the results without an extra edit-change callback.
+pub fn palette_hits(s: &State) -> Vec<CommandId> {
+    let Some(p) = &s.palette else {
+        return Vec::new();
+    };
+    s.registry
+        .search(p.query.text.as_str(), KeyPlatform::current())
+        .into_iter()
+        .map(|hit| hit.command.id)
+        .collect()
+}
+
 pub fn palette_next(s: &mut State, _: &mut Tx) {
+    let hits = palette_hits(s);
     if let Some(p) = &mut s.palette
-        && !p.hits.is_empty()
+        && !hits.is_empty()
     {
-        p.selected = (p.selected + 1) % p.hits.len();
+        p.selected = (p.selected + 1) % hits.len();
     }
 }
 
 pub fn palette_previous(s: &mut State, _: &mut Tx) {
+    let hits = palette_hits(s);
     if let Some(p) = &mut s.palette
-        && !p.hits.is_empty()
+        && !hits.is_empty()
     {
-        p.selected = (p.selected + p.hits.len() - 1) % p.hits.len();
+        p.selected = (p.selected + hits.len() - 1) % hits.len();
     }
 }
 
 pub fn palette_execute(s: &mut State, tx: &mut Tx) {
-    let id = s
-        .palette
-        .as_ref()
-        .and_then(|p| p.hits.get(p.selected).copied());
+    let hits = palette_hits(s);
+    let id = s.palette.as_ref().and_then(|p| {
+        hits.get(p.selected.min(hits.len().saturating_sub(1)))
+            .copied()
+    });
     if let Some(id) = id {
         close_palette(s, tx);
         execute(s, tx, id);
@@ -270,39 +285,23 @@ pub fn previous_hunk(s: &mut State, _: &mut Tx) {
     s.status = format!("Hunk {} of {}", s.selected_hunk + 1, s.hunk_lines.len());
 }
 
-/// Recomputes the palette's fuzzy-filtered command list from its query text.
-pub fn sync_palette(s: &mut State) {
-    let Some(p) = &mut s.palette else { return };
-    let query = p.query.text.as_str();
-    let platform = KeyPlatform::current();
-    p.hits = s
-        .registry
-        .search(query, platform)
-        .into_iter()
-        .map(|hit| hit.command.id)
-        .collect();
-    if p.hits.is_empty() {
-        p.selected = 0;
-    } else {
-        p.selected = p.selected.min(p.hits.len() - 1);
-    }
-}
-
 /// Runs a command by id, recording a human-readable status for accessibility and tests.
 pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
     let Some(command) = s.registry.get(id).copied() else {
         return;
     };
     (command.run)(s, tx);
-    s.status = format!("Command: {}", command.title);
+    if !s.status.starts_with("Focus: ") {
+        s.status = format!("Command: {}", command.title);
+    }
     s.last_command = Some(id);
 }
 
 /// Window-wide key capture installed on [`App::on_key_capture`].
 ///
 /// Runs before Rune's focus navigation and text inputs, so keybindings work wherever focus is.
-/// While the palette is open, text editing keys pass through to its focused `text_input`; its
-/// `on_edit` handler calls [`sync_palette`] to refresh results.
+/// While the palette is open, text editing keys pass through to its focused `text_input` and
+/// [`palette_hits`] derives results from the edited query text.
 pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.palette.is_some() && tx.text_focused() && is_text_editing_key(ev) {
         return false;
@@ -699,6 +698,8 @@ fn keymap_view(s: &State, t: &tok::Theme, accent: Color) -> El {
 }
 
 fn palette_overlay(s: &State, p: &PaletteState, t: &tok::Theme, accent: Color) -> El {
+    let hits = palette_hits(s);
+    let selected = p.selected.min(hits.len().saturating_sub(1));
     let mut results = col()
         .key("palette-results")
         .role("listbox")
@@ -707,11 +708,11 @@ fn palette_overlay(s: &State, p: &PaletteState, t: &tok::Theme, accent: Color) -
         .h(240.0)
         .gap(2.0)
         .scroll(ScrollSpec::default());
-    if let Some(id) = p.hits.get(p.selected) {
+    if let Some(id) = hits.get(selected) {
         results = results.active_descendant(format!("palette-result-{id}"));
     }
     let mut list = col().key("palette-result-rows").w_full().gap(2.0);
-    if p.hits.is_empty() {
+    if hits.is_empty() {
         list = list.child(
             text("No matching commands")
                 .key("palette-empty")
@@ -719,7 +720,7 @@ fn palette_overlay(s: &State, p: &PaletteState, t: &tok::Theme, accent: Color) -
                 .color(t.text_secondary),
         );
     }
-    for (i, &id) in p.hits.iter().enumerate() {
+    for (i, &id) in hits.iter().enumerate() {
         let Some(command) = s.registry.get(id) else {
             continue;
         };
@@ -728,26 +729,26 @@ fn palette_overlay(s: &State, p: &PaletteState, t: &tok::Theme, accent: Color) -
             .keymap()
             .label(id, KeyPlatform::current())
             .unwrap_or_default();
-        let selected = i == p.selected;
+        let is_selected = i == selected;
         let option = row()
             .key(format!("palette-result-{id}"))
             .role("option")
             .label(format!("{} ({})", command.title, chord))
-            .checked(selected)
+            .checked(is_selected)
             .h(30.0)
             .w_full()
             .px(space::S2)
             .gap(space::S2)
             .items_center()
             .radius(tok::radius::SM)
-            .fill(if selected {
+            .fill(if is_selected {
                 accent.alpha(0.24)
             } else {
                 Color::TRANSPARENT
             })
             .border(
                 1.0,
-                if selected {
+                if is_selected {
                     accent.alpha(0.7)
                 } else {
                     t.separator
