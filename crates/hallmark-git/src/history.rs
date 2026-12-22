@@ -205,12 +205,13 @@ impl HistoryGraph {
             let info = info?;
             let commit = info.object()?;
             let id = info.id.to_string();
-            let parents: Vec<String> = commit.parents().map(|p| p.to_string()).collect();
+            let parents: Vec<String> = commit.parent_ids().map(|p| p.to_string()).collect();
             let author = commit
                 .author()
                 .map(|sig| String::from_utf8_lossy(&*sig.name).into_owned())
                 .unwrap_or_default();
-            let summary = commit.message().summary();
+            let commit_message = commit.message()?;
+            let summary = commit_message.summary();
             let message = String::from_utf8_lossy(&*summary).into_owned();
             let time = commit.time().map(|t| t.seconds).unwrap_or(0);
             let changed_paths = if options.include_paths {
@@ -490,6 +491,7 @@ impl HistoryGraph {
     }
 }
 
+/// Compares two trees entry by entry, returning paths whose blob OID (or existence) changed.
 fn paths_changed_by(
     repo: &gix::Repository,
     commit: &gix::Commit<'_>,
@@ -500,12 +502,38 @@ fn paths_changed_by(
         .map(|parent| repo.find_commit(parent).and_then(|c| c.tree()))
         .transpose()?;
     let new_tree = commit.tree()?;
-    let changes = repo.diff_tree_to_tree(old_tree.as_ref(), Some(&new_tree), None)?;
-    let mut paths: Vec<String> = changes
+    let old = tree_entries(repo, &old_tree, "")?;
+    let new = tree_entries(repo, &new_tree, "")?;
+    let mut paths: Vec<String> = old
         .iter()
-        .map(|change| String::from_utf8_lossy(&*change.location()).into_owned())
+        .filter_map(|(path, oid)| (new.get(path) != Some(oid)).then(|| path.clone()))
+        .chain(new.keys().filter(|path| !old.contains_key(*path)).cloned())
         .collect();
     paths.sort();
     paths.dedup();
     Ok(paths)
+}
+
+fn tree_entries(
+    repo: &gix::Repository,
+    tree: &gix::Tree<'_>,
+    prefix: &str,
+) -> Result<HashMap<String, gix::ObjectId>, HistoryError> {
+    let mut out = HashMap::new();
+    for entry in tree.iter() {
+        let entry = entry?;
+        let name = String::from_utf8_lossy(&*entry.filename).into_owned();
+        let path = if prefix.is_empty() {
+            name
+        } else {
+            format!("{prefix}/{name}")
+        };
+        if entry.mode.is_tree() {
+            let child = repo.find_tree(entry.oid.to_owned())?;
+            out.extend(tree_entries(repo, &child, &path)?);
+        } else {
+            out.insert(path, entry.oid.to_owned());
+        }
+    }
+    Ok(out)
 }
