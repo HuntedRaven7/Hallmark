@@ -505,7 +505,11 @@ fn execute_command(spec: CommandSpec, cancel: &CancelToken) -> Result<CommandOut
     let mut cmd = Command::new(&spec.program);
     cmd.args(&spec.args)
         .current_dir(&spec.cwd)
-        .stdin(Stdio::null())
+        .stdin(if spec.stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     for (key, value) in &spec.env {
@@ -546,8 +550,7 @@ fn execute_command(spec: CommandSpec, cancel: &CancelToken) -> Result<CommandOut
     let stdin_thread = input.map(|bytes| {
         thread::spawn(move || -> std::io::Result<()> {
             use std::io::Write;
-            let mut stdin = stdin;
-            if let Some(stdin) = stdin.as_mut() {
+            if let Some(mut stdin) = stdin {
                 stdin.write_all(&bytes)?;
                 stdin.flush()?;
             }
