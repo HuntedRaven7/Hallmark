@@ -285,37 +285,32 @@ impl OsCredentialStore {
         })
     }
 
+    /// Read the non-secret account index from the keyring. An explicit empty list is
+    /// authoritative across handles (it records a sign-out), so the in-process set is
+    /// only used as a fallback when no index entry exists at all.
     fn load_accounts(&self) -> BTreeSet<String> {
-        let mut accounts = self
-            .accounts
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
         if let Ok(Some(entry)) = self
             .credentials
             .read_account(&self.index_service, ACCOUNT_INDEX_KEY)
             && let Ok(text) = std::str::from_utf8(entry.secret())
             && let Ok(list) = serde_json::from_str::<Vec<String>>(text)
         {
-            accounts.extend(list);
+            return list.into_iter().collect();
         }
-        accounts
+        self.accounts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     fn save_accounts(&self, accounts: &BTreeSet<String>) {
-        let result = if accounts.is_empty() {
-            self.credentials
-                .delete_account(&self.index_service, ACCOUNT_INDEX_KEY)
-                .map(|_| ())
-        } else {
-            let list: Vec<&str> = accounts.iter().map(String::as_str).collect();
-            match serde_json::to_vec(&list) {
-                Ok(bytes) => {
-                    self.credentials
-                        .write_account(&self.index_service, ACCOUNT_INDEX_KEY, &bytes)
-                }
-                Err(error) => Err(RuneCredentialError::Failed(error.to_string())),
+        let list: Vec<&str> = accounts.iter().map(String::as_str).collect();
+        let result = match serde_json::to_vec(&list) {
+            Ok(bytes) => {
+                self.credentials
+                    .write_account(&self.index_service, ACCOUNT_INDEX_KEY, &bytes)
             }
+            Err(error) => Err(RuneCredentialError::Failed(error.to_string())),
         };
         if let Err(error) = result {
             self.observer
@@ -395,9 +390,7 @@ impl CredentialStore for OsCredentialStore {
                 cleared += 1;
             }
         }
-        let _ = self
-            .credentials
-            .delete_account(&self.index_service, ACCOUNT_INDEX_KEY);
+        self.save_accounts(&BTreeSet::new());
         self.accounts
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
