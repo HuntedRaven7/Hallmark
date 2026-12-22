@@ -17,9 +17,13 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-hallmark-test = { path = "../hallmark-test" }
+hallmark-test.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
+
+[[bench]]
+name = "history"
+harness = false
 
 [lints]
 workspace = true
