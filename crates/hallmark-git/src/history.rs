@@ -208,11 +208,11 @@ impl HistoryGraph {
             let parents: Vec<String> = commit.parent_ids().map(|p| p.to_string()).collect();
             let author = commit
                 .author()
-                .map(|sig| String::from_utf8_lossy(&*sig.name).into_owned())
+                .map(|sig| String::from_utf8_lossy(sig.name).into_owned())
                 .unwrap_or_default();
             let commit_message = commit.message()?;
             let summary = commit_message.summary();
-            let message = String::from_utf8_lossy(&*summary).into_owned();
+            let message = String::from_utf8_lossy(&summary).into_owned();
             let time = commit.time().map(|t| t.seconds).unwrap_or(0);
             let changed_paths = if options.include_paths {
                 paths_changed_by(&repo, &commit)?
@@ -510,7 +510,8 @@ fn paths_changed_by(
     let new = tree_entries(repo, &new_tree, "")?;
     let mut paths: Vec<String> = old
         .iter()
-        .filter_map(|(path, oid)| (new.get(path) != Some(oid)).then(|| path.clone()))
+        .filter(|(path, oid)| new.get(*path) != Some(*oid))
+        .map(|(path, _)| path.clone())
         .chain(new.keys().filter(|path| !old.contains_key(*path)).cloned())
         .collect();
     paths.sort();
@@ -526,7 +527,7 @@ fn tree_entries(
     let mut out = HashMap::new();
     for entry in tree.iter() {
         let entry = entry?;
-        let name = String::from_utf8_lossy(&*entry.filename()).into_owned();
+        let name = String::from_utf8_lossy(entry.filename()).into_owned();
         let path = if prefix.is_empty() {
             name
         } else {
