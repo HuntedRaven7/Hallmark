@@ -212,6 +212,9 @@ pub trait GhCliRunner: fmt::Debug + Send + Sync {
 }
 
 /// Adapt a closure into a [`GhCliRunner`] (used by contract tests).
+///
+/// Public so downstream providers can inject a fake `gh` runner in their own tests.
+#[allow(dead_code)]
 #[derive(Clone)]
 pub struct FnGhCliRunner<F> {
     f: F,
@@ -223,6 +226,7 @@ impl<F> fmt::Debug for FnGhCliRunner<F> {
     }
 }
 
+#[allow(dead_code)]
 impl<F> FnGhCliRunner<F>
 where
     F: Fn(&[String]) -> Result<GhCliOutput, GhImportError> + Send + Sync,
@@ -575,16 +579,16 @@ pub fn parse_gh_hosts_yaml(text: &str) -> Result<Vec<GhHostConfig>, GhImportErro
         let Some(host) = current.as_mut() else {
             continue;
         };
-        if in_scopes && indent > scopes_indent {
-            if let Some(item) = trimmed.strip_prefix('-') {
-                let scope = unquote_scalar(item.trim());
-                if let Some(scope) = scope
-                    && !scope.is_empty()
-                {
-                    host.scopes.push(scope);
-                }
-                continue;
+        if in_scopes
+            && indent > scopes_indent
+            && let Some(item) = trimmed.strip_prefix('-')
+        {
+            if let Some(scope) = unquote_scalar(item.trim())
+                && !scope.is_empty()
+            {
+                host.scopes.push(scope);
             }
+            continue;
         }
         in_scopes = false;
 
@@ -705,14 +709,14 @@ pub fn parse_gh_auth_status(text: &str) -> Vec<GhStatusEntry> {
             }
             continue;
         }
-        if let Some(rest) = content.strip_prefix("Token scopes:") {
-            if let Some(host) = current_host.as_deref() {
-                let entry = ensure_entry(&mut entries, host);
-                for token in rest.split(',') {
-                    let scope = token.trim().trim_matches('\'').trim_matches('"');
-                    if !scope.is_empty() && !entry.scopes.contains(&scope.to_owned()) {
-                        entry.scopes.push(scope.to_owned());
-                    }
+        if let Some(rest) = content.strip_prefix("Token scopes:")
+            && let Some(host) = current_host.as_deref()
+        {
+            let entry = ensure_entry(&mut entries, host);
+            for token in rest.split(',') {
+                let scope = token.trim().trim_matches('\'').trim_matches('"');
+                if !scope.is_empty() && !entry.scopes.contains(&scope.to_owned()) {
+                    entry.scopes.push(scope.to_owned());
                 }
             }
         }
