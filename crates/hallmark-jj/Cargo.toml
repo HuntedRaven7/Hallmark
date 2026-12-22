@@ -8,7 +8,15 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+async-trait.workspace = true
+gix.workspace = true
 hallmark-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+hallmark-test.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

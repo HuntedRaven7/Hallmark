@@ -5,6 +5,10 @@
 
 #![forbid(unsafe_code)]
 
+pub mod version;
+
+pub use version::{JjVersion, MIN_JJ_VERSION, VersionCheck};
+
 /// Name of this crate, useful for diagnostics and capability reporting.
 pub const NAME: &str = "hallmark-jj";
 

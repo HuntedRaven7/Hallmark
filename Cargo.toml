@@ -36,7 +36,7 @@ thiserror = "2"
 async-trait = "0.1"
 proptest = "1"
 
-# Fast in-process Git reads (repository metadata, status, diffs).
+# Fast in-process Git reads (GitBackend status/trees and colocated jj metadata).
 gix = "0.91"
 
 # Rune is pre-release: every Rune dependency in this workspace must inherit this single
