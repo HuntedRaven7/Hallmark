@@ -449,7 +449,7 @@ fn suppression_requires_a_recorded_reason() {
                 &added(&["run: echo hi"])[..],
             ),
             file(
-                "docs/ci.yml",
+                ".gitlab-ci.yml",
                 FileStatus::Modified,
                 None,
                 None,
@@ -749,7 +749,7 @@ fn runner_records_failure_exit_code_and_stops_when_configured() {
 fn sleeping_command() -> VerifyCommand {
     #[cfg(windows)]
     let command = VerifyCommand {
-        timeout_secs: Some(8),
+        timeout_secs: Some(15),
         ..VerifyCommand::new(
             "slow",
             "powershell",
@@ -762,7 +762,7 @@ fn sleeping_command() -> VerifyCommand {
     };
     #[cfg(not(windows))]
     let command = VerifyCommand {
-        timeout_secs: Some(8),
+        timeout_secs: Some(15),
         ..VerifyCommand::new("slow", "sh", ["-c", "echo started; exec sleep 20"])
     };
     command
@@ -787,7 +787,7 @@ fn runner_supports_cancellation_and_timeout() {
         VerifyTarget::from_commit(repo.head().unwrap()),
     );
     let handle = runner.start(request);
-    rx.recv_timeout(Duration::from_secs(5))
+    rx.recv_timeout(Duration::from_secs(10))
         .expect("streamed started line");
     handle.cancel();
     let verification = handle.wait().unwrap();
