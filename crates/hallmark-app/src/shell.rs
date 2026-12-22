@@ -1,0 +1,825 @@
+//! Window layout, command palette, and the built-in keybinding model.
+
+use std::borrow::Cow;
+
+use rune::tok::{self, space, type_};
+use rune::{
+    App, AppSpec, Chord, ChordKey, ChordMod, Color, Cx, El, Env, GrowthSpec, Key, KeyEvent,
+    KeyPlatform, Mods, ScrollSpec, Tx, col, el, row, text, text_input,
+};
+
+use crate::State;
+use crate::command::{Command, CommandId, CommandRegistry, SearchHit};
+
+/// The active view in the main pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewId {
+    Changes,
+    Review,
+    History,
+    Keymap,
+}
+
+impl ViewId {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Changes => "Changes",
+            Self::Review => "Review",
+            Self::History => "History",
+            Self::Keymap => "Keybindings",
+        }
+    }
+}
+
+/// Live state of the command palette.
+#[derive(Debug)]
+pub struct PaletteState {
+    pub query: rune::TextEdit,
+    pub selected: usize,
+}
+
+impl Default for PaletteState {
+    fn default() -> Self {
+        Self {
+            query: rune::TextEdit::new(""),
+            selected: 0,
+        }
+    }
+}
+
+const fn mod_key(key: ChordKey) -> Chord {
+    Chord::new(key).with(ChordMod::Primary)
+}
+
+/// Built-in commands. Feature modules add commands here or call [`CommandRegistry::register`].
+pub fn default_commands() -> Vec<Command> {
+    vec![
+        Command {
+            id: "palette.open",
+            title: "Open command palette",
+            category: "Shell",
+            chord: mod_key(ChordKey::Char('p')),
+            run: command_palette,
+        },
+        Command {
+            id: "palette.close",
+            title: "Close command palette",
+            category: "Palette",
+            chord: Chord::new(ChordKey::Escape),
+            run: close_palette,
+        },
+        Command {
+            id: "palette.next",
+            title: "Next palette result",
+            category: "Palette",
+            chord: Chord::new(ChordKey::Down),
+            run: palette_next,
+        },
+        Command {
+            id: "palette.previous",
+            title: "Previous palette result",
+            category: "Palette",
+            chord: Chord::new(ChordKey::Up),
+            run: palette_previous,
+        },
+        Command {
+            id: "palette.execute",
+            title: "Run selected command",
+            category: "Palette",
+            chord: Chord::new(ChordKey::Enter),
+            run: palette_execute,
+        },
+        Command {
+            id: "shell.focus_next",
+            title: "Focus next control",
+            category: "Shell",
+            chord: Chord::new(ChordKey::Tab),
+            run: focus_next,
+        },
+        Command {
+            id: "shell.focus_previous",
+            title: "Focus previous control",
+            category: "Shell",
+            chord: Chord::new(ChordKey::Tab).with(ChordMod::Shift),
+            run: focus_previous,
+        },
+        Command {
+            id: "shell.toggle_sidebar",
+            title: "Toggle sidebar",
+            category: "Shell",
+            chord: mod_key(ChordKey::Char('b')),
+            run: toggle_sidebar,
+        },
+        Command {
+            id: "view.changes",
+            title: "Go to Changes",
+            category: "View",
+            chord: mod_key(ChordKey::Char('1')),
+            run: open_changes,
+        },
+        Command {
+            id: "view.review",
+            title: "Go to Review",
+            category: "View",
+            chord: mod_key(ChordKey::Char('2')),
+            run: open_review,
+        },
+        Command {
+            id: "view.history",
+            title: "Go to History",
+            category: "View",
+            chord: mod_key(ChordKey::Char('3')),
+            run: open_history,
+        },
+        Command {
+            id: "view.keymap",
+            title: "Show keybindings",
+            category: "View",
+            chord: mod_key(ChordKey::Char('k')),
+            run: open_keymap,
+        },
+        Command {
+            id: "diff.next_hunk",
+            title: "Next hunk",
+            category: "Diff",
+            chord: mod_key(ChordKey::Down),
+            run: next_hunk,
+        },
+        Command {
+            id: "diff.previous_hunk",
+            title: "Previous hunk",
+            category: "Diff",
+            chord: mod_key(ChordKey::Up),
+            run: previous_hunk,
+        },
+    ]
+}
+
+/// Sets the main view.
+pub fn set_view(s: &mut State, tx: &mut Tx, view: ViewId) {
+    if s.palette.is_some() {
+        close_palette(s, tx);
+    }
+    s.view = view;
+    s.status = format!("View: {}", view.label());
+}
+
+pub fn open_changes(s: &mut State, tx: &mut Tx) {
+    set_view(s, tx, ViewId::Changes);
+}
+
+pub fn open_review(s: &mut State, tx: &mut Tx) {
+    set_view(s, tx, ViewId::Review);
+}
+
+pub fn open_history(s: &mut State, tx: &mut Tx) {
+    set_view(s, tx, ViewId::History);
+}
+
+pub fn open_keymap(s: &mut State, tx: &mut Tx) {
+    set_view(s, tx, ViewId::Keymap);
+}
+
+/// Opens or closes the command palette.
+pub fn command_palette(s: &mut State, tx: &mut Tx) {
+    if s.palette.is_some() {
+        close_palette(s, tx);
+        return;
+    }
+    s.palette = Some(PaletteState::default());
+    tx.focus("palette-search", true);
+    s.status = "Command palette".to_owned();
+}
+
+pub fn close_palette(s: &mut State, tx: &mut Tx) {
+    if s.palette.take().is_some() {
+        tx.return_focus("header-palette-button", true);
+        s.status = format!("View: {}", s.view.label());
+    }
+}
+
+/// Fuzzy-filtered command ids for the current palette query.
+///
+/// Derived on demand from `State` (not cached), so Rune's `text_input` edits immediately update
+/// the results without an extra edit-change callback.
+pub fn palette_hits(s: &State) -> Vec<CommandId> {
+    let Some(p) = &s.palette else {
+        return Vec::new();
+    };
+    s.registry
+        .search(p.query.text.as_str(), KeyPlatform::current())
+        .into_iter()
+        .map(|hit| hit.command.id)
+        .collect()
+}
+
+pub fn palette_next(s: &mut State, _: &mut Tx) {
+    let hits = palette_hits(s);
+    if let Some(p) = &mut s.palette
+        && !hits.is_empty()
+    {
+        p.selected = (p.selected + 1) % hits.len();
+    }
+}
+
+pub fn palette_previous(s: &mut State, _: &mut Tx) {
+    let hits = palette_hits(s);
+    if let Some(p) = &mut s.palette
+        && !hits.is_empty()
+    {
+        p.selected = (p.selected + hits.len() - 1) % hits.len();
+    }
+}
+
+pub fn palette_execute(s: &mut State, tx: &mut Tx) {
+    let hits = palette_hits(s);
+    let id = s.palette.as_ref().and_then(|p| {
+        hits.get(p.selected.min(hits.len().saturating_sub(1)))
+            .copied()
+    });
+    if let Some(id) = id {
+        close_palette(s, tx);
+        execute(s, tx, id);
+    }
+}
+
+pub fn focus_next(s: &mut State, tx: &mut Tx) {
+    let scope = if s.palette.is_some() {
+        "command-palette"
+    } else {
+        "hallmark-window"
+    };
+    tx.focus_next_in(scope, true);
+}
+
+pub fn focus_previous(s: &mut State, tx: &mut Tx) {
+    let scope = if s.palette.is_some() {
+        "command-palette"
+    } else {
+        "hallmark-window"
+    };
+    tx.focus_previous_in(scope, true);
+}
+
+pub fn toggle_sidebar(s: &mut State, _: &mut Tx) {
+    s.sidebar_open = !s.sidebar_open;
+    s.status = format!(
+        "Sidebar {}",
+        if s.sidebar_open { "shown" } else { "hidden" }
+    );
+}
+
+pub fn next_hunk(s: &mut State, _: &mut Tx) {
+    if s.hunk_lines.is_empty() {
+        return;
+    }
+    s.selected_hunk = (s.selected_hunk + 1).min(s.hunk_lines.len() - 1);
+    s.status = format!("Hunk {} of {}", s.selected_hunk + 1, s.hunk_lines.len());
+}
+
+pub fn previous_hunk(s: &mut State, _: &mut Tx) {
+    if s.hunk_lines.is_empty() {
+        return;
+    }
+    s.selected_hunk = s.selected_hunk.saturating_sub(1);
+    s.status = format!("Hunk {} of {}", s.selected_hunk + 1, s.hunk_lines.len());
+}
+
+/// Runs a command by id, recording a human-readable status for accessibility and tests.
+pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
+    let Some(command) = s.registry.get(id).copied() else {
+        return;
+    };
+    (command.run)(s, tx);
+    if !s.status.starts_with("Focus: ") {
+        s.status = format!("Command: {}", command.title);
+    }
+    s.last_command = Some(id);
+}
+
+/// Window-wide key capture installed on [`App::on_key_capture`].
+///
+/// Runs before Rune's focus navigation and text inputs, so keybindings work wherever focus is.
+/// While the palette is open, text editing keys pass through to its focused `text_input` and
+/// [`palette_hits`] derives results from the edited query text.
+pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.palette.is_some() && tx.text_focused() && is_text_editing_key(ev) {
+        return false;
+    }
+    let Some(command) = s.registry.lookup_tx(ev, tx).copied() else {
+        return false;
+    };
+    if s.palette.is_some() && !command.id.starts_with("palette.") {
+        // Executing a non-palette command from the palette dismisses it first.
+        close_palette(s, tx);
+    }
+    if command.id == "palette.execute" {
+        // Delegates to the selected command, which records its own status.
+        palette_execute(s, tx);
+    } else {
+        execute(s, tx, command.id);
+    }
+    true
+}
+
+fn is_text_editing_key(ev: &KeyEvent) -> bool {
+    matches!(
+        ev.key,
+        Key::Text(_)
+            | Key::Backspace
+            | Key::Delete
+            | Key::Left
+            | Key::Right
+            | Key::Home
+            | Key::End
+            | Key::Command('a' | 'c' | 'v' | 'x' | 'z' | 'y')
+    )
+}
+
+/// The Rune app spec used by both the windowed binary and headless tooling.
+pub fn app_spec() -> AppSpec<State> {
+    AppSpec::new("Hallmark", (900.0, 640.0), State::default, view)
+}
+
+/// Builds the Hallmark app with the global command key handler.
+pub fn app() -> App<State> {
+    App::new(app_spec()).on_key_capture(on_key_capture)
+}
+
+/// Launches the Rune app (or processes headless CLI flags such as `--snap`, `--tree`, `--script`).
+pub fn run() {
+    app().run();
+}
+
+/// Builds a headless runtime with the same key handler as the windowed app.
+pub fn headless_runtime(state: State) -> rune::Runtime<State> {
+    let env = Env {
+        system_dark: true,
+        scale: 1.0,
+    };
+    let mut rt = app().headless_runtime((900.0, 640.0), env);
+    rt.state = state;
+    rt.frame(0.0);
+    rt
+}
+
+fn focus_ring(el: El, color: Color) -> El {
+    el.focusable(true)
+        .focus_ring(2.0, 2.0, color)
+        .focus_ring_always()
+}
+
+fn nav_button(
+    key: &'static str,
+    label: &'static str,
+    active: bool,
+    run: fn(&mut State, &mut Tx),
+    t: &tok::Theme,
+    accent: Color,
+) -> El {
+    let button = row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .checked(active)
+        .h(30.0)
+        .w_full()
+        .px(space::S2)
+        .gap(space::S2)
+        .center_y()
+        .radius(tok::radius::SM)
+        .fill(if active {
+            accent.alpha(0.24)
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(
+            1.0,
+            if active {
+                accent.alpha(0.65)
+            } else {
+                t.separator
+            },
+        )
+        .child(
+            text(label)
+                .font(type_::LABEL)
+                .color(if active { t.text } else { t.text_secondary }),
+        )
+        .on_press(run);
+    focus_ring(button, accent).on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
+        if on {
+            s.status = format!("Focus: {label}");
+        }
+    })
+}
+
+fn view(s: &State, _: &mut Cx<State>) -> El {
+    let t = tok::theme(true);
+    let accent = tok::accent(2, true);
+    let count = s.lines.len();
+
+    let palette_button = focus_ring(
+        row()
+            .key("header-palette-button")
+            .role("button")
+            .label("Open command palette")
+            .h(28.0)
+            .px(space::S3)
+            .gap(space::S2)
+            .center_y()
+            .radius(tok::radius::SM)
+            .fill(t.control_off)
+            .border(1.0, t.card_border)
+            .child(text("Commands").font(type_::LABEL).color(t.text))
+            .child(text("⌘P").font(type_::MONO_CAPTION).color(t.text_secondary))
+            .on_press(command_palette),
+        accent,
+    )
+    .on_focus_change(|st: &mut State, on: bool, _: &mut Tx| {
+        if on {
+            st.status = "Focus: Open command palette".to_owned();
+        }
+    });
+
+    let header = row()
+        .key("diff-header")
+        .role("banner")
+        .label("Hallmark toolbar")
+        .w_full()
+        .h(44.0)
+        .px(space::S3)
+        .gap(space::S3)
+        .items_center()
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .child(
+            text(s.title.as_str())
+                .key("diff-title")
+                .font(type_::TITLE)
+                .color(t.text),
+        )
+        .child(
+            text(format!("{count} lines"))
+                .key("diff-line-count")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        )
+        .child(el().grow(1.0))
+        .child(palette_button);
+
+    let mut body = row().key("shell-body").w_full().grow(1.0).min_h(0.0);
+
+    if s.sidebar_open {
+        let mut sidebar = col()
+            .key("shell-sidebar")
+            .role("navigation")
+            .label("Main navigation")
+            .w(192.0)
+            .h_full()
+            .padding(space::S2)
+            .gap(space::S1)
+            .fill(t.card)
+            .border(1.0, t.card_border)
+            .child(
+                text("Hallmark")
+                    .font(type_::SECTION)
+                    .color(t.text_secondary),
+            );
+        for (key, label, view_id, run) in [
+            (
+                "nav-changes",
+                "Changes",
+                ViewId::Changes,
+                open_changes as fn(&mut State, &mut Tx),
+            ),
+            ("nav-review", "Review", ViewId::Review, open_review),
+            ("nav-history", "History", ViewId::History, open_history),
+            ("nav-keymap", "Keybindings", ViewId::Keymap, open_keymap),
+        ] {
+            sidebar = sidebar.child(nav_button(key, label, s.view == view_id, run, &t, accent));
+        }
+        body = body.child(sidebar);
+    }
+
+    let main_header = row()
+        .key("view-header")
+        .w_full()
+        .h(32.0)
+        .px(space::S3)
+        .gap(space::S2)
+        .items_center()
+        .fill(t.card)
+        .border(1.0, t.separator)
+        .child(
+            text(s.view.label())
+                .key("view-title")
+                .font(type_::TITLE)
+                .color(t.text),
+        )
+        .child(el().grow(1.0))
+        .child(
+            text(s.status.as_str())
+                .key("view-status")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        );
+
+    let main_body = if s.view == ViewId::Keymap {
+        keymap_view(s, &t, accent)
+    } else {
+        diff_view(s)
+    };
+
+    let main = col()
+        .key("shell-main")
+        .role("main")
+        .label("Main pane")
+        .grow(1.0)
+        .min_h(0.0)
+        .fill(t.bg)
+        .child(main_header)
+        .child(main_body);
+    body = body.child(main);
+
+    let status = row()
+        .key("shell-status")
+        .role("status")
+        .label("Status bar")
+        .w_full()
+        .h(26.0)
+        .px(space::S3)
+        .gap(space::S3)
+        .items_center()
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .child(
+            text(format!("{} commands", s.registry.commands().len()))
+                .key("status-command-count")
+                .font(type_::MONO_CAPTION)
+                .color(t.text_secondary),
+        )
+        .child(el().grow(1.0))
+        .child(
+            text(s.status.as_str())
+                .key("status-message")
+                .font(type_::MONO_CAPTION)
+                .color(t.text),
+        );
+
+    let mut root = col()
+        .key("hallmark-window")
+        .role("application")
+        .label("Hallmark")
+        .w_full()
+        .h_full()
+        .fill(t.bg)
+        .child(header)
+        .child(body)
+        .child(status);
+
+    if let Some(palette) = &s.palette {
+        root = root.child(palette_overlay(s, palette, &t, accent));
+    }
+    root
+}
+
+fn diff_view(s: &State) -> El {
+    let count = s.lines.len();
+    let selected_hunk_line = s.hunk_lines.get(s.selected_hunk).copied();
+    col()
+        .key("diff-viewport")
+        .role("region")
+        .label("Unified diff")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .child(
+            col()
+                .key("diff-rows")
+                .w_full()
+                .growth(GrowthSpec::default())
+                .virtual_rows(
+                    count,
+                    20.0,
+                    |_s: &State, i| Cow::Owned(format!("diff-line-{i}")),
+                    move |s: &State, i| {
+                        let t = tok::theme(true);
+                        let line = &s.lines[i];
+                        let color = match line.kind {
+                            '+' => tok::accent(2, true),
+                            '-' => tok::accent(0, true),
+                            _ => t.text_secondary,
+                        };
+                        row()
+                            .h(20.0)
+                            .px(space::S3)
+                            .gap(space::S3)
+                            .fill(if selected_hunk_line == Some(i) {
+                                tok::accent(2, true).alpha(0.12)
+                            } else {
+                                Color::TRANSPARENT
+                            })
+                            .child(
+                                text(format!("{:>4}", i + 1))
+                                    .font(type_::MONO_CAPTION)
+                                    .color(t.text_secondary),
+                            )
+                            .child(
+                                text(line.kind)
+                                    .key("gutter")
+                                    .font(type_::MONO_CAPTION)
+                                    .color(color),
+                            )
+                            .child(
+                                text(line.text.as_str())
+                                    .font(type_::MONO_CAPTION)
+                                    .color(color),
+                            )
+                    },
+                ),
+        )
+}
+
+fn keymap_view(s: &State, t: &tok::Theme, accent: Color) -> El {
+    let platform = KeyPlatform::current();
+    let conflicts = s.registry.conflicts(platform);
+    let mut view = col()
+        .key("keymap-viewport")
+        .role("region")
+        .label("Keybindings and conflicts")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .padding(space::S2)
+        .gap(space::S1)
+        .child(
+            text(if conflicts.is_empty() {
+                "No key conflicts".to_owned()
+            } else {
+                format!("{} key conflict(s)", conflicts.len())
+            })
+            .key("keymap-conflicts")
+            .font(type_::SECTION)
+            .color(if conflicts.is_empty() {
+                t.text_secondary
+            } else {
+                tok::accent(0, true)
+            }),
+        );
+    for conflict in &conflicts {
+        view = view.child(
+            text(format!(
+                "{}: {} / {}",
+                conflict.chord, conflict.first, conflict.second
+            ))
+            .key("keymap-conflict-row")
+            .font(type_::MONO_CAPTION)
+            .color(tok::accent(0, true)),
+        );
+    }
+    for command in s.registry.commands() {
+        let chord = s
+            .registry
+            .keymap()
+            .label(command.id, platform)
+            .unwrap_or_default();
+        view = view.child(
+            row()
+                .key(format!("keymap-row-{}", command.id))
+                .h(24.0)
+                .px(space::S2)
+                .gap(space::S2)
+                .items_center()
+                .fill(t.card)
+                .border(1.0, t.separator)
+                .child(text(command.title).font(type_::BODY).color(t.text))
+                .child(el().grow(1.0))
+                .child(text(chord).font(type_::MONO_CAPTION).color(accent)),
+        );
+    }
+    view
+}
+
+fn palette_overlay(s: &State, p: &PaletteState, t: &tok::Theme, accent: Color) -> El {
+    let hits = palette_hits(s);
+    let selected = p.selected.min(hits.len().saturating_sub(1));
+    let mut results = col()
+        .key("palette-results")
+        .role("listbox")
+        .label("Matching commands")
+        .w_full()
+        .h(240.0)
+        .gap(2.0)
+        .scroll(ScrollSpec::default());
+    if let Some(id) = hits.get(selected) {
+        results = results.active_descendant(format!("palette-result-{id}"));
+    }
+    let mut list = col().key("palette-result-rows").w_full().gap(2.0);
+    if hits.is_empty() {
+        list = list.child(
+            text("No matching commands")
+                .key("palette-empty")
+                .font(type_::BODY)
+                .color(t.text_secondary),
+        );
+    }
+    for (i, &id) in hits.iter().enumerate() {
+        let Some(command) = s.registry.get(id) else {
+            continue;
+        };
+        let chord = s
+            .registry
+            .keymap()
+            .label(id, KeyPlatform::current())
+            .unwrap_or_default();
+        let is_selected = i == selected;
+        let option = row()
+            .key(format!("palette-result-{id}"))
+            .role("option")
+            .label(format!("{} ({})", command.title, chord))
+            .checked(is_selected)
+            .h(30.0)
+            .w_full()
+            .px(space::S2)
+            .gap(space::S2)
+            .items_center()
+            .radius(tok::radius::SM)
+            .fill(if is_selected {
+                accent.alpha(0.24)
+            } else {
+                Color::TRANSPARENT
+            })
+            .border(
+                1.0,
+                if is_selected {
+                    accent.alpha(0.7)
+                } else {
+                    t.separator
+                },
+            )
+            .child(text(command.title).font(type_::BODY).color(t.text))
+            .child(el().grow(1.0))
+            .child(
+                text(chord)
+                    .font(type_::MONO_CAPTION)
+                    .color(t.text_secondary),
+            )
+            .on_press(move |st: &mut State, tx: &mut Tx| {
+                close_palette(st, tx);
+                execute(st, tx, id);
+            });
+        list = list.child(focus_ring(option, accent));
+    }
+    results = results.child(list);
+
+    let search = text_input(&p.query, type_::BODY.lh(28.0))
+        .key("palette-search")
+        .label("Search commands")
+        .placeholder("Search commands…", t.text_secondary)
+        .single_line()
+        .w_full()
+        .px(space::S2)
+        .radius(tok::radius::SM)
+        .fill(t.bg)
+        .border(1.0, t.card_border)
+        .color(t.text)
+        .on_edit(|s: &mut State| &mut s.palette.as_mut().expect("palette").query);
+
+    let dialog = col()
+        .key("command-palette")
+        .role("dialog")
+        .label("Command palette")
+        .modal(true, |s: &mut State| s.palette = None)
+        .w(520.0)
+        .padding(space::S3)
+        .gap(space::S2)
+        .radius(tok::radius::LG)
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .child(search)
+        .child(results)
+        .child(
+            text("↑↓ select · Enter run · Tab focus · Esc close")
+                .key("palette-hint")
+                .font(type_::MONO_CAPTION)
+                .color(t.text_secondary),
+        );
+
+    el().key("palette-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(Color::BLACK.alpha(0.45))
+        .center()
+        .child(dialog)
+}
+
+/// Helper used by palette tests to inspect ranked hits.
+pub fn score_commands<'a>(registry: &'a CommandRegistry, query: &str) -> Vec<SearchHit<'a>> {
+    registry.search(query, KeyPlatform::current())
+}
+
+/// Convenience constructor for a key event used in headless tests.
+pub fn key_event(key: Key, mods: Mods) -> KeyEvent {
+    KeyEvent { key, mods }
+}
