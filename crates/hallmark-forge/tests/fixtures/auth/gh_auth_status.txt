@@ -1,0 +1,10 @@
+github.com
+  ✓ Logged in to github.com account alice (keyring)
+  - Active account: true
+  - Git operations protocol: https
+  - Token: gho_********************
+  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'
+enterprise.example.com
+  ✓ Logged in to enterprise.example.com account bob (keyring)
+  - Active account: false
+  - Token scopes: 'read:user', 'repo'

@@ -3,12 +3,16 @@
 //! never a runtime dependency.
 //!
 //! This crate also owns the shared [`http`] client and [`credentials`] store that all
-//! providers build on (M3 issues #38 and #40).
+//! providers build on (M3 issues #38 and #40), plus GitHub sign-in, `gh` import and
+//! multi-account management (M3 issues #39 and #41).
 //!
-//! See [docs/PLAN.md](../../../docs/PLAN.md) for the architecture.
+//! See [docs/PLAN.md](../../../docs/PLAN.md) for the architecture and
+//! [ADR 0004](../../../docs/adr/0004-github-auth-and-accounts.md) for auth design.
 
 #![forbid(unsafe_code)]
 
+pub mod accounts;
+pub mod auth;
 pub mod credentials;
 pub mod http;
 

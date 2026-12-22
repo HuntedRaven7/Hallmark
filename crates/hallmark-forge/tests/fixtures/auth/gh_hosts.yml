@@ -1,0 +1,13 @@
+# Sanitized gh hosts.yml fixture (no real credentials)
+github.com:
+    oauth_token: gho_fixture_alice
+    git_protocol: https
+    user: alice
+    scopes:
+        - repo
+        - read:org
+enterprise.example.com:
+    oauth_token: gho_fixture_bob
+    user: bob
+    scopes:
+        - read:user
