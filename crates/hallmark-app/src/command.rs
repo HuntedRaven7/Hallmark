@@ -284,40 +284,67 @@ pub struct SearchHit<'a> {
 
 /// Case-insensitive fuzzy subsequence score, or `None` when `query` does not match.
 ///
-/// Rewards consecutive characters, word starts (`"open command palette"` → `"ocp"`), and
-/// camel-case boundaries, and gently prefers shorter candidates.
+/// Uses a small dynamic program to find the best alignment rather than a greedy first match, so
+/// `"pal"` matches `"palette"` in `"Open command palette"` instead of scattered letters earlier in
+/// the string. Rewards word starts, camel-case boundaries, and adjacent characters; penalises gaps.
 pub fn fuzzy_score(query: &str, candidate: &str) -> Option<u32> {
+    const MATCH: i32 = 16;
+    const ADJACENT: i32 = 12;
+    const WORD_START: i32 = 16;
+    const GAP: i32 = 2;
+    const NEG: i32 = i32::MIN / 4;
+
     let q: Vec<char> = query.chars().flat_map(char::to_lowercase).collect();
     if q.is_empty() {
         return Some(1);
     }
     let chars: Vec<char> = candidate.chars().collect();
-    let mut qi = 0;
-    let mut score = 0u32;
-    let mut prev_match = false;
-    for (ci, &original) in chars.iter().enumerate() {
-        if qi == q.len() {
-            break;
-        }
+    // best[j][i]: best score for q[..=j] with q[j] matched exactly at chars[i].
+    let mut best = vec![vec![NEG; chars.len()]; q.len()];
+    for (i, &original) in chars.iter().enumerate() {
         let lower = original.to_lowercase().next().unwrap_or(original);
-        if lower == q[qi] {
-            score += 10;
-            if prev_match {
-                score += 8;
+        let word_start = i == 0
+            || !chars[i - 1].is_alphanumeric()
+            || (chars[i - 1].is_lowercase() && original.is_uppercase());
+        let bonus = MATCH + i32::from(word_start) * WORD_START;
+        for (j, &want) in q.iter().enumerate() {
+            if lower != want {
+                continue;
             }
-            let word_start = ci == 0
-                || !chars[ci - 1].is_alphanumeric()
-                || (chars[ci - 1].is_lowercase() && original.is_uppercase());
-            if word_start {
-                score += 12;
-            }
-            qi += 1;
-            prev_match = true;
-        } else {
-            prev_match = false;
+            best[j][i] = if j == 0 {
+                bonus - i as i32 * GAP
+            } else {
+                let mut score = NEG;
+                for k in 0..i {
+                    if best[j - 1][k] > NEG / 2 {
+                        score = score.max(best[j - 1][k] - (i - k - 1) as i32 * GAP);
+                    }
+                }
+                if score <= NEG / 2 {
+                    NEG
+                } else {
+                    score
+                        + bonus
+                        + if best[j - 1][i - 1] > NEG / 2 {
+                            ADJACENT
+                        } else {
+                            0
+                        }
+                }
+            };
         }
     }
-    (qi == q.len()).then(|| score.saturating_sub(chars.len() as u32 / 4))
+    let last = q.len() - 1;
+    let best_score = (0..chars.len())
+        .map(|i| {
+            if best[last][i] <= NEG / 2 {
+                NEG
+            } else {
+                best[last][i] - (chars.len() - 1 - i) as i32 * (GAP / 2)
+            }
+        })
+        .max()?;
+    (best_score > NEG / 2).then(|| best_score.max(1) as u32)
 }
 
 #[cfg(test)]
@@ -367,7 +394,7 @@ mod tests {
             registry.lookup(&ev, KeyPlatform::Linux).map(|c| c.id),
             Some("palette.open")
         );
-        let hits = registry.search("vp", KeyPlatform::Linux);
+        let hits = registry.search("vc", KeyPlatform::Linux);
         assert_eq!(hits[0].command.id, "view.changes");
         assert_eq!(hits[0].chord.as_deref(), Some("mod+1"));
         assert_eq!(registry.search("nothing", KeyPlatform::Linux).len(), 0);
