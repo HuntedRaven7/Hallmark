@@ -8,6 +8,7 @@
 //! use std::sync::Arc;
 //! use hallmark_forge::http::{FnBackoffObserver, ForgeHttpClient, HttpConfig, Request};
 //!
+//! # async fn example() -> Result<(), hallmark_forge::http::HttpError> {
 //! let observer = Arc::new(FnBackoffObserver::new(|event| {
 //!     eprintln!("{}", event.message());
 //! }));
@@ -15,7 +16,9 @@
 //! let req = Request::get("https://api.github.com/repos/acme/widget/pulls/7")
 //!     .bearer_token("example-not-a-real-token");
 //! let pr: serde_json::Value = client.send(req).await?.body;
-//! # Ok::<(), hallmark_forge::http::HttpError>(())
+//! # let _ = pr;
+//! # Ok(())
+//! # }
 //! ```
 
 mod cache;
