@@ -122,15 +122,25 @@ pub fn ensure_git() -> Result<PathBuf> {
     find_binary("git").ok_or(GitError::GitBinaryMissing)
 }
 
+/// Construct the actionable error returned when a VCS CLI is absent.
+#[must_use]
+pub fn missing_vcs_binary_error(kind: VcsKind, path: &Path) -> GitError {
+    let binary = match kind {
+        VcsKind::Git => "git",
+        VcsKind::Jj => "jj",
+    };
+    GitError::VcsBinaryMissing {
+        kind,
+        path: slash_string(path),
+        binary,
+    }
+}
+
 /// Ensure the CLI for `kind` is available for a repository at `path`.
 pub fn ensure_vcs_binary(kind: VcsKind, path: &Path) -> Result<PathBuf> {
     match kind {
         VcsKind::Git => ensure_git(),
-        VcsKind::Jj => find_binary("jj").ok_or(GitError::VcsBinaryMissing {
-            kind,
-            path: slash_string(path),
-            binary: "jj",
-        }),
+        VcsKind::Jj => find_binary("jj").ok_or_else(|| missing_vcs_binary_error(kind, path)),
     }
 }
 
@@ -374,11 +384,13 @@ mod tests {
 
     #[test]
     fn missing_jj_binary_error_is_actionable() {
-        let err = ensure_vcs_binary(VcsKind::Jj, Path::new("/tmp/example"))
-            .expect_err("jj may be installed on CI");
-        let msg = err.to_string();
+        let msg = missing_vcs_binary_error(VcsKind::Jj, Path::new("/tmp/example")).to_string();
         assert!(msg.contains("jj"), "unexpected message: {msg}");
         assert!(msg.contains("PATH"), "unexpected message: {msg}");
+        // jj is installed on CI, so either the binary resolves or the same clear error is returned.
+        if let Err(err) = ensure_vcs_binary(VcsKind::Jj, Path::new("/tmp/example")) {
+            assert_eq!(err.to_string(), msg);
+        }
     }
 
     #[test]

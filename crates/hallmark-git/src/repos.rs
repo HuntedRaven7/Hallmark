@@ -685,12 +685,12 @@ pub fn parse_worktree_list(out: &CommandOutput, git_dir: &Path) -> Vec<Worktree>
                  worktrees: &mut Vec<Worktree>| {
         if let Some(path) = path.take() {
             let root = PathBuf::from(&path);
-            let status = if !root.exists() {
-                WorktreeStatus::Missing
+            let status = if *locked {
+                WorktreeStatus::Locked
             } else if *prunable {
                 WorktreeStatus::Prunable
-            } else if *locked {
-                WorktreeStatus::Locked
+            } else if !root.exists() {
+                WorktreeStatus::Missing
             } else {
                 WorktreeStatus::Active
             };

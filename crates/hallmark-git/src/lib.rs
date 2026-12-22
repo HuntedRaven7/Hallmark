@@ -35,7 +35,7 @@ pub mod watch;
 pub use backend::{GitBackend, GitBackendConfig};
 pub use detect::{
     BinaryStatus, VcsDetection, detect_git, detect_vcs, ensure_git, ensure_vcs_binary, find_binary,
-    git_capabilities,
+    git_capabilities, missing_vcs_binary_error,
 };
 pub use error::{GitError, Result};
 pub use process::{
