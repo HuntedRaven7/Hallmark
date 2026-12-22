@@ -45,8 +45,10 @@ pub(crate) fn sanitized_command(exe: &Path, cwd: &Path) -> Command {
 }
 
 fn tool_name(exe: &Path) -> String {
-    exe.file_name()
-        .map_or_else(|| exe.display().to_string(), |n| n.to_string_lossy().into_owned())
+    exe.file_name().map_or_else(
+        || exe.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
 }
 
 /// Runs the executable at `exe` with explicit arguments (never through a shell), returning the
@@ -62,7 +64,10 @@ where
     S: AsRef<OsStr>,
 {
     let mut cmd = sanitized_command(exe, cwd);
-    let arg_list: Vec<OsString> = args.into_iter().map(|a| a.as_ref().to_os_string()).collect();
+    let arg_list: Vec<OsString> = args
+        .into_iter()
+        .map(|a| a.as_ref().to_os_string())
+        .collect();
     cmd.args(&arg_list);
     for (key, value) in extra_env {
         cmd.env(key, value);
@@ -92,7 +97,10 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let arg_list: Vec<OsString> = args.into_iter().map(|a| a.as_ref().to_os_string()).collect();
+    let arg_list: Vec<OsString> = args
+        .into_iter()
+        .map(|a| a.as_ref().to_os_string())
+        .collect();
     let result = output_exe(exe, cwd, &arg_list, extra_env)?;
     if result.success() {
         return Ok(result);
@@ -135,7 +143,10 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let arg_list: Vec<OsString> = args.into_iter().map(|a| a.as_ref().to_os_string()).collect();
+    let arg_list: Vec<OsString> = args
+        .into_iter()
+        .map(|a| a.as_ref().to_os_string())
+        .collect();
     let result = output_exe(Path::new(program), cwd, &arg_list, extra_env)?;
     if result.success() {
         return Ok(result);

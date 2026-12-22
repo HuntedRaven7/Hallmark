@@ -28,6 +28,7 @@ pub mod error;
 pub mod git;
 pub mod headless;
 pub mod jj;
+mod process;
 pub mod strategy;
 
 pub use error::{CommandOutput, Result, TestError};

@@ -584,7 +584,13 @@ impl GitRepo {
 
     /// Adds a named remote pointing to `url`.
     pub fn add_remote(&self, name: &str, url: &Path) -> Result<()> {
-        self.git(["remote", "add", safe_name(name)?, url])?;
+        let args = [
+            OsString::from("remote"),
+            OsString::from("add"),
+            OsString::from(safe_name(name)?),
+            url.as_os_str().to_os_string(),
+        ];
+        self.git(args)?;
         Ok(())
     }
 
