@@ -158,6 +158,7 @@ fn bare_remote_push_clone_and_ahead_behind() {
     repo.write_text("ahead.txt", "ahead\n").expect("write");
     repo.commit_all("ahead commit").expect("commit");
     assert_eq!(repo.ahead_behind().expect("ahead/behind"), (1, 0));
+    repo.push("origin", "main").expect("push ahead commit");
 
     clone.fetch("origin").expect("fetch");
     clone

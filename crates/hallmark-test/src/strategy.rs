@@ -169,7 +169,7 @@ impl HistorySpec {
         for (path, content) in &self.initial_files {
             repo.write_file(path, content)?;
         }
-        let mut oids = vec![repo.commit("initial fixture")?];
+        let mut oids = vec![repo.commit_all("initial fixture")?];
         for commit in &self.commits {
             for op in &commit.ops {
                 match op {
@@ -188,11 +188,12 @@ impl HistorySpec {
                         if !source.exists() {
                             repo.write_file(from, b"renamed fixture content\n")?;
                         }
+                        repo.stage(from)?;
                         repo.rename(from, to)?;
                     }
                 }
             }
-            oids.push(repo.commit(&commit.message)?);
+            oids.push(repo.commit_all(&commit.message)?);
         }
         Ok(oids)
     }
