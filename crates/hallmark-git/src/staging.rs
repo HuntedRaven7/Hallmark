@@ -262,9 +262,10 @@ impl Staging {
         let root = repo_root.to_path_buf();
         let dir = git_dir.to_path_buf();
         let snapshot = target.clone();
-        self.pool
+        Ok(self
+            .pool
             .submit_fn(move || restore_snapshot(&root, &dir, &snapshot))?
-            .await?
+            .await?)
     }
 
     async fn create_snapshot(
@@ -280,9 +281,10 @@ impl Staging {
         let id = repo_id.clone();
         let kind_copy = kind;
         let affected_copy = affected.to_vec();
-        self.pool
+        Ok(self
+            .pool
             .submit_fn(move || write_snapshot(&id, &root, &dir, kind_copy, &affected_copy))?
-            .await?
+            .await?)
     }
 }
 

@@ -84,7 +84,7 @@ pub struct CloneProgress {
 }
 
 /// Outcome of opening one path in a [`RepoRegistry::add_many`] batch.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct AddOutcome {
     pub path: PathBuf,
     pub result: std::result::Result<Repo, GitError>,
