@@ -314,12 +314,13 @@ pub fn fuzzy_score(query: &str, candidate: &str) -> Option<u32> {
             best[j][i] = if j == 0 {
                 bonus - i as i32 * GAP
             } else {
-                let mut score = NEG;
-                for k in 0..i {
-                    if best[j - 1][k] > NEG / 2 {
-                        score = score.max(best[j - 1][k] - (i - k - 1) as i32 * GAP);
-                    }
-                }
+                let score = best[j - 1][..i]
+                    .iter()
+                    .enumerate()
+                    .filter(|&(_, &s)| s > NEG / 2)
+                    .map(|(k, &s)| s - (i - k - 1) as i32 * GAP)
+                    .max()
+                    .unwrap_or(NEG);
                 if score <= NEG / 2 {
                     NEG
                 } else {
