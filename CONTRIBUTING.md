@@ -36,6 +36,15 @@ python3 scripts/check_smoke.py smoke/diff.png smoke/tree.json
 
 CI runs the above on Linux, macOS and Windows, plus `cargo-deny`, `cargo audit` and a coverage gate.
 
+## Fuzzing
+
+`fuzz/` holds a standalone `cargo-fuzz` target for the risk flag engine (`risk_flags`),
+kept outside the workspace so CI and `cargo-deny` use the workspace lockfile:
+
+```sh
+cargo +nightly fuzz run risk_flags
+```
+
 ## Rune dependency rules
 
 Rune is pre-release. All Rune dependencies must inherit `[workspace.dependencies].rune` so that every line uses the same `git` URL and `rev`. Do not add `[patch.crates-io]` entries unless the pinned Rune revision requires them; `scripts/check_rune_pins.py` enforces this. When bumping the pin, update `RUNE_REV` in `.github/workflows/ci.yml`, regenerate `Cargo.lock`, run the checks above, and record notable platform changes in `docs/adr/`.

@@ -1,5 +1,11 @@
 //! Review model, risk flags, verification runner and "since last review" tracking.
 //!
+//! | Module | Purpose |
+//! |---|---|
+//! | [`error`] | [`ReviewError`] and result alias |
+//! | [`risk`] | Pluggable, per-repo configurable risk flags with file/line anchors and suppressions |
+//! | [`verify`] | Configured test commands, streaming output, cancellation and stale-result tracking |
+//!
 //! See [docs/PLAN.md](../../../docs/PLAN.md) for the architecture.
 
 #![forbid(unsafe_code)]
@@ -7,12 +13,11 @@
 /// Name of this crate, useful for diagnostics and capability reporting.
 pub const NAME: &str = "hallmark-review";
 
-#[cfg(test)]
-mod tests {
-    use super::NAME;
+pub mod error;
+pub mod risk;
+pub mod verify;
 
-    #[test]
-    fn crate_name_is_stable() {
-        assert_eq!(NAME, "hallmark-review");
-    }
-}
+#[cfg(test)]
+mod tests;
+
+pub use error::{Result, ReviewError};
