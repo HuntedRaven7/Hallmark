@@ -286,9 +286,14 @@ impl Hunk {
     /// preserved, so CRLF text round-trips).
     pub fn apply_to_lines(&self, lines: &[String]) -> Result<Vec<String>> {
         self.validate()?;
-        let start = self.old_range.start.saturating_sub(1) as usize;
+        let start = usize::try_from(self.old_range.start.saturating_sub(1))
+            .map_err(|_| CoreError::InvalidDiff("hunk range overflow".to_owned()))?;
+        let old_count = usize::try_from(self.old_range.count)
+            .map_err(|_| CoreError::InvalidDiff("hunk range overflow".to_owned()))?;
+        let new_count = usize::try_from(self.new_range.count)
+            .map_err(|_| CoreError::InvalidDiff("hunk range overflow".to_owned()))?;
         let end = start
-            .checked_add(self.old_range.count as usize)
+            .checked_add(old_count)
             .ok_or_else(|| CoreError::InvalidDiff("hunk range overflow".to_owned()))?;
         if end > lines.len() {
             return Err(CoreError::InvalidDiff(format!(
@@ -297,7 +302,7 @@ impl Hunk {
             )));
         }
         let old_lines = self.old_lines();
-        if old_lines.len() != self.old_range.count as usize
+        if old_lines.len() != old_count
             || lines[start..end]
                 .iter()
                 .zip(old_lines.iter().copied())
@@ -308,15 +313,17 @@ impl Hunk {
             ));
         }
 
-        let mut result =
-            Vec::with_capacity(lines.len() - old_lines.len() + self.new_range.count as usize);
+        let mut result = Vec::with_capacity(lines.len() - old_lines.len() + new_count);
         result.extend_from_slice(&lines[..start]);
         result.extend(self.new_lines().into_iter().map(str::to_owned));
         result.extend_from_slice(&lines[end..]);
         Ok(result)
     }
 
-    /// Apply this hunk to text. An empty string represents zero lines.
+    /// Apply this hunk to LF-joined text with no trailing LF. An empty string
+    /// represents zero lines; callers working with raw file contents (including
+    /// trailing-newline and blank-line details) should split lines themselves
+    /// and call [`Self::apply_to_lines`].
     pub fn apply_to_text(&self, text: &str) -> Result<String> {
         let lines: Vec<String> = if text.is_empty() {
             Vec::new()

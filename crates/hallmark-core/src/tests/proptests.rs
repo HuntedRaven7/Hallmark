@@ -802,7 +802,9 @@ fn arb_domain_fixture() -> impl Strategy<Value = DomainFixture> {
 
 /// Generate text plus a valid hunk that applies cleanly to it.
 fn arb_applicable_case() -> impl Strategy<Value = (String, Hunk)> {
-    vec("[a-zA-Z0-9 -]{0,8}\r?", 1..10).prop_flat_map(|lines| {
+    // Non-empty lines ensure the LF-joined text is never the empty string,
+    // which `apply_to_text` interprets as zero lines.
+    vec("[a-zA-Z0-9 -]{1,8}\r?", 1..10).prop_flat_map(|lines| {
         let count = lines.len();
         (
             1usize..=count,

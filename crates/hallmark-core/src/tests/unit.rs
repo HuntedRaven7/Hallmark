@@ -242,6 +242,21 @@ fn hunk_apply_and_reverse_preserve_crlf_line_endings() {
 }
 
 #[test]
+fn pure_insertion_hunk_applies_to_empty_lines_and_reverses() {
+    let hunk = Hunk::from_parts(1, 1, None, &[(LineKind::Added, "first line")]);
+    assert_eq!(hunk.old_range, LineRange::new(1, 0));
+    assert_eq!(hunk.new_range, LineRange::new(1, 1));
+    assert_eq!(hunk.validate(), Ok(()));
+
+    let applied = hunk.apply_to_lines(&[]).unwrap();
+    assert_eq!(applied, vec!["first line".to_owned()]);
+    assert_eq!(
+        hunk.reversed().apply_to_lines(&applied).unwrap(),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
 fn ref_name_strips_known_prefixes() {
     assert_eq!(RefName::new("refs/heads/main").short_name(), "main");
     assert_eq!(
