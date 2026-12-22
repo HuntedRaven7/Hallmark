@@ -109,7 +109,7 @@ fn scripted_palette_opens_searches_and_reports_accessibility() {
     assert_eq!(p.hits.first().copied(), Some("view.history"));
     assert!(rt.find("command-palette").is_some());
     assert!(rt.find("palette-search").is_some());
-    assert_eq!(rt.focused_key().as_deref(), Some("palette-search"));
+    assert_eq!(rt.presented_focus_key(), Some("palette-search"));
     assert!(rt.find_by_role("dialog", "Command palette").is_ok());
     assert!(rt.find_by_role("textbox", "Search commands").is_ok());
     assert!(rt.find_by_role("listbox", "Matching commands").is_ok());
@@ -140,18 +140,18 @@ fn scripted_palette_opens_searches_and_reports_accessibility() {
     assert!(rt.state.palette.is_none());
     assert_eq!(rt.state.view, ViewId::History);
     assert_eq!(rt.state.last_command, Some("view.history"));
-    assert_eq!(rt.focused_key().as_deref(), Some("header-palette-button"));
+    assert_eq!(rt.presented_focus_key(), Some("header-palette-button"));
 }
 
 #[test]
 fn scripted_keyboard_navigation_moves_visible_focus() {
     let mut rt = headless_runtime(State::new(200));
-    assert_eq!(rt.focused_key(), None);
+    assert_eq!(rt.presented_focus_key(), None);
 
     let mut seen = Vec::new();
     for _ in 0..6 {
         send_key(&mut rt, Key::Tab, Mods::NONE);
-        seen.push(rt.focused_key().unwrap_or_default());
+        seen.push(rt.presented_focus_key().unwrap_or_default().to_owned());
     }
     assert_eq!(seen[0], "header-palette-button");
     assert_eq!(seen[1], "nav-changes");
@@ -165,7 +165,7 @@ fn scripted_keyboard_navigation_moves_visible_focus() {
     );
 
     send_key(&mut rt, Key::Tab, Mods::SHIFT);
-    assert_eq!(rt.focused_key().as_deref(), Some("nav-keymap"));
+    assert_eq!(rt.presented_focus_key(), Some("nav-keymap"));
     // Focus ring is visible on the focused nav button.
     let tree = rt.accessibility_json().to_string();
     assert!(tree.contains("nav-keymap"), "tree: {tree}");

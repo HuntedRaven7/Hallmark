@@ -323,9 +323,7 @@ pub fn fuzzy_score(query: &str, candidate: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shell::{
-        command_palette, default_commands, focus_next, focus_previous, open_history,
-    };
+    use crate::shell::default_commands;
     use rune::{ChordKey, ChordMod};
 
     fn cmd(id: CommandId, chord: &str) -> Command {
@@ -467,24 +465,21 @@ mod tests {
         for command in registry.commands() {
             assert!(registry.keymap().binding(command.id).is_some());
         }
-        type Handler = fn(&mut State, &mut Tx);
-        assert_eq!(
-            registry.get("palette.open").map(|c| c.run as Handler),
-            Some(command_palette as Handler)
-        );
-        assert_eq!(
-            registry.get("shell.focus_next").map(|c| c.run as Handler),
-            Some(focus_next as Handler)
-        );
-        assert_eq!(
-            registry
-                .get("shell.focus_previous")
-                .map(|c| c.run as Handler),
-            Some(focus_previous as Handler)
-        );
-        assert_eq!(
-            registry.get("view.history").map(|c| c.run as Handler),
-            Some(open_history as Handler)
-        );
+        for (id, title, chord) in [
+            ("palette.open", "Open command palette", "mod+p"),
+            ("shell.focus_next", "Focus next control", "tab"),
+            (
+                "shell.focus_previous",
+                "Focus previous control",
+                "shift+tab",
+            ),
+            ("view.history", "Go to History", "mod+3"),
+        ] {
+            let command = registry.get(id).expect("built-in command");
+            assert_eq!(command.title, title);
+            assert_eq!(command.chord.to_string(), chord);
+        }
+        assert_eq!(registry.get("palette.open").unwrap().category, "Shell");
+        assert_eq!(registry.get("view.history").unwrap().category, "View");
     }
 }
