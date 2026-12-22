@@ -105,7 +105,7 @@ where
     if result.success() {
         return Ok(result);
     }
-    Err(TestError::Command {
+    Err(TestError::Command(Box::new(crate::error::CommandFailure {
         program: tool_name(exe),
         args: arg_list
             .iter()
@@ -115,7 +115,7 @@ where
         status: Some(result.status),
         stdout: result.stdout,
         stderr: result.stderr,
-    })
+    })))
 }
 
 /// Runs `program` (looked up on `PATH`) with explicit arguments, returning output even on failure.
@@ -151,7 +151,7 @@ where
     if result.success() {
         return Ok(result);
     }
-    Err(TestError::Command {
+    Err(TestError::Command(Box::new(crate::error::CommandFailure {
         program: program.to_owned(),
         args: arg_list
             .iter()
@@ -161,5 +161,5 @@ where
         status: Some(result.status),
         stdout: result.stdout,
         stderr: result.stderr,
-    })
+    })))
 }

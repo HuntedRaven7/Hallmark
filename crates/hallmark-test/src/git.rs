@@ -545,7 +545,7 @@ impl GitRepo {
         }
         let conflicted = self.conflicting_files()?;
         if conflicted.is_empty() {
-            return Err(TestError::Command {
+            return Err(TestError::Command(Box::new(crate::error::CommandFailure {
                 program: "git".to_owned(),
                 args: vec![
                     "merge".to_owned(),
@@ -557,7 +557,7 @@ impl GitRepo {
                 status: Some(result.status),
                 stdout: result.stdout,
                 stderr: result.stderr,
-            });
+            })));
         }
         Ok(MergeOutcome::Conflict(conflicted))
     }

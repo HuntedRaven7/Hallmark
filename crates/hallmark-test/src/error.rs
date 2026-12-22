@@ -7,6 +7,23 @@ use std::process::ExitStatus;
 /// Result alias used throughout `hallmark-test`.
 pub type Result<T> = std::result::Result<T, TestError>;
 
+/// Detailed context of a failed `git`, `jj` or `hallmark-app` invocation.
+#[derive(Debug)]
+pub struct CommandFailure {
+    /// Executable name (`git`, `jj` or `hallmark-app`).
+    pub program: String,
+    /// Arguments passed to the executable.
+    pub args: Vec<String>,
+    /// Working directory of the process.
+    pub cwd: PathBuf,
+    /// Exit status, if the process started.
+    pub status: Option<ExitStatus>,
+    /// Captured standard output (lossily decoded).
+    pub stdout: String,
+    /// Captured standard error (lossily decoded).
+    pub stderr: String,
+}
+
 /// Failure of a test-harness operation, with enough context to diagnose CI runs.
 #[derive(Debug)]
 pub enum TestError {
@@ -18,21 +35,8 @@ pub enum TestError {
     MissingTool(String),
     /// A path was unsafe or malformed for a fixture (absolute, `..`, `.git`, ...).
     InvalidPath(String),
-    /// A `git` or `jj` invocation exited unsuccessfully.
-    Command {
-        /// Executable name (`git`, `jj` or `hallmark-app`).
-        program: String,
-        /// Arguments passed to the executable.
-        args: Vec<String>,
-        /// Working directory of the process.
-        cwd: PathBuf,
-        /// Exit status, if the process started.
-        status: Option<ExitStatus>,
-        /// Captured standard output (lossily decoded).
-        stdout: String,
-        /// Captured standard error (lossily decoded).
-        stderr: String,
-    },
+    /// A `git`, `jj` or app invocation exited unsuccessfully (boxed to keep `Result` small).
+    Command(Box<CommandFailure>),
     /// A rendered PNG or baseline snapshot could not be parsed or matched.
     Snapshot(String),
     /// An element-tree assertion failed.
@@ -46,26 +50,24 @@ impl fmt::Display for TestError {
             Self::Json(e) => write!(f, "JSON error: {e}"),
             Self::MissingTool(tool) => write!(f, "required tool not found: {tool}"),
             Self::InvalidPath(p) => write!(f, "invalid fixture path: {p}"),
-            Self::Command {
-                program,
-                args,
-                cwd,
-                status,
-                stdout,
-                stderr,
-            } => {
-                write!(f, "`{program}` failed in {}:", cwd.display())?;
-                for arg in args {
+            Self::Command(failure) => {
+                write!(
+                    f,
+                    "`{}` failed in {}:",
+                    failure.program,
+                    failure.cwd.display()
+                )?;
+                for arg in &failure.args {
                     write!(f, " {arg}")?;
                 }
-                if let Some(status) = status {
+                if let Some(status) = failure.status {
                     write!(f, " (exit {status})")?;
                 }
-                if !stdout.is_empty() {
-                    write!(f, "\nstdout: {}", stdout.trim())?;
+                if !failure.stdout.is_empty() {
+                    write!(f, "\nstdout: {}", failure.stdout.trim())?;
                 }
-                if !stderr.is_empty() {
-                    write!(f, "\nstderr: {}", stderr.trim())?;
+                if !failure.stderr.is_empty() {
+                    write!(f, "\nstderr: {}", failure.stderr.trim())?;
                 }
                 Ok(())
             }
