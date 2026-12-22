@@ -1,16 +1,19 @@
-//! Hallmark's Rune UI.
+//! Hallmark's Rune UI: app shell, command palette, keyboard model, and virtualized diff viewer.
 //!
-//! The M0 spike app is a minimal, headless-testable diff viewer: it renders a large
-//! generated unified diff with virtualized rows and a scroll viewport, so CI can verify
-//! GPU text rendering, large-buffer scrolling, PNG snapshots and element-tree dumps
-//! without a display server.
+//! The M0 spike's 2,000-line generated unified diff remains the main pane's content, so CI can
+//! verify GPU text rendering, large-buffer scrolling, PNG snapshots and element-tree dumps
+//! without a display server. On top of it sits the shell: command registry, configurable keymap,
+//! fuzzy command palette, keyboard focus navigation, and accessible roles/labels.
 
 #![forbid(unsafe_code)]
 
-use std::borrow::Cow;
+pub mod command;
+pub mod shell;
 
-use rune::tok::{self, space, type_};
-use rune::{AppSpec, Cx, El, GrowthSpec, ScrollSpec, col, row, text};
+use command::{CommandId, CommandRegistry};
+use shell::{PaletteState, ViewId};
+
+pub use shell::{app, app_spec, headless_runtime, run};
 
 /// One line of a unified diff.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,10 +23,19 @@ pub struct DiffLine {
     pub text: String,
 }
 
-/// The spike app's state.
+/// The app's state, shared by the windowed binary and headless tests.
 pub struct State {
     pub title: String,
     pub lines: Vec<DiffLine>,
+    /// Line indices of hunk headers, for keyboard hunk navigation.
+    pub hunk_lines: Vec<usize>,
+    pub selected_hunk: usize,
+    pub view: ViewId,
+    pub sidebar_open: bool,
+    pub palette: Option<PaletteState>,
+    pub registry: CommandRegistry,
+    pub status: String,
+    pub last_command: Option<CommandId>,
 }
 
 impl Default for State {
@@ -36,11 +48,16 @@ impl State {
     /// Generates a deterministic synthetic diff with `line_count` rows.
     pub fn new(line_count: usize) -> Self {
         let mut lines = Vec::with_capacity(line_count);
-        lines.push(DiffLine {
-            kind: '@',
-            text: "@@ -1,0 +1,§ @@".replace('§', &line_count.to_string()),
-        });
-        for i in 1..line_count {
+        let mut hunk_lines = Vec::new();
+        for i in 0..line_count {
+            if i % 100 == 0 {
+                hunk_lines.push(i);
+                lines.push(DiffLine {
+                    kind: '@',
+                    text: format!("@@ -{},0 +{},0 @@", i + 1, i + 1),
+                });
+                continue;
+            }
             let kind = match i % 7 {
                 0 | 1 => '+',
                 2 | 3 => '-',
@@ -54,111 +71,16 @@ impl State {
         Self {
             title: "Hallmark — Diff".to_owned(),
             lines,
+            hunk_lines,
+            selected_hunk: 0,
+            view: ViewId::Changes,
+            sidebar_open: true,
+            palette: None,
+            registry: CommandRegistry::new(shell::default_commands()).expect("built-in commands"),
+            status: format!("View: {}", ViewId::Changes.label()),
+            last_command: None,
         }
     }
-}
-
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
-    let count = s.lines.len();
-
-    col()
-        .key("hallmark-window")
-        .w_full()
-        .h_full()
-        .fill(t.bg)
-        .child(
-            row()
-                .key("diff-header")
-                .w_full()
-                .h(44.0)
-                .px(space::S3)
-                .gap(space::S3)
-                .items_center()
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .child(
-                    text(s.title.as_str())
-                        .key("diff-title")
-                        .font(type_::TITLE)
-                        .color(t.text),
-                )
-                .child(
-                    text(format!("{count} lines"))
-                        .key("diff-line-count")
-                        .font(type_::LABEL)
-                        .color(t.text_secondary),
-                ),
-        )
-        .child(
-            col()
-                .key("diff-viewport")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec::default())
-                .child(
-                    col()
-                        .key("diff-rows")
-                        .w_full()
-                        .growth(GrowthSpec::default())
-                        .virtual_rows(
-                            count,
-                            20.0,
-                            |_s: &State, i| Cow::Owned(format!("diff-line-{i}")),
-                            move |s: &State, i| {
-                                let line = &s.lines[i];
-                                let color = match line.kind {
-                                    '+' => tok::accent(2, true),
-                                    '-' => tok::accent(0, true),
-                                    _ => t.text_secondary,
-                                };
-                                row()
-                                    .h(20.0)
-                                    .px(space::S3)
-                                    .gap(space::S3)
-                                    .child(
-                                        text(format!("{:>4}", i + 1))
-                                            .font(type_::MONO_CAPTION)
-                                            .color(t.text_secondary),
-                                    )
-                                    .child(
-                                        text(line.kind)
-                                            .key("gutter")
-                                            .font(type_::MONO_CAPTION)
-                                            .color(color),
-                                    )
-                                    .child(
-                                        text(line.text.as_str())
-                                            .font(type_::MONO_CAPTION)
-                                            .color(color),
-                                    )
-                            },
-                        ),
-                ),
-        )
-}
-
-/// Builds the Rune app spec used both by the windowed binary and headless tests.
-pub fn app_spec() -> AppSpec<State> {
-    AppSpec::new("Hallmark", (900.0, 640.0), State::default, view)
-}
-
-/// Launches the Rune app (or processes headless CLI flags such as `--snap` and `--tree`).
-pub fn run() {
-    rune::run(app_spec());
-}
-
-/// Builds a headless runtime for integration tests without opening a window.
-#[cfg(test)]
-pub fn headless_runtime(state: State) -> rune::Runtime<State> {
-    let env = rune::Env {
-        system_dark: true,
-        scale: 1.0,
-    };
-    let mut rt = rune::Runtime::new(state, view, (900.0, 640.0), env);
-    rt.frame(0.0);
-    rt
 }
 
 #[cfg(test)]
@@ -172,6 +94,7 @@ mod tests {
         assert_eq!(a.lines.len(), 2_000);
         assert_eq!(a.lines, b.lines);
         assert_eq!(a.lines[0].kind, '@');
+        assert_eq!(a.hunk_lines.len(), 20);
     }
 
     #[test]

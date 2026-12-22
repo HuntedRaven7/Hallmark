@@ -55,7 +55,9 @@ jobs:
         run: target/debug/hallmark-app --tree smoke/tree.json --settle
       - name: Verify PNG and element tree
         shell: bash
-        run: python3 scripts/check_smoke.py smoke/diff.png smoke/tree.json
+        run: |
+          python3 scripts/check_smoke.py smoke/diff.png smoke/tree.json
+          python3 scripts/check_shell.py smoke/tree.json
       - name: Scripted scroll snapshot
         shell: bash
         run: |
@@ -66,6 +68,23 @@ jobs:
             echo "ERROR: scrolling did not change the rendered PNG" >&2
             exit 1
           fi
+      - name: Command palette scripted smoke
+        shell: bash
+        run: |
+          target/debug/hallmark-app --snap smoke/palette.png --tree smoke/palette-tree.json \
+            --script scripts/smoke/palette.json --frames 30 --every 5 --settle --size 900x640
+          python3 scripts/check_smoke.py smoke/palette.png smoke/palette-tree.json
+          python3 scripts/check_shell.py smoke/palette-tree.json
+          grep -q '"command-palette"' smoke/palette-tree.json
+          grep -q '"palette-result-view.history"' smoke/palette-tree.json
+      - name: Keyboard scripted smoke
+        shell: bash
+        run: |
+          target/debug/hallmark-app --snap smoke/keymap.png --tree smoke/keymap-tree.json \
+            --script scripts/smoke/keyboard.json --frames 24 --every 4 --settle --size 900x640
+          python3 scripts/check_smoke.py smoke/keymap.png smoke/keymap-tree.json
+          python3 scripts/check_shell.py smoke/keymap-tree.json
+          grep -q '"keymap-viewport"' smoke/keymap-tree.json
       - uses: actions/upload-artifact@v4
         with:
           name: smoke-linux
@@ -114,7 +133,9 @@ jobs:
         run: target/debug/hallmark-app --tree smoke/tree.json --settle
       - name: Verify PNG and element tree
         shell: bash
-        run: python3 scripts/check_smoke.py smoke/diff.png smoke/tree.json
+        run: |
+          python3 scripts/check_smoke.py smoke/diff.png smoke/tree.json
+          python3 scripts/check_shell.py smoke/tree.json
       - name: Scripted scroll snapshot
         shell: bash
         run: |
@@ -125,6 +146,23 @@ jobs:
             echo "ERROR: scrolling did not change the rendered PNG" >&2
             exit 1
           fi
+      - name: Command palette scripted smoke
+        shell: bash
+        run: |
+          target/debug/hallmark-app --snap smoke/palette.png --tree smoke/palette-tree.json \
+            --script scripts/smoke/palette.json --frames 30 --every 5 --settle --size 900x640
+          python3 scripts/check_smoke.py smoke/palette.png smoke/palette-tree.json
+          python3 scripts/check_shell.py smoke/palette-tree.json
+          grep -q '"command-palette"' smoke/palette-tree.json
+          grep -q '"palette-result-view.history"' smoke/palette-tree.json
+      - name: Keyboard scripted smoke
+        shell: bash
+        run: |
+          target/debug/hallmark-app --snap smoke/keymap.png --tree smoke/keymap-tree.json \
+            --script scripts/smoke/keyboard.json --frames 24 --every 4 --settle --size 900x640
+          python3 scripts/check_smoke.py smoke/keymap.png smoke/keymap-tree.json
+          python3 scripts/check_shell.py smoke/keymap-tree.json
+          grep -q '"keymap-viewport"' smoke/keymap-tree.json
       - uses: actions/upload-artifact@v4
         with:
           name: smoke-${{ matrix.os }}

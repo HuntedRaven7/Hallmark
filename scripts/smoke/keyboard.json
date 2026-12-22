@@ -1,0 +1,4 @@
+[
+  {"t": 0.10, "type": "key", "name": "Tab"},
+  {"t": 0.20, "type": "key", "name": "k", "cmd": true}
+]
