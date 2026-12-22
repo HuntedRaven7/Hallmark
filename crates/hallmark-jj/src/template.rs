@@ -12,38 +12,35 @@ pub const LOG: &str = concat!(
     r#""author_timestamp" => author.timestamp().format("%s"), "#,
     r#""committer_timestamp" => committer.timestamp().format("%s"), "#,
     r#""parents" => parents.map(|c| c.commit_id()), "#,
-    r#""parent_change_ids" => parents.map(|c| c.change_id()), "#,
     r#""bookmarks" => local_bookmarks.map(|b| b.name()), "#,
-    r#""remote_bookmarks" => remote_bookmarks.map(|b| b.name()), "#,
     r#""conflict" => conflict, "empty" => empty, "root" => root, "#,
-    r#""working_copy" => current_working_copy, "immutable" => immutable}) ++ "\n""#
+    r#""working_copy" => current_working_copy}) ++ "\n""#
 );
 
 /// `jj op log --no-graph -T <OP_LOG>` fields.
 pub const OP_LOG: &str = concat!(
     r#"json({"id" => self.id(), "description" => description, "attributes" => attributes, "#,
     r#""user" => user, "timestamp" => self.time().end().format("%s"), "#,
-    r#""parents" => parents.map(|p| p.id()), "snapshot" => snapshot, "#,
-    r#""workspace" => workspace_name}) ++ "\n""#
+    r#""parents" => parents.map(|p| p.id()), "snapshot" => snapshot}) ++ "\n""#
 );
 
 /// `jj bookmark list -T <BOOKMARK>` fields (with `-a` to include remote bookmarks).
 pub const BOOKMARK: &str = concat!(
     r#"json({"name" => name, "remote" => remote, "tracked" => tracked, "#,
-    r#""present" => present, "conflict" => conflict, "#,
+    r#""present" => present, "#,
     r#""target" => if(normal_target, normal_target.commit_id(), "")}) ++ "\n""#
 );
 
 /// `jj file list -r <rev> -T <FILE_LIST>` fields.
 pub const FILE_LIST: &str = concat!(
     r#"json({"path" => path, "conflict" => conflict, "#,
-    r#""file_type" => file_type, "sides" => conflict_side_count}) ++ "\n""#
+    r#""file_type" => file_type}) ++ "\n""#
 );
 
 /// `jj workspace list -T <WORKSPACE>` fields.
 pub const WORKSPACE: &str = concat!(
     r#"json({"name" => name, "current" => current_workspace, "#,
-    r#""change_id" => target.change_id(), "commit_id" => target.commit_id(), "#,
+    r#""change_id" => target.change_id(), "#,
     r#""root" => if(root, stringify(root), "")}) ++ "\n""#
 );
 

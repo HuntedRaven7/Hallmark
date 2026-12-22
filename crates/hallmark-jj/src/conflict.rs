@@ -16,8 +16,6 @@ pub struct FileListEntry {
     pub conflict: bool,
     #[serde(default)]
     pub file_type: String,
-    #[serde(default)]
-    pub sides: u64,
 }
 
 /// Parse jj's materialized conflict markers into shared [`Conflict`] values.

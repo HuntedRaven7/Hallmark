@@ -138,13 +138,6 @@ impl JjBackend {
         Ok(rows)
     }
 
-    fn working_copy_row(&self, root: &Path) -> Result<LogRow> {
-        self.log_rows(root, Some("@"), Some(1))?
-            .into_iter()
-            .next()
-            .ok_or_else(|| CoreError::Backend("jj reported no working-copy commit".to_owned()))
-    }
-
     /// Update the description of the working-copy change (`jj describe -m`).
     pub async fn describe(&self, repo: &RepoId, message: &str) -> Result<Change> {
         self.require_version()?;
@@ -371,7 +364,12 @@ impl VcsBackend for JjBackend {
                 .to_owned(),
             description: row.description,
             author,
-            timestamp: Some(row.committer_timestamp.parse::<i64>().unwrap_or(0)),
+            timestamp: Some(
+                row.committer_timestamp
+                    .parse::<i64>()
+                    .or_else(|_| row.author_timestamp.parse::<i64>())
+                    .unwrap_or(0),
+            ),
             bookmarks,
             branches: Vec::new(),
             diff,
@@ -607,11 +605,7 @@ struct LogRow {
     #[serde(default)]
     parents: Vec<String>,
     #[serde(default)]
-    parent_change_ids: Vec<String>,
-    #[serde(default)]
     bookmarks: Vec<String>,
-    #[serde(default)]
-    remote_bookmarks: Vec<String>,
     #[serde(default)]
     conflict: bool,
     #[serde(default)]
@@ -620,8 +614,6 @@ struct LogRow {
     root: bool,
     #[serde(default)]
     working_copy: bool,
-    #[serde(default)]
-    immutable: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -632,8 +624,6 @@ struct BookmarkRow {
     tracked: bool,
     #[serde(default)]
     present: bool,
-    #[serde(default)]
-    conflict: bool,
     #[serde(default)]
     target: String,
 }
@@ -652,8 +642,6 @@ struct OperationRow {
     parents: Vec<String>,
     #[serde(default)]
     snapshot: bool,
-    #[serde(default)]
-    workspace: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -663,8 +651,6 @@ struct WorkspaceRow {
     current: bool,
     #[serde(default)]
     change_id: String,
-    #[serde(default)]
-    commit_id: String,
     #[serde(default)]
     root: String,
 }
@@ -677,7 +663,9 @@ fn map_operation(row: OperationRow) -> Operation {
         row.description.to_ascii_lowercase(),
         row.attributes.to_ascii_lowercase()
     );
-    let kind = if text.contains("undo") {
+    let kind = if row.snapshot {
+        OperationKind::Commit
+    } else if text.contains("undo") {
         OperationKind::Undo
     } else if text.contains("redo") {
         OperationKind::Redo
