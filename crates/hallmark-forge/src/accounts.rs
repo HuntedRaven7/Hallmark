@@ -144,8 +144,7 @@ fn normalize_host(host: &str) -> String {
         return host;
     }
     if let Some((hostpart, port)) = host.rsplit_once(':')
-        && !port.is_empty()
-        && port.bytes().all(|b| b.is_ascii_digit())
+        && matches!(port, "80" | "443" | "22")
     {
         return hostpart.to_owned();
     }

@@ -111,7 +111,7 @@ fn remote_identity_parses_all_common_git_url_forms() {
         ),
         (
             "ssh://git@git.example.com:2222/team/app.git",
-            "git.example.com",
+            "git.example.com:2222",
             "team",
             "app",
             None,
