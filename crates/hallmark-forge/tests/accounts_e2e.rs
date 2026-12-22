@@ -14,7 +14,7 @@ use hallmark_core::{ForgeKind, Remote};
 use hallmark_forge::accounts::{AccountId, AccountSource, AccountStore, RemoteIdentity};
 use hallmark_forge::auth::{DeviceFlowConfig, GhImporter, GitHubDeviceFlow, ScopeRequest};
 use hallmark_forge::credentials::{
-    CredentialStore, ForgeCredentials, MemoryCredentialStore, NoopCredentialObserver,
+    ForgeCredentials, MemoryCredentialStore, NoopCredentialObserver,
 };
 use hallmark_forge::http::{CacheMode, ForgeHttpClient, HttpConfig, Request, RetryPolicy};
 use serde_json::json;

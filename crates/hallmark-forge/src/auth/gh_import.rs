@@ -20,8 +20,6 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use hallmark_core::ForgeKind;
-
 use crate::accounts::{AccountId, forge_for_host};
 use crate::credentials::{CredentialError, ForgeCredentials, SecretToken};
 
@@ -278,7 +276,7 @@ impl GhCliRunner for ProcessGhCliRunner {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = command
+        let child = command
             .spawn()
             .map_err(|error| GhImportError::CliUnavailable(sanitize_detail(&error.to_string())))?;
         let waiter = Arc::new(Mutex::new(Some(child)));
@@ -289,7 +287,7 @@ impl GhCliRunner for ProcessGhCliRunner {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take();
-            if let Some(mut child) = child {
+            if let Some(child) = child {
                 let result = child.wait_with_output();
                 let _ = tx.send(result);
             }
@@ -700,7 +698,7 @@ pub fn parse_gh_auth_status(text: &str) -> Vec<GhStatusEntry> {
         if let Some(rest) = content.strip_prefix("Logged in to ") {
             let mut words = rest.split_whitespace();
             if let Some(host) = words.next() {
-                let mut entry = ensure_entry(&mut entries, host);
+                let entry = ensure_entry(&mut entries, host);
                 // Format: "Logged in to <host> account <login> (keyring)"
                 let remaining: Vec<&str> = words.collect();
                 if remaining.first().copied() == Some("account")

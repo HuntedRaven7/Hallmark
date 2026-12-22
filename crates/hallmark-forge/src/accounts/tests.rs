@@ -362,7 +362,10 @@ async fn ambiguous_host_and_url_user_matching() {
     );
 
     // Explicit forge on Remote overrides host inference for account selection.
-    let explicit = remote("https://git.corp.local/team/app.git", ForgeKind::GitLab);
+    let explicit = remote(
+        "https://git.corp.local/team/app.git",
+        Some(ForgeKind::GitLab),
+    );
     accounts
         .add_account(
             account_id("gitlab/git.corp.local/bob"),

@@ -108,7 +108,7 @@ impl ScopeProfile {
     /// Build a [`ScopeRequest`] from this profile.
     pub const fn request(self) -> ScopeRequest {
         ScopeRequest {
-            scopes: self.scopes(),
+            scopes: self.scopes().to_vec(),
         }
     }
 }

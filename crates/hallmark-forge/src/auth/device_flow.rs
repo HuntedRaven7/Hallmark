@@ -582,7 +582,7 @@ impl GitHubDeviceFlow {
 }
 
 /// `application/x-www-form-urlencoded` encoding for the small set of OAuth fields.
-fn form_encode(pairs: &[(&str, &str)]) -> String {
+pub(super) fn form_encode(pairs: &[(&str, &str)]) -> String {
     let mut out = String::new();
     for (index, (key, value)) in pairs.iter().enumerate() {
         if index > 0 {

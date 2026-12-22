@@ -18,7 +18,7 @@ use hallmark_forge::auth::{
     GhCliRunner, GhImporter, GhTokenSource, GitHubDeviceFlow, ScopeRequest,
 };
 use hallmark_forge::credentials::{
-    CredentialStore, ForgeCredentials, MemoryCredentialStore, NoopCredentialObserver,
+    ForgeCredentials, MemoryCredentialStore, NoopCredentialObserver,
 };
 use hallmark_forge::http::{ForgeHttpClient, HttpConfig, RetryPolicy};
 use wiremock::matchers::{body_string_contains, header, method, path};

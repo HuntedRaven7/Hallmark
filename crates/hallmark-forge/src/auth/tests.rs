@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use super::device_flow::{DeviceFlowConfig, form_encode};
 use super::gh_import::{
-    FnGhCliRunner, GhCliOutput, GhImportError, GhImporter, parse_gh_auth_status,
+    FnGhCliRunner, GhCliOutput, GhCliRunner, GhImportError, GhImporter, parse_gh_auth_status,
     parse_gh_hosts_yaml,
 };
 use super::scopes::{GitHubScope, ScopeProfile, ScopeRequest};
-use crate::credentials::{CredentialStore, ForgeCredentials, MemoryCredentialStore};
+use crate::credentials::{ForgeCredentials, MemoryCredentialStore};
 
 const EXAMPLE_TOKEN: &str = "gho_unit_example_never_real";
 

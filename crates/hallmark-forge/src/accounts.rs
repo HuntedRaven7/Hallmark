@@ -16,7 +16,7 @@ use thiserror::Error;
 
 use hallmark_core::{ForgeKind, Remote};
 
-use crate::auth::gh_import::{GhImportError, GhImporter, GhTokenSource};
+use crate::auth::{GhImportError, GhImporter, GhTokenSource};
 use crate::credentials::{CredentialError, ForgeCredentials, SecretToken};
 
 /// Errors from account management. Never contain token values.
@@ -720,6 +720,10 @@ fn effective_active(ids: &[AccountId], state: &AccountState) -> Option<AccountId
         .clone()
         .filter(|id| ids.contains(id))
         .or_else(|| ids.first().cloned())
+}
+
+fn account_infos(ids: &[AccountId], state: &AccountState) -> Vec<AccountInfo> {
+    ids.iter().map(|id| account_info(id, ids, state)).collect()
 }
 
 fn account_info(id: &AccountId, ids: &[AccountId], state: &AccountState) -> AccountInfo {
