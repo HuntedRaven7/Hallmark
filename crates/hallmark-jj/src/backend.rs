@@ -202,10 +202,11 @@ impl JjBackend {
         check_bookmark_name(name)?;
         let root = self.root_of(repo)?;
         let mut args = vec!["bookmark", "create", name];
+        let rev_arg;
         if let Some(rev) = rev {
-            let rev = Self::check_rev(rev)?.to_owned();
+            rev_arg = Self::check_rev(rev)?.to_owned();
             args.push("-r");
-            args.push(&rev);
+            args.push(&rev_arg);
         }
         self.cli.write(&root, &args)?;
         self.bookmarks(repo)
@@ -402,7 +403,7 @@ impl VcsBackend for JjBackend {
             .cli
             .json_lines(&root, &["bookmark", "list", "-a", "-T", template::BOOKMARK])?;
         let mut out = Vec::new();
-        for row in rows {
+        for row in &rows {
             if !row.present || row.remote.as_deref() == Some("git") {
                 // `git` is the internal remote of a colocated repo, not a user remote.
                 continue;
@@ -418,13 +419,13 @@ impl VcsBackend for JjBackend {
                 })
             };
             let bookmark = Bookmark {
-                name: row.name,
+                name: row.name.clone(),
                 target: if row.target.is_empty() {
                     None
                 } else {
-                    Some(CommitId::new(row.target))
+                    Some(CommitId::new(row.target.clone()))
                 },
-                remote: row.remote,
+                remote: row.remote.clone(),
                 is_tracked,
             };
             if !out.contains(&bookmark) {
@@ -504,7 +505,8 @@ impl VcsBackend for JjBackend {
                 self.cli.write(&root, &["undo"])?;
             }
         }
-        self.operations(repo, 1)?
+        self.operations(repo, 1)
+            .await?
             .into_iter()
             .next()
             .ok_or_else(|| CoreError::Backend("jj undo did not create an operation".to_owned()))

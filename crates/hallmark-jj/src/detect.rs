@@ -238,7 +238,7 @@ pub fn init_colocated(cli: &JjCli, path: &Path) -> Result<PathBuf> {
     if path.exists()
         && canonical(path)?
             .read_dir()
-            .map_or(false, |mut it| it.next().is_some())
+            .is_ok_and(|mut it| it.next().is_some())
     {
         return Err(CoreError::Backend(format!(
             "{} is not empty; use convert_to_colocated with explicit consent instead",

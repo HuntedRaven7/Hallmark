@@ -52,7 +52,7 @@ impl JjVersion {
     }
 
     /// Whether this version meets the minimum required by Hallmark.
-    pub const fn at_least(self, minimum: JjVersion) -> bool {
+    pub fn at_least(self, minimum: JjVersion) -> bool {
         self >= minimum
     }
 
@@ -85,7 +85,7 @@ impl VersionCheck {
     /// Detect the installed `jj` binary using an explicit argv, never a shell.
     #[must_use]
     pub fn detect() -> Self {
-        Self::detect_with(|raw| {
+        Self::detect_with(|_raw| {
             Command::new("jj")
                 .arg("--version")
                 .output()
@@ -97,7 +97,9 @@ impl VersionCheck {
 
     /// Detect using an injected command, useful for testing version enforcement.
     pub fn detect_with(mut probe: impl FnMut(&str) -> Option<String>) -> Self {
-        let raw = probe("--version")?;
+        let Some(raw) = probe("--version") else {
+            return Self::Missing;
+        };
         let trimmed = raw.trim();
         match JjVersion::parse(trimmed) {
             Some(version) if version.at_least(MIN_JJ_VERSION) => Self::Supported {

@@ -31,7 +31,6 @@ pub fn parse_materialized(text: &str, path: &str, change_id: &ChangeId) -> Vec<C
     let mut base: Vec<String> = Vec::new();
     let mut start: Option<u64> = None;
     let mut state = State::Outside;
-    let mut seen_base = false;
     let mut seen_ours = false;
     let mut index = 0_usize;
 
@@ -42,7 +41,6 @@ pub fn parse_materialized(text: &str, path: &str, change_id: &ChangeId) -> Vec<C
             theirs.clear();
             base.clear();
             start = Some(line_no);
-            seen_base = false;
             seen_ours = false;
             state = State::Outside;
             continue;
@@ -75,7 +73,6 @@ pub fn parse_materialized(text: &str, path: &str, change_id: &ChangeId) -> Vec<C
                 state = State::BaseDiff;
             } else {
                 base.push(rest.to_owned());
-                seen_base = true;
                 state = State::Base;
             }
             continue;
@@ -100,7 +97,6 @@ pub fn parse_materialized(text: &str, path: &str, change_id: &ChangeId) -> Vec<C
             State::BaseDiff | State::OursDiff => {
                 if let Some(rest) = line.strip_prefix('-') {
                     base.push(rest.to_owned());
-                    seen_base = true;
                 } else if let Some(rest) = line.strip_prefix('+') {
                     ours.push(rest.to_owned());
                     seen_ours = true;

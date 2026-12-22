@@ -3,7 +3,6 @@
 //! In a colocated repo, `gix` reads `.git/config` and `.git/HEAD` without spawning
 //! a child process. Non-colocated jj repos use `jj git remote list` instead.
 
-use gix::bstr::ByteSlice;
 use hallmark_core::{ForgeKind, RefName, Remote};
 
 use crate::cli::JjCli;
@@ -28,9 +27,8 @@ pub fn read_gix(root: &std::path::Path) -> Option<ColocatedInfo> {
         .filter_map(|name| {
             let name = String::from_utf8_lossy(name.as_slice()).into_owned();
             let url = repo
-                .config
-                .resolved
-                .string_by("remote", name.as_str(), "url")
+                .config_snapshot()
+                .string(format!("remote.{name}.url"))
                 .map(|url| String::from_utf8_lossy(url.as_slice()).into_owned())?;
             Some(Remote {
                 name,

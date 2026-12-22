@@ -9,9 +9,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use hallmark_core::{
-    ChangeId, CoreError, HunkSelection, Result, VcsBackend, VcsCapability, VcsKind,
-};
+use hallmark_core::{ChangeId, CoreError, Result, VcsBackend, VcsCapability, VcsKind};
 
 /// Inputs from the caller that cannot be expressed through the shared trait alone.
 #[derive(Clone, Debug)]
