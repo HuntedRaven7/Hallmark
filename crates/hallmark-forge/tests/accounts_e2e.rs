@@ -155,7 +155,7 @@ async fn end_to_end_sign_in_import_switch_and_repo_account_mapping() {
         ),
     )
     .unwrap();
-    let importer = GhImporter::with_config_path(&gh_config);
+    let importer = GhImporter::system().with_config_path(&gh_config);
     let imported = accounts.import_gh(&importer).await.unwrap();
     assert_eq!(imported.len(), 4);
     let dave = AccountId::new(ForgeKind::GitHub, "github.com", Some("dave"));

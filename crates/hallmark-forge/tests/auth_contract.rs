@@ -290,7 +290,7 @@ async fn device_flow_sign_in_stores_token_in_forge_credentials() {
 #[tokio::test]
 async fn gh_config_import_contract_is_read_only_and_secret_free() {
     let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/auth/gh_hosts.yml");
-    let importer = GhImporter::with_config_path(config);
+    let importer = GhImporter::system().with_config_path(config);
     let preview = importer.preview().unwrap();
     assert_eq!(preview.accounts.len(), 2);
     let json = serde_json::to_string(&preview).unwrap();
@@ -355,10 +355,11 @@ async fn gh_cli_import_contract_uses_only_read_only_commands() {
         Err(hallmark_forge::auth::GhImportError::UnsafeCommand)
     ));
 
-    let importer = GhImporter::with_config_path(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/auth/does_not_exist.yml"),
-    )
-    .with_runner(runner as Arc<dyn GhCliRunner>);
+    let importer = GhImporter::system()
+        .with_config_path(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/auth/does_not_exist.yml"),
+        )
+        .with_runner(runner as Arc<dyn GhCliRunner>);
     let preview = importer.preview().unwrap();
     assert_eq!(preview.accounts.len(), 2);
     assert_eq!(preview.accounts[0].source, GhTokenSource::Cli);

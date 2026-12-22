@@ -216,7 +216,9 @@ async fn gh_importer_prefers_config_and_falls_back_to_read_only_cli() {
         "github.com:\n    oauth_token: gho_from_config\n    user: config-user\n    scopes:\n        - repo\n",
     )
     .unwrap();
-    let importer = GhImporter::with_config_path(&config).with_runner(Arc::new(runner));
+    let importer = GhImporter::system()
+        .with_config_path(&config)
+        .with_runner(Arc::new(runner));
     let candidates = importer.discover().unwrap();
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].login.as_deref(), Some("config-user"));
@@ -237,7 +239,7 @@ async fn gh_importer_prefers_config_and_falls_back_to_read_only_cli() {
 
     // Missing config: fall back to read-only CLI.
     let missing = dir.join("missing.yml");
-    let cli_importer = GhImporter::with_config_path(&missing)
+    let cli_importer = GhImporter::system().with_config_path(&missing)
         .with_runner(Arc::new(FnGhCliRunner::new(|args| {
             Ok(match args[1].as_str() {
                 "status" => GhCliOutput {

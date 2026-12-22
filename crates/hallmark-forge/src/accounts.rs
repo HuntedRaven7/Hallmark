@@ -602,6 +602,7 @@ impl AccountStore {
         if let Some(user) = identity.user.as_deref()
             && let Some(info) = candidates.iter().find(|info| {
                 info.login
+                    .as_ref()
                     .is_some_and(|login| login.eq_ignore_ascii_case(user))
             })
         {

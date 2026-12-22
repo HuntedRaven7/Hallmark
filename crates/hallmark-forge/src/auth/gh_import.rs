@@ -385,27 +385,21 @@ impl GhImporter {
     }
 
     /// Override the `hosts.yml` path (used for tests and custom `gh` setups).
-    pub fn with_config_path(path: impl Into<PathBuf>) -> Self {
-        Self {
-            config_path: Some(path.into()),
-            ..Self::system()
-        }
+    pub fn with_config_path(mut self, path: impl Into<PathBuf>) -> Self {
+        self.config_path = Some(path.into());
+        self
     }
 
     /// Override the read-only CLI runner (used by tests).
-    pub fn with_runner(runner: Arc<dyn GhCliRunner>) -> Self {
-        Self {
-            runner,
-            ..Self::system()
-        }
+    pub fn with_runner(mut self, runner: Arc<dyn GhCliRunner>) -> Self {
+        self.runner = runner;
+        self
     }
 
     /// Override the `gh` executable name/path.
-    pub fn with_gh_binary(binary: impl Into<String>) -> Self {
-        Self {
-            gh_binary: binary.into(),
-            ..Self::system()
-        }
+    pub fn with_gh_binary(mut self, binary: impl Into<String>) -> Self {
+        self.gh_binary = binary.into();
+        self
     }
 
     /// Explicit config path override, if any.
@@ -519,8 +513,9 @@ pub fn default_config_path() -> Option<PathBuf> {
         candidates.push(PathBuf::from(dir).join("gh").join("hosts.yml"));
     }
     if let Some(dir) = std::env::var_os("APPDATA") {
-        candidates.push(PathBuf::from(dir).join("gh").join("hosts.yml"));
-        candidates.push(PathBuf::from(dir).join("GitHub CLI").join("hosts.yml"));
+        let root = PathBuf::from(dir);
+        candidates.push(root.join("gh").join("hosts.yml"));
+        candidates.push(root.join("GitHub CLI").join("hosts.yml"));
     }
     if let Some(home) = std::env::var_os("HOME") {
         candidates.push(
