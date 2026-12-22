@@ -1,0 +1,15 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "etag": "W/\"pr-7-v2\"",
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4997",
+    "x-ratelimit-reset": "1900000000"
+  },
+  "body": {
+    "number": 7,
+    "title": "Fix conditional request caching",
+    "state": "open"
+  }
+}

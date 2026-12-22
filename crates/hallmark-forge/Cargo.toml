@@ -9,6 +9,19 @@ repository.workspace = true
 
 [dependencies]
 hallmark-core.workspace = true
+rune.workspace = true
+reqwest.workspace = true
+rand.workspace = true
+zeroize.workspace = true
+httpdate.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+async-trait.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
 
 [lints]
 workspace = true
