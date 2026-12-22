@@ -502,7 +502,11 @@ fn paths_changed_by(
         .map(|parent| repo.find_commit(parent).and_then(|c| c.tree()))
         .transpose()?;
     let new_tree = commit.tree()?;
-    let old = tree_entries(repo, &old_tree, "")?;
+    let old = old_tree
+        .as_ref()
+        .map(|tree| tree_entries(repo, tree, ""))
+        .transpose()?
+        .unwrap_or_default();
     let new = tree_entries(repo, &new_tree, "")?;
     let mut paths: Vec<String> = old
         .iter()
@@ -522,17 +526,17 @@ fn tree_entries(
     let mut out = HashMap::new();
     for entry in tree.iter() {
         let entry = entry?;
-        let name = String::from_utf8_lossy(&*entry.filename).into_owned();
+        let name = String::from_utf8_lossy(&*entry.filename()).into_owned();
         let path = if prefix.is_empty() {
             name
         } else {
             format!("{prefix}/{name}")
         };
-        if entry.mode.is_tree() {
-            let child = repo.find_tree(entry.oid.to_owned())?;
+        if entry.mode().is_tree() {
+            let child = repo.find_tree(entry.oid().to_owned())?;
             out.extend(tree_entries(repo, &child, &path)?);
         } else {
-            out.insert(path, entry.oid.to_owned());
+            out.insert(path, entry.oid().to_owned());
         }
     }
     Ok(out)
