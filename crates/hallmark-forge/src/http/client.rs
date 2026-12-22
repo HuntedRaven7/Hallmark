@@ -505,8 +505,14 @@ impl ForgeHttpClient {
             if let Some(body) = &request.body {
                 builder = builder.body(body.clone());
             }
+            let built = builder.build().map_err(|e| {
+                HttpError::Config(format!(
+                    "invalid request: {}",
+                    sanitize_error_message(&e.to_string())
+                ))
+            })?;
 
-            match self.inner.execute(builder).await {
+            match self.inner.execute(built).await {
                 Ok(response) => {
                     let status = response.status();
                     let snapshot = {
