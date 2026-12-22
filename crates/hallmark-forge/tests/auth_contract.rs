@@ -334,7 +334,7 @@ async fn gh_cli_import_contract_uses_only_read_only_commands() {
         move |args: &[String]| {
             sink.lock().unwrap().push(args.to_vec());
             Ok(GhCliOutput {
-                stdout: match args.as_slice() {
+                stdout: match args {
                     [a, b] if a == "auth" && b == "status" => fixture("gh_auth_status.txt"),
                     [a, b, flag, host] if a == "auth" && b == "token" && flag == "--hostname" => {
                         match host.as_str() {
