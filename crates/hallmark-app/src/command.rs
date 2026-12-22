@@ -323,8 +323,10 @@ pub fn fuzzy_score(query: &str, candidate: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ViewId;
-    use crate::shell::{command_palette, focus_next, focus_previous, set_view};
+    use crate::shell::{
+        command_palette, default_commands, focus_next, focus_previous, open_history,
+    };
+    use rune::{ChordKey, ChordMod};
 
     fn cmd(id: CommandId, chord: &str) -> Command {
         Command {
@@ -353,7 +355,7 @@ mod tests {
 
     #[test]
     fn registry_finds_commands_by_chord_and_searches_by_title() {
-        let mut registry = CommandRegistry::new([
+        let registry = CommandRegistry::new([
             cmd("palette.open", "mod+p"),
             cmd("view.changes", "mod+1"),
             cmd("view.history", "mod+3"),
@@ -457,7 +459,7 @@ mod tests {
 
     #[test]
     fn builtin_registry_has_no_conflicts_and_every_command_has_a_binding() {
-        let registry = CommandRegistry::new(crate::default_commands()).expect("built-in commands");
+        let registry = CommandRegistry::new(default_commands()).expect("built-in commands");
         assert!(registry.commands().len() >= 10);
         assert!(registry.conflicts(KeyPlatform::Linux).is_empty());
         assert!(registry.conflicts(KeyPlatform::Mac).is_empty());
@@ -479,7 +481,7 @@ mod tests {
         );
         assert_eq!(
             registry.get("view.history").map(|c| c.run as usize),
-            Some(set_view::<{ ViewId::History }> as usize)
+            Some(open_history as usize)
         );
     }
 }

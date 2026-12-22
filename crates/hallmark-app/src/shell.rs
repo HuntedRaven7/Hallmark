@@ -53,10 +53,6 @@ const fn mod_key(key: ChordKey) -> Chord {
     Chord::new(key).with(ChordMod::Primary)
 }
 
-const fn mod_shift_key(key: ChordKey) -> Chord {
-    mod_key(key).with(ChordMod::Shift)
-}
-
 /// Built-in commands. Feature modules add commands here or call [`CommandRegistry::register`].
 pub fn default_commands() -> Vec<Command> {
     vec![
@@ -121,28 +117,28 @@ pub fn default_commands() -> Vec<Command> {
             title: "Go to Changes",
             category: "View",
             chord: mod_key(ChordKey::Char('1')),
-            run: set_view::<{ ViewId::Changes }>,
+            run: open_changes,
         },
         Command {
             id: "view.review",
             title: "Go to Review",
             category: "View",
             chord: mod_key(ChordKey::Char('2')),
-            run: set_view::<{ ViewId::Review }>,
+            run: open_review,
         },
         Command {
             id: "view.history",
             title: "Go to History",
             category: "View",
             chord: mod_key(ChordKey::Char('3')),
-            run: set_view::<{ ViewId::History }>,
+            run: open_history,
         },
         Command {
             id: "view.keymap",
             title: "Show keybindings",
             category: "View",
             chord: mod_key(ChordKey::Char('k')),
-            run: set_view::<{ ViewId::Keymap }>,
+            run: open_keymap,
         },
         Command {
             id: "diff.next_hunk",
@@ -161,13 +157,29 @@ pub fn default_commands() -> Vec<Command> {
     ]
 }
 
-/// Sets the main view. Use as `set_view::<{ ViewId::History }>` in a [`Command`].
-pub fn set_view<const V: ViewId>(s: &mut State, tx: &mut Tx) {
+/// Sets the main view.
+pub fn set_view(s: &mut State, tx: &mut Tx, view: ViewId) {
     if s.palette.is_some() {
         close_palette(s, tx);
     }
-    s.view = V;
-    s.status = format!("View: {}", V.label());
+    s.view = view;
+    s.status = format!("View: {}", view.label());
+}
+
+pub fn open_changes(s: &mut State, tx: &mut Tx) {
+    set_view(s, tx, ViewId::Changes);
+}
+
+pub fn open_review(s: &mut State, tx: &mut Tx) {
+    set_view(s, tx, ViewId::Review);
+}
+
+pub fn open_history(s: &mut State, tx: &mut Tx) {
+    set_view(s, tx, ViewId::History);
+}
+
+pub fn open_keymap(s: &mut State, tx: &mut Tx) {
+    set_view(s, tx, ViewId::Keymap);
 }
 
 /// Opens or closes the command palette.
@@ -475,26 +487,11 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                 "nav-changes",
                 "Changes",
                 ViewId::Changes,
-                set_view::<{ ViewId::Changes }> as fn(&mut State, &mut Tx),
+                open_changes as fn(&mut State, &mut Tx),
             ),
-            (
-                "nav-review",
-                "Review",
-                ViewId::Review,
-                set_view::<{ ViewId::Review }>,
-            ),
-            (
-                "nav-history",
-                "History",
-                ViewId::History,
-                set_view::<{ ViewId::History }>,
-            ),
-            (
-                "nav-keymap",
-                "Keybindings",
-                ViewId::Keymap,
-                set_view::<{ ViewId::Keymap }>,
-            ),
+            ("nav-review", "Review", ViewId::Review, open_review),
+            ("nav-history", "History", ViewId::History, open_history),
+            ("nav-keymap", "Keybindings", ViewId::Keymap, open_keymap),
         ] {
             sidebar = sidebar.child(nav_button(key, label, s.view == view_id, run, &t, accent));
         }
@@ -527,7 +524,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
     let main_body = if s.view == ViewId::Keymap {
         keymap_view(s, &t, accent)
     } else {
-        diff_view(s, &t)
+        diff_view(s)
     };
 
     let main = col()
@@ -583,7 +580,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
     root
 }
 
-fn diff_view(s: &State, t: &tok::Theme) -> El {
+fn diff_view(s: &State) -> El {
     let count = s.lines.len();
     let selected_hunk_line = s.hunk_lines.get(s.selected_hunk).copied();
     col()
@@ -604,6 +601,7 @@ fn diff_view(s: &State, t: &tok::Theme) -> El {
                     20.0,
                     |_s: &State, i| Cow::Owned(format!("diff-line-{i}")),
                     move |s: &State, i| {
+                        let t = tok::theme(true);
                         let line = &s.lines[i];
                         let color = match line.kind {
                             '+' => tok::accent(2, true),
