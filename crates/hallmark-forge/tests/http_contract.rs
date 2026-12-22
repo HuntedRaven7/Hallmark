@@ -333,7 +333,7 @@ async fn explicit_proxy_routes_requests_through_configured_proxy() {
         .await
         .unwrap()
         .body;
-    assert_eq!(result["proxied"], true);
+    assert!(result["proxied"].as_bool().unwrap());
 
     let request_line = proxy_task.await.unwrap();
     assert!(

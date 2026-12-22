@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use super::rate_limit::BackoffReason;
+
 /// Classification of a transient failure eligible for retry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RetryKind {
@@ -11,6 +13,16 @@ pub enum RetryKind {
     ServerError,
     /// Timeout, connection reset or DNS error.
     TransientTransport,
+}
+
+impl From<RetryKind> for BackoffReason {
+    fn from(kind: RetryKind) -> Self {
+        match kind {
+            RetryKind::RateLimited => Self::RateLimited,
+            RetryKind::ServerError => Self::ServerError,
+            RetryKind::TransientTransport => Self::TransientTransport,
+        }
+    }
 }
 
 /// Retry configuration shared by all forge providers.

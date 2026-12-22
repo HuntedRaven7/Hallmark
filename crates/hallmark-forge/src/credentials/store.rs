@@ -294,12 +294,10 @@ impl OsCredentialStore {
         if let Ok(Some(entry)) = self
             .credentials
             .read_account(&self.index_service, ACCOUNT_INDEX_KEY)
+            && let Ok(text) = std::str::from_utf8(entry.secret())
+            && let Ok(list) = serde_json::from_str::<Vec<String>>(text)
         {
-            if let Ok(text) = std::str::from_utf8(entry.secret()) {
-                if let Ok(list) = serde_json::from_str::<Vec<String>>(text) {
-                    accounts.extend(list);
-                }
-            }
+            accounts.extend(list);
         }
         accounts
     }

@@ -29,8 +29,8 @@ use thiserror::Error;
 
 use super::cache::{CacheEntry, CacheStats, ETagCache};
 use super::rate_limit::{
-    BackoffEvent, BackoffObserver, BackoffReason, NoopBackoffObserver, RateLimitSnapshot,
-    RateLimitState, SharedBackoffObserver,
+    BackoffEvent, BackoffReason, NoopBackoffObserver, RateLimitSnapshot, RateLimitState,
+    SharedBackoffObserver,
 };
 use super::retry::{RetryKind, RetryPolicy};
 
@@ -374,6 +374,7 @@ impl ForgeHttpClient {
         config: HttpConfig,
         observer: SharedBackoffObserver,
     ) -> Result<Self, HttpError> {
+        let cache_capacity = config.cache_capacity;
         let builder = reqwest::Client::builder()
             .user_agent(&config.user_agent)
             .timeout(config.timeout)
@@ -386,7 +387,7 @@ impl ForgeHttpClient {
         Ok(Self {
             inner,
             config,
-            cache: Arc::new(Mutex::new(ETagCache::new(config.cache_capacity))),
+            cache: Arc::new(Mutex::new(ETagCache::new(cache_capacity))),
             rate_limit: Arc::new(Mutex::new(RateLimitState::default())),
             observer,
         })
@@ -490,15 +491,13 @@ impl ForgeHttpClient {
         let max_retries = self.config.retry.max_retries;
         for attempt in 0..=max_retries {
             let failed_attempt = (attempt + 1) as usize;
-            let mut builder = self
-                .inner
-                .request(request.method.clone(), &request.url)
-                .map_err(|e| {
-                    HttpError::Config(format!(
-                        "invalid request URL: {}",
-                        sanitize_error_message(&e.to_string())
-                    ))
-                })?;
+            let url = reqwest::Url::parse(&request.url).map_err(|e| {
+                HttpError::Config(format!(
+                    "invalid request URL: {}",
+                    sanitize_error_message(&e.to_string())
+                ))
+            })?;
+            let mut builder = self.inner.request(request.method.clone(), url);
             builder = builder.header(ACCEPT, &self.config.accept);
             for (name, value) in &headers {
                 builder = builder.header(name.clone(), value.clone());
@@ -533,7 +532,7 @@ impl ForgeHttpClient {
                     if let Some(kind) = retry_kind {
                         if self.config.retry.should_retry(attempt, kind) {
                             let delay = self.config.retry.delay(attempt + 1, snapshot.retry_after);
-                            self.pause(failed_attempt, delay, kind, Some(snapshot))
+                            self.pause(failed_attempt, delay, kind.into(), Some(snapshot))
                                 .await;
                             continue;
                         }
@@ -602,7 +601,7 @@ impl ForgeHttpClient {
                     let kind = RetryKind::TransientTransport;
                     if self.config.retry.should_retry(attempt, kind) {
                         let delay = self.config.retry.delay(attempt + 1, None);
-                        self.pause(failed_attempt, delay, kind, self.rate_limit())
+                        self.pause(failed_attempt, delay, kind.into(), self.rate_limit())
                             .await;
                         continue;
                     }
