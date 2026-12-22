@@ -12,18 +12,33 @@ proptest! {
         let rendered = spec.unified();
         let eol = spec.line_ending.as_str();
         if spec.binary {
-            prop_assert_eq!(
-                rendered,
-                format!("Binary files a/{} and b/{} differ{eol}", spec.old_path, spec.new_path)
+            let expected = format!(
+                "Binary files a/{} and b/{} differ{}",
+                spec.old_path, spec.new_path, eol
             );
+            prop_assert_eq!(rendered, expected);
         } else {
-            prop_assert!(rendered.starts_with(&format!("--- a/{}{eol}+++ b/{}{eol}", spec.old_path, spec.new_path)));
-            let old_count = spec.lines.iter().filter(|l| matches!(l.kind, DiffLineKind::Context | DiffLineKind::Removed)).count();
-            let new_count = spec.lines.iter().filter(|l| matches!(l.kind, DiffLineKind::Context | DiffLineKind::Added)).count();
-            prop_assert!(rendered.contains(&format!("@@ -1,{old_count} +1,{new_count} @@{eol}")));
+            let header = format!(
+                "--- a/{}{}+++ b/{}{}",
+                spec.old_path, eol, spec.new_path, eol
+            );
+            prop_assert!(rendered.starts_with(&header), "missing diff header: {}", rendered);
+            let old_count = spec
+                .lines
+                .iter()
+                .filter(|l| matches!(l.kind, DiffLineKind::Context | DiffLineKind::Removed))
+                .count();
+            let new_count = spec
+                .lines
+                .iter()
+                .filter(|l| matches!(l.kind, DiffLineKind::Context | DiffLineKind::Added))
+                .count();
+            let hunk = format!("@@ -1,{} +1,{} @@{}", old_count, new_count, eol);
+            prop_assert!(rendered.contains(&hunk), "missing hunk header: {}", rendered);
             for line in &spec.lines {
                 if line.kind != DiffLineKind::HunkHeader {
-                    prop_assert!(rendered.contains(&format!("{}{}", line.kind.prefix(), line.text)));
+                    let body = format!("{}{}", line.kind.prefix(), line.text);
+                    prop_assert!(rendered.contains(&body), "missing diff line: {}", body);
                 }
             }
             if spec.no_newline_at_eof && !spec.lines.is_empty() {
@@ -38,7 +53,8 @@ proptest! {
     fn unified_diff_strategy_produces_diff_headers(diff in unified_diff()) {
         prop_assert!(
             diff.starts_with("--- a/") || diff.starts_with("Binary files a/"),
-            "unexpected diff: {diff}"
+            "unexpected diff: {}",
+            diff
         );
     }
 
