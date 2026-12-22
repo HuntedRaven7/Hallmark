@@ -391,19 +391,20 @@ mod tests {
             key: rune::Key::Command('p'),
             mods: rune::Mods::CMD,
         };
+        let platform = KeyPlatform::current();
         assert_eq!(
-            registry.lookup(&ev, KeyPlatform::Linux).map(|c| c.id),
+            registry.lookup(&ev, platform).map(|c| c.id),
             Some("palette.open")
         );
-        let hits = registry.search("vc", KeyPlatform::Linux);
+        let hits = registry.search("vc", platform);
         assert_eq!(hits[0].command.id, "view.changes");
         let label = registry
             .keymap()
             .binding("view.changes")
             .unwrap()
-            .label_on(KeyPlatform::current());
+            .label_on(platform);
         assert_eq!(hits[0].chord.as_deref(), Some(label.as_str()));
-        assert_eq!(registry.search("nothing", KeyPlatform::Linux).len(), 0);
+        assert_eq!(registry.search("nothing", platform).len(), 0);
     }
 
     #[test]
@@ -426,9 +427,15 @@ mod tests {
         ])
         .expect("valid defaults");
 
-        // Same physical key written with a platform-specific alias is still a conflict.
+        // Same physical key written with a platform-specific alias is still a conflict:
+        // Ctrl is the primary modifier off macOS; Super/Command is primary on macOS.
+        let alias = if cfg!(target_os = "macos") {
+            "super+o"
+        } else {
+            "ctrl+o"
+        };
         let conflict = registry
-            .rebind("shell.close", "ctrl+o".parse().expect("valid chord"))
+            .rebind("shell.close", alias.parse().expect("valid chord"))
             .unwrap_err();
         assert!(matches!(conflict, KeymapError::Conflict(_)), "{conflict}");
         assert_eq!(
@@ -476,10 +483,15 @@ mod tests {
             },
         ])
         .expect("defaults");
+        let alias = if cfg!(target_os = "macos") {
+            "super+x"
+        } else {
+            "ctrl+x"
+        };
         let conflicts = registry
             .set_keymap(Keymap::new([
                 ("a", "mod+x".parse().expect("chord")),
-                ("b", "ctrl+x".parse().expect("chord")),
+                ("b", alias.parse().expect("chord")),
             ]))
             .expect("known commands");
         assert_eq!(conflicts.len(), 1);
