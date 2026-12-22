@@ -26,9 +26,10 @@ pub fn read_gix(root: &std::path::Path) -> Option<ColocatedInfo> {
         .into_iter()
         .filter_map(|name| {
             let name = String::from_utf8_lossy(name.as_slice()).into_owned();
+            let key = format!("remote.{name}.url");
             let url = repo
                 .config_snapshot()
-                .string(format!("remote.{name}.url"))
+                .string(&key)
                 .map(|url| String::from_utf8_lossy(url.as_slice()).into_owned())?;
             Some(Remote {
                 name,
