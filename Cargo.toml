@@ -28,6 +28,13 @@ hallmark-review = { path = "crates/hallmark-review" }
 hallmark-agent = { path = "crates/hallmark-agent" }
 hallmark-app = { path = "crates/hallmark-app" }
 
+# Shared domain model dependencies.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+async-trait = "0.1"
+proptest = "1"
+
 # Rune is pre-release: every Rune dependency in this workspace must inherit this single
 # `(git URL, rev)` pair. Verified by scripts/check_rune_pins.py in CI.
 rune = { git = "https://github.com/anomalyco/rune", rev = "c62320682976b6886bfdcc3145913c95ab4bb96e" }
