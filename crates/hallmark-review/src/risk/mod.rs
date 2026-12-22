@@ -550,7 +550,7 @@ impl RiskEngine {
             config,
         };
         let mut flags = Vec::new();
-        for rule in &self.rules {
+        for rule in &self.rules.rules {
             if !config.rule_enabled(rule.id(), rule.kind()) {
                 continue;
             }

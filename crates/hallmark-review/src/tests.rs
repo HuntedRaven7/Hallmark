@@ -40,11 +40,11 @@ fn file(
     }
 }
 
-fn added(lines: &[&str]) -> Vec<(LineKind, &str)> {
+fn added<'a>(lines: &[&'a str]) -> Vec<(LineKind, &'a str)> {
     lines.iter().map(|line| (LineKind::Added, *line)).collect()
 }
 
-fn removed(lines: &[&str]) -> Vec<(LineKind, &str)> {
+fn removed<'a>(lines: &[&'a str]) -> Vec<(LineKind, &'a str)> {
     lines
         .iter()
         .map(|line| (LineKind::Removed, *line))

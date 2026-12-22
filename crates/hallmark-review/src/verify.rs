@@ -7,6 +7,7 @@
 //! the child process at any time.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -73,7 +74,7 @@ impl VerifyCommand {
                     "verify command cwd must be repo-relative: {cwd}"
                 )));
             }
-            let parts = cwd.split(['/', '\\']);
+            let mut parts = cwd.split(['/', '\\']);
             if parts.any(|part| part == ".." || part.contains(':')) {
                 return Err(ReviewError::InvalidConfig(format!(
                     "verify command cwd escapes repo root: {cwd}"
@@ -376,10 +377,18 @@ impl VerificationHandle {
 }
 
 /// Runs configured verification commands, streaming output and recording results.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct VerifyRunner {
     sink: Option<OutputSink>,
     next_id: Arc<AtomicU64>,
+}
+
+impl fmt::Debug for VerifyRunner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VerifyRunner")
+            .field("has_sink", &self.sink.is_some())
+            .finish()
+    }
 }
 
 impl VerifyRunner {

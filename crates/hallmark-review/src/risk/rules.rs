@@ -612,10 +612,11 @@ fn high_entropy_token(text: &str, config: &RiskConfig) -> bool {
     let min_len = config.secret.min_token_len.max(8);
     let bytes = text.as_bytes();
     let mut start = None;
-    for (index, &byte) in bytes
+    for (index, byte) in bytes
         .iter()
+        .copied()
         .enumerate()
-        .chain(std::iter::once((bytes.len(), 0)))
+        .chain(std::iter::once((bytes.len(), 0_u8)))
     {
         if index < bytes.len() && is_token_byte(byte) {
             if start.is_none() {
@@ -734,6 +735,10 @@ impl SecretCategory {
             Self::HighEntropy => "high_entropy",
         }
     }
+}
+
+fn is_ci_path(path: &str, patterns: &[String]) -> bool {
+    matches_any(path, patterns)
 }
 
 /// Changes to CI configuration files.
