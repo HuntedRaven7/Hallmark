@@ -813,9 +813,13 @@ impl RiskRule for PublishedHistoryRule {
             if !old_is_published {
                 continue;
             }
+            let path = update
+                .ref_name
+                .strip_prefix("refs/")
+                .unwrap_or(&update.ref_name);
             let anchor = fallback_anchor
                 .clone()
-                .unwrap_or_else(|| Anchor::file(format!(".git/refs/{}", update.ref_name)));
+                .unwrap_or_else(|| Anchor::file(format!(".git/refs/{path}")));
             flags.push(make_flag(
                 self.id(),
                 self.kind(),
@@ -833,9 +837,10 @@ impl RiskRule for PublishedHistoryRule {
         for operation in &ctx.state.rewrite_operations {
             for ref_name in ctx.state.published_refs.keys() {
                 if operation.contains(ref_name) {
+                    let path = ref_name.strip_prefix("refs/").unwrap_or(ref_name);
                     let anchor = fallback_anchor
                         .clone()
-                        .unwrap_or_else(|| Anchor::file(format!(".git/refs/{ref_name}")));
+                        .unwrap_or_else(|| Anchor::file(format!(".git/refs/{path}")));
                     flags.push(make_flag(
                         self.id(),
                         self.kind(),

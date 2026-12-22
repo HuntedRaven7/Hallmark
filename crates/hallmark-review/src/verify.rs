@@ -653,6 +653,8 @@ impl VerifyRunner {
                 stderr.push('\n');
             }
             CommandOutcome::Error
+        } else if exit_code.unwrap_or(1) != 0 {
+            CommandOutcome::Failed
         } else {
             CommandOutcome::Passed
         };
