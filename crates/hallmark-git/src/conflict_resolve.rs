@@ -709,8 +709,13 @@ impl ConflictResolver {
             }) => return Ok(Vec::new()),
             Err(err) => return Err(err),
         };
+        let prefix = tree_rev.map(|rev| format!("{rev}:"));
         let mut conflicts = Vec::new();
-        for path in paths {
+        for raw_path in paths {
+            let path = prefix
+                .as_deref()
+                .and_then(|prefix| raw_path.strip_prefix(prefix))
+                .unwrap_or(&raw_path);
             let text = if let Some(rev) = tree_rev {
                 let spec = format!("{rev}:{path}");
                 match self.pool.git(["show", &spec], root).await {
