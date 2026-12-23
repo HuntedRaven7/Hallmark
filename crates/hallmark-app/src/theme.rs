@@ -25,7 +25,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command as ProcessCommand;
 use std::str::FromStr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -969,22 +969,30 @@ impl ThemeTokens {
     }
 }
 
+const fn hex_nibble(b: u8) -> u8 {
+    match b {
+        b'0'..=b'9' => b - b'0',
+        b'A'..=b'F' => b - b'A' + 10,
+        b'a'..=b'f' => b - b'a' + 10,
+        _ => panic!("invalid const hex color"),
+    }
+}
+
+const fn hex_byte(bytes: &[u8], index: usize) -> u8 {
+    hex_nibble(bytes[index]) * 16 + hex_nibble(bytes[index + 1])
+}
+
 const fn c(hex: &str) -> ThemeColor {
     let bytes = hex.as_bytes();
-    let nibble = |i: usize| -> u8 {
-        let b = bytes[i];
-        match b {
-            b'0'..=b'9' => b - b'0',
-            b'A'..=b'F' => b - b'A' + 10,
-            b'a'..=b'f' => b - b'a' + 10,
-            _ => panic!("invalid const hex color"),
-        }
-    };
-    let byte = |i: usize| nibble(i) * 16 + nibble(i + 1);
     if bytes.len() == 7 {
-        ThemeColor::from_rgb(byte(1), byte(3), byte(5))
+        ThemeColor::from_rgb(hex_byte(bytes, 1), hex_byte(bytes, 3), hex_byte(bytes, 5))
     } else if bytes.len() == 9 {
-        ThemeColor::from_rgba(byte(1), byte(3), byte(5), byte(7))
+        ThemeColor::from_rgba(
+            hex_byte(bytes, 1),
+            hex_byte(bytes, 3),
+            hex_byte(bytes, 5),
+            hex_byte(bytes, 7),
+        )
     } else {
         panic!("expected #RRGGBB or #RRGGBBAA");
     }
@@ -1190,7 +1198,7 @@ fn dark_base_tokens() -> ThemeTokens {
 
 /// Base token values for Yaru High Contrast (light, or symmetric dark).
 fn high_contrast_base_tokens(dark: bool) -> ThemeTokens {
-    let mut tokens = if dark {
+    let tokens = if dark {
         ThemeTokens {
             bg: c("#000000"),
             header_bg: c("#000000"),
@@ -2427,12 +2435,7 @@ impl ThemeState {
         else {
             return;
         };
-        let base = if self
-            .repo
-            .as_ref()
-            .and_then(|r| r.custom_theme.is_some())
-            .unwrap_or(false)
-        {
+        let base = if self.repo.as_ref().is_some_and(|r| r.custom_theme.is_some()) {
             self.repo_root
                 .as_deref()
                 .map(|root| root.join(".hallmark"))
