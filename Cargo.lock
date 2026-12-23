@@ -1680,6 +1680,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "hallmark-conformance"
+version = "0.0.1"
+dependencies = [
+ "hallmark-core",
+ "hallmark-git",
+ "hallmark-jj",
+ "hallmark-test",
+ "proptest",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "hallmark-conformance"
+version = "0.0.1"
+dependencies = [
+ "hallmark-core",
+ "hallmark-git",
+ "hallmark-jj",
+ "hallmark-test",
+ "proptest",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "hallmark-core"
 version = "0.0.1"
 dependencies = [

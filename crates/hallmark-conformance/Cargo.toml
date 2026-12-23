@@ -1,0 +1,22 @@
+[package]
+name = "hallmark-conformance"
+description = "Shared VcsBackend conformance suite and property-based invariants for diff, staging and undo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+hallmark-core.workspace = true
+proptest.workspace = true
+
+[dev-dependencies]
+hallmark-git.workspace = true
+hallmark-jj.workspace = true
+hallmark-test.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

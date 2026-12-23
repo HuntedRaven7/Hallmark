@@ -4,6 +4,7 @@ members = [
     "crates/hallmark-core",
     "crates/hallmark-git",
     "crates/hallmark-jj",
+    "crates/hallmark-conformance",
     "crates/hallmark-forge",
     "crates/hallmark-review",
     "crates/hallmark-agent",
@@ -23,6 +24,7 @@ rust-version = "1.100.1"
 hallmark-core = { path = "crates/hallmark-core" }
 hallmark-git = { path = "crates/hallmark-git" }
 hallmark-jj = { path = "crates/hallmark-jj" }
+hallmark-conformance = { path = "crates/hallmark-conformance" }
 hallmark-forge = { path = "crates/hallmark-forge" }
 hallmark-review = { path = "crates/hallmark-review" }
 hallmark-agent = { path = "crates/hallmark-agent" }
