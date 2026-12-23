@@ -1345,7 +1345,7 @@ mod tests {
         let mut state = sample_state();
         let root = state.agent_review.repo_root.clone().unwrap();
         let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
         let key = diff_digest(&state.diff_view.diff);
         state.agent_review.diff_key = key.clone();
         std::fs::write(root.join("src/lib.rs"), "old\n").unwrap();
