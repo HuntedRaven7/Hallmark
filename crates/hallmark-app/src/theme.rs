@@ -3158,7 +3158,7 @@ mod tests {
                 .to_string()
                 .contains("unknown field")
         );
-        let bad_hex = format!(r#"{{"bg":"#ZZZZZZ"}}"#);
+        let bad_hex = r##"{"bg":"#ZZZZZZ"}"##;
         assert!(
             serde_json::from_str::<ThemeTokensOverride>(&bad_hex)
                 .unwrap_err()
@@ -3191,8 +3191,8 @@ mod tests {
             let theme = HallmarkTheme::resolve(mode, accent, system_dark);
             let json = serde_json::to_string(&theme).unwrap();
             let decoded: HallmarkTheme = serde_json::from_str(&json).unwrap();
-            prop_assert_eq!(decoded, theme);
             prop_assert!(decoded.contrast_violations().is_empty());
+            prop_assert_eq!(decoded, theme);
         }
     }
 
