@@ -280,7 +280,11 @@ impl ThemeColor {
     /// WCAG 2.x contrast ratio against `background`, compositing alpha as needed.
     #[must_use]
     pub fn contrast_ratio(self, background: Self) -> f32 {
-        let bg = composite(self, background);
+        let bg = if background.a == 0xFF {
+            background
+        } else {
+            composite_opaque(ThemeColor::WHITE, background)
+        };
         let fg = composite_opaque(bg, self);
         let l1 = relative_luminance(fg);
         let l2 = relative_luminance(bg);
@@ -368,16 +372,6 @@ fn composite_opaque(bottom: ThemeColor, top: ThemeColor) -> ThemeColor {
         mix(top.g, bottom.g),
         mix(top.b, bottom.b),
     )
-}
-
-/// Composite `top` over `bottom` (which may itself be translucent, composited over white).
-fn composite(top: ThemeColor, bottom: ThemeColor) -> ThemeColor {
-    let base = if bottom.a == 0xFF {
-        bottom
-    } else {
-        composite_opaque(ThemeColor::WHITE, bottom)
-    };
-    composite_opaque(base, top)
 }
 
 /// Hue-preserving Oklab-lightness accent optimizer (original implementation of WCAG 2.x
@@ -1819,9 +1813,38 @@ fn parse_toml_subset(text: &str, path: &Path) -> Result<serde_json::Value, Theme
         let value = parse_toml_value(value_expr.trim(), path, line_no)?;
         let mut full_path = current.clone();
         full_path.extend(key_path);
+        if let Some(leaf) = full_path.last()
+            && is_color_field(leaf)
+            && let serde_json::Value::String(text) = &value
+            && text.starts_with('#')
+            && let Err(err) = text.parse::<ThemeColor>()
+        {
+            return Err(fail(format!("invalid color {text:?}: {err}")));
+        }
         insert_path(&mut root, &full_path, value).map_err(fail)?;
     }
     Ok(serde_json::Value::Object(root))
+}
+
+const NON_COLOR_TOKEN_FIELDS: &[&str] = &[
+    "focus_ring_width",
+    "focus_ring_offset",
+    "radius_sm",
+    "radius_md",
+    "radius_lg",
+    "elevation_offset",
+    "elevation_blur",
+    "font_sans",
+    "font_mono",
+    "font_size_body",
+    "font_size_label",
+    "font_size_caption",
+    "font_size_title",
+    "font_line_height",
+];
+
+fn is_color_field(name: &str) -> bool {
+    ThemeTokens::field_names().contains(&name) && !NON_COLOR_TOKEN_FIELDS.contains(&name)
 }
 
 fn strip_toml_comment(line: &str) -> &str {
@@ -2104,13 +2127,14 @@ pub fn system_dark_from_env(lookup: impl Fn(&str) -> Option<String>) -> Option<b
         }
     }
     let fg_bg = lookup("COLORFGBG")?;
+    // xterm's `COLORFGBG` is `foreground;background` (e.g. "15;0" = light on dark).
     fg_bg
         .rsplit(';')
         .next()?
         .trim()
         .parse::<i32>()
         .ok()
-        .map(|bg| bg >= 8)
+        .map(|bg| bg < 8)
 }
 
 /// Detects the OS light/dark preference.
@@ -3206,7 +3230,7 @@ mod tests {
             n
         ));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(dir.join(".hallmark")).unwrap();
         dir
     }
 
