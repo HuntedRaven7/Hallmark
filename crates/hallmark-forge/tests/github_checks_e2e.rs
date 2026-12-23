@@ -12,7 +12,9 @@ use std::time::Duration;
 
 use hallmark_core::{CheckStatus, Remote};
 use hallmark_forge::accounts::{AccountId, AccountSource, AccountStore, RemoteIdentity};
-use hallmark_forge::credentials::{ForgeCredentials, MemoryCredentialStore, SecretToken};
+use hallmark_forge::credentials::{
+    ForgeCredentials, MemoryCredentialStore, NoopCredentialObserver, SecretToken,
+};
 use hallmark_forge::github::checks::{
     CheckFetchOptions, LogOptions, LogStreamOptions, SearchOptions,
 };
@@ -160,7 +162,7 @@ async fn end_to_end_status_and_incremental_log_streaming_with_redaction() {
     assert_eq!(report.annotations.len(), 3);
 
     // Live incremental log stream with ANSI colours, steps, search and token redaction.
-    let (tx, rx) = mpsc::channel::<hallmark_forge::github::checks::LogChunk>(16);
+    let (tx, rx) = mpsc::channel::<hallmark_forge::github::checks::LogChunk>();
     let view = client
         .stream_logs(
             &remote,
@@ -282,7 +284,7 @@ async fn streaming_pr_job_logs_stops_when_check_is_terminal() {
         forge: None,
     };
 
-    let (tx, rx) = mpsc::channel(8);
+    let (tx, rx) = mpsc::channel();
     let view = client
         .stream_pr_job_logs(
             &provider,
