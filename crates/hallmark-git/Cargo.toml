@@ -8,7 +8,18 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+async-trait.workspace = true
+gix.workspace = true
 hallmark-core.workspace = true
+rune-fs-watch.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+hallmark-test = { path = "../hallmark-test" }
+proptest.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
