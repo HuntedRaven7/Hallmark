@@ -672,6 +672,14 @@ impl CiLogView {
             rows.extend(self.lines.iter().map(LogRow::Line));
             return rows;
         }
+        let mut covered = vec![false; self.lines.len()];
+        for step in &self.steps {
+            let start = step.line_start.saturating_sub(1).min(covered.len());
+            let end = step.line_end.min(covered.len()).max(start);
+            for flag in &mut covered[start..end] {
+                *flag = true;
+            }
+        }
         let mut emitted = BTreeSet::new();
         for step in &self.steps {
             rows.push(LogRow::StepHeader(step));
@@ -687,14 +695,14 @@ impl CiLogView {
                 .skip(start)
                 .take(end.saturating_sub(start))
             {
-                if emitted.insert(idx) {
+                if covered[idx] && emitted.insert(idx) {
                     rows.push(LogRow::Line(line));
                 }
             }
         }
-        // Include any trailing lines not covered by a step.
+        // Include only lines outside every step; collapsed step bodies stay hidden.
         for (idx, line) in self.lines.iter().enumerate() {
-            if emitted.insert(idx) {
+            if !covered[idx] && emitted.insert(idx) {
                 rows.push(LogRow::Line(line));
             }
         }
