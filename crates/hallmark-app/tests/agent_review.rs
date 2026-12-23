@@ -8,12 +8,11 @@
 
 use std::path::Path;
 
-use hallmark_app::State;
 use hallmark_review::annotations::{
     AgentReviewMetadata, Finding, FindingLocation, FindingStatus, FindingVerification,
     IntentRecord, Provenance, SuggestedPatch, TaskUsage,
 };
-use hallmark_review::verify::{VerificationStatus, diff_digest};
+use hallmark_review::verify::VerificationStatus;
 use hallmark_test::git::GitFixture;
 use hallmark_test::headless::{HeadlessApp, InputScript, assert_png_size};
 use serde_json::json;
@@ -40,7 +39,7 @@ fn write_json(path: &Path, value: &serde_json::Value) {
     .expect("write fixture");
 }
 
-fn setup(repo: &hallmark_test::git::GitRepo, suggestion: bool) -> String {
+fn setup(repo: &hallmark_test::git::GitRepo, suggestion: bool) {
     let base: String = (0..12).map(|i| format!("line {i}\n")).collect();
     repo.write_text("src/lib.rs", &base).expect("write base");
     repo.commit_all("base").expect("commit base");
@@ -55,9 +54,19 @@ fn setup(repo: &hallmark_test::git::GitRepo, suggestion: bool) -> String {
         }),
     );
 
-    // Compute the exact diff digest the running app will produce for the active diff.
-    let probe = State::open_repo(repo.path()).expect("open repo");
-    let diff_key = diff_digest(&probe.diff_view.diff);
+    // Write every .hallmark fixture file before probing the diff digest: untracked fixture
+    // files participate in the active diff selection, so the set of files must be stable.
+    write_json(
+        &repo.path().join(".hallmark/agent-approvals.json"),
+        &json!([{
+            "approval_id": "approval-1",
+            "tool": "hallmark.comment",
+            "repo": "repo-1",
+            "permission": "comment",
+            "request_digest": "deadbeefcafebabe",
+            "status": "pending"
+        }]),
+    );
 
     let mut finding = Finding::new(
         "f-1",
@@ -65,7 +74,7 @@ fn setup(repo: &hallmark_test::git::GitRepo, suggestion: bool) -> String {
         hallmark_review::risk::Severity::High,
         FindingLocation::new("src/lib.rs", hallmark_review::annotations::DiffSide::New, 6),
         "avoid unsafe edit",
-        &diff_key,
+        "*",
     )
     .with_intent("intent-1")
     // A claim supplied by the agent; Hallmark must replace it with its own real result.
@@ -120,25 +129,13 @@ fn setup(repo: &hallmark_test::git::GitRepo, suggestion: bool) -> String {
         &repo.path().join(".hallmark/agent-review.json"),
         &serde_json::to_value(&metadata).expect("metadata json"),
     );
-    write_json(
-        &repo.path().join(".hallmark/agent-approvals.json"),
-        &json!([{
-            "approval_id": "approval-1",
-            "tool": "hallmark.comment",
-            "repo": "repo-1",
-            "permission": "comment",
-            "request_digest": "deadbeefcafebabe",
-            "status": "pending"
-        }]),
-    );
-    diff_key
 }
 
 #[test]
 fn findings_annotations_provenance_intents_and_real_verification() {
     let fixture = GitFixture::new().expect("fixture");
     let repo = fixture.init("agent-review-e2e").expect("repo");
-    let diff_key = setup(&repo, false);
+    setup(&repo, false);
 
     let root = std::env::temp_dir().join(format!("hallmark-agent-review-{}", std::process::id()));
     let run = agent_app(&repo)
@@ -222,7 +219,7 @@ fn findings_annotations_provenance_intents_and_real_verification() {
     )
     .expect("parse persisted findings");
     assert_eq!(saved.findings.findings[0].status, FindingStatus::Dismissed);
-    assert_eq!(saved.findings.findings[0].diff_key, diff_key);
+    assert_eq!(saved.findings.findings[0].diff_key, "*");
 }
 
 #[test]

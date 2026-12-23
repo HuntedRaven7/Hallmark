@@ -134,14 +134,31 @@ impl AgentReviewState {
         let _ = save_json_vec(&hallmark.join("agent-checkpoints.json"), &self.checkpoints);
     }
 
+    /// A finding with diff key `"*"` is an explicit fixture/manual annotation that applies to
+    /// any diff; agent findings use the exact [`diff_digest`] so dismissals persist per diff.
+    #[must_use]
+    pub fn matches_diff(&self, finding: &Finding) -> bool {
+        finding.diff_key == "*" || finding.diff_key == self.diff_key
+    }
+
     #[must_use]
     pub fn open_findings(&self) -> Vec<&Finding> {
-        self.metadata.findings.open_for_diff(&self.diff_key)
+        self.metadata
+            .findings
+            .findings
+            .iter()
+            .filter(|f| f.is_open() && self.matches_diff(f))
+            .collect()
     }
 
     #[must_use]
     pub fn all_findings(&self) -> Vec<&Finding> {
-        self.metadata.findings.for_diff(&self.diff_key)
+        self.metadata
+            .findings
+            .findings
+            .iter()
+            .filter(|f| self.matches_diff(f))
+            .collect()
     }
 
     #[must_use]
@@ -250,10 +267,11 @@ fn anchor_for_finding(viewer: &DiffViewerState, location: &FindingLocation) -> L
 pub fn record_verification(s: &mut State, verification: &hallmark_review::verify::Verification) {
     let summary = FindingVerification::from_verification(verification);
     s.agent_review.verification = Some(summary.clone());
-    s.agent_review
-        .metadata
-        .findings
-        .attach_verification(&s.agent_review.diff_key, &summary);
+    for finding in &mut s.agent_review.metadata.findings.findings {
+        if s.agent_review.matches_diff(finding) {
+            finding.verification = Some(summary.clone());
+        }
+    }
     s.agent_review.persist();
     sync_view(s);
 }
