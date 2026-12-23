@@ -26,7 +26,7 @@ fn head_tree(repo: &hallmark_test::git::GitRepo) -> String {
 fn subjects(repo: &hallmark_test::git::GitRepo) -> Vec<String> {
     repo.git(["log", "--format=%s"])
         .expect("log")
-        .stdout_utf8()
+        .stdout
         .lines()
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -38,7 +38,6 @@ fn subjects(repo: &hallmark_test::git::GitRepo) -> Vec<String> {
 fn generate_independent_history(
     fixture: &GitFixture,
     name: &str,
-    count: usize,
     lines: &[i32],
 ) -> hallmark_test::git::GitRepo {
     let repo = fixture.init(name).expect("init");
@@ -65,7 +64,7 @@ fn reorder_via_scripted_rebase_todo_preserves_tree_and_is_undoable() {
     let before_head = repo.head().expect("head");
 
     let git_pool = pool();
-    let commits = rebase_ops::load_history(&git_pool, repo.path()).expect("history");
+    let commits = rebase_ops::load_history(&git_pool, repo.path()).await_or_panic();
     assert_eq!(commits.len(), 3);
     assert_eq!(commits[0].subject, "add b");
     assert!(!commits.iter().any(|c| c.published));
@@ -116,7 +115,7 @@ fn squash_adjacent_commits_combines_messages_preserves_tree_and_is_undoable() {
     let before_head = repo.head().expect("head");
 
     let git_pool = pool();
-    let commits = rebase_ops::load_history(&git_pool, repo.path()).expect("history");
+    let commits = rebase_ops::load_history(&git_pool, repo.path()).await_or_panic();
     let preview =
         rebase_ops::plan_squash(&commits, &commits[0].oid, &commits[1].oid).expect("preview");
     assert!(preview.todo.iter().any(|line| line.starts_with("squash ")));
@@ -164,7 +163,7 @@ fn published_history_is_refused_without_explicit_confirmation() {
     let before_head = repo.head().expect("head");
 
     let git_pool = pool();
-    let commits = rebase_ops::load_history(&git_pool, repo.path()).expect("history");
+    let commits = rebase_ops::load_history(&git_pool, repo.path()).await_or_panic();
     assert!(commits.iter().all(|c| c.published));
     let preview = rebase_ops::plan_reorder(&commits, 0, 1).expect("preview");
     assert!(preview.requires_confirmation);
@@ -210,7 +209,7 @@ fn reorder_conflicts_go_through_resolver_and_can_be_undone() {
     let before_head = repo.head().expect("head");
 
     let git_pool = pool();
-    let commits = rebase_ops::load_history(&git_pool, repo.path()).expect("history");
+    let commits = rebase_ops::load_history(&git_pool, repo.path()).await_or_panic();
     let preview = rebase_ops::plan_reorder(&commits, 0, 1).expect("preview");
     let RewriteOutcome::Conflict { conflicts, .. } = rebase_ops::apply_rewrite(
         &git_pool,
@@ -267,7 +266,7 @@ fn ordered_multi_commit_cherry_pick_conflicts_and_empty_policy() {
     let main_before = repo.head().expect("head");
 
     let git_pool = pool();
-    let commits = rebase_ops::load_history(&git_pool, repo.path()).expect("history");
+    let commits = rebase_ops::load_history(&git_pool, repo.path()).await_or_panic();
     let selected = vec![commits[1].oid.clone(), commits[0].oid.clone()];
     let preview = rebase_ops::plan_cherry_pick(
         &git_pool,
@@ -366,7 +365,8 @@ fn cherry_pick_handles_empty_commits_and_dirty_working_tree() {
     let before = repo
         .git(["rev-parse", "target"])
         .expect("target head")
-        .stdout_trimmed();
+        .stdout_trimmed()
+        .to_owned();
     match rebase_ops::apply_cherry_pick(&git_pool, repo.path(), &preview).await_or_panic() {
         rebase_ops::CherryPickOutcome::Applied { .. }
         | rebase_ops::CherryPickOutcome::Empty { .. } => {}
@@ -375,7 +375,8 @@ fn cherry_pick_handles_empty_commits_and_dirty_working_tree() {
     let after = repo
         .git(["rev-parse", "target"])
         .expect("target head")
-        .stdout_trimmed();
+        .stdout_trimmed()
+        .to_owned();
     assert_eq!(before, after, "Drop policy should not add an empty commit");
 
     // Dirty working tree must refuse cherry-pick or rewrite without touching HEAD.
@@ -396,10 +397,10 @@ proptest! {
         to in 0_usize..4,
     ) {
         let fixture = GitFixture::new().expect("fixture");
-        let repo = generate_independent_history(&fixture, "pbt-history", lines.len(), &lines);
+        let repo = generate_independent_history(&fixture, "pbt-history", &lines);
         let before_tree = head_tree(&repo);
         let git_pool = pool();
-        let commits = rebase_ops::load_history(&git_pool, repo.path()).expect("history");
+        let commits = rebase_ops::load_history(&git_pool, repo.path()).await_or_panic();
         prop_assert_eq!(commits.len(), lines.len());
 
         let from = from.min(commits.len() - 1);
@@ -415,7 +416,7 @@ proptest! {
         }
 
         // Re-load history after the reorder and squash one adjacent pair.
-        let commits = rebase_ops::load_history(&git_pool, repo.path()).expect("history");
+        let commits = rebase_ops::load_history(&git_pool, repo.path()).await_or_panic();
         let source = &commits[0].oid;
         let target = &commits[1].oid;
         let preview = rebase_ops::plan_squash(&commits, source, target).expect("squash preview");
@@ -441,7 +442,7 @@ proptest! {
             repo.commit_all(&format!("pick {i}")).expect("commit");
         }
         let git_pool = pool();
-        let commits = rebase_ops::load_history(&git_pool, repo.path()).expect("history");
+        let commits = rebase_ops::load_history(&git_pool, repo.path()).await_or_panic();
         let ordered: Vec<String> = commits.iter().rev().map(|c| c.oid.clone()).collect();
         let preview = rebase_ops::plan_cherry_pick(
             &git_pool, repo.path(), &ordered, "target", EmptyCommitPolicy::Drop,
@@ -468,7 +469,9 @@ trait AwaitOrPanic<T>: std::future::Future<Output = Result<T, HistoryRewriteErro
     }
 
     fn await_or_panic_err(self) -> HistoryRewriteError {
-        hallmark_git::process::block_on(self).expect_err("expected error")
+        hallmark_git::process::block_on(self)
+            .err()
+            .expect("expected error")
     }
 }
 

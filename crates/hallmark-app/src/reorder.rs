@@ -987,7 +987,7 @@ pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
 }
 
 fn conflict_button(
-    key: &str,
+    key: String,
     label: &'static str,
     path: &str,
     resolution: ConflictResolution,
