@@ -312,7 +312,7 @@ proptest! {
             }
         };
 
-        block_on(backend.stage_hunks(&id, &[selection.clone()])).expect("stage_hunks");
+        block_on(backend.stage_hunks(&id, std::slice::from_ref(&selection))).expect("stage_hunks");
         prop_assert_eq!(index_blob(&repo, "f.txt"), Some(expected_index));
         prop_assert_eq!(
             fs::read(repo.path().join("f.txt")).expect("worktree"),
