@@ -177,10 +177,11 @@ seed_instance() {
     ignore_conflict "$RESPONSE_STATUS"
   fi
 
-  http_json GET "$api/repos/$ORG/$REPO/branches/$BRANCH" "$bob_token" \
-    || die "could not read branch $BRANCH: $RESPONSE_BODY"
+  http_json GET "$api/repos/$ORG/$REPO/branches?limit=50" "$bob_token" \
+    || die "could not list branches: $RESPONSE_BODY"
   local head_sha
-  head_sha="$(printf '%s' "$RESPONSE_BODY" | jq -r '.commit.id')"
+  head_sha="$(printf '%s' "$RESPONSE_BODY" | jq -r --arg branch "$BRANCH" \
+    '.[] | select(.name == $branch) | .commit.id // empty' | head -n 1)"
   [[ -n "$head_sha" ]] || die "branch $BRANCH has no commit"
 
   local pr_number=""

@@ -16,7 +16,6 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
-  RUNE_REV: c62320682976b6886bfdcc3145913c95ab4bb96e
 
 jobs:
   forgejo-gitea-e2e:
