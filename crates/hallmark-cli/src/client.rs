@@ -114,10 +114,20 @@ impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> SocketStrea
 async fn connect(endpoint: &LoopbackEndpoint) -> Result<Box<dyn SocketStream>> {
     match endpoint {
         LoopbackEndpoint::UnixSocket(path) => {
-            let stream = tokio::net::UnixStream::connect(path).await.map_err(|e| {
-                AgentError::Transport(format!("cannot connect to {}: {e}", path.display()))
-            })?;
-            Ok(Box::new(stream))
+            #[cfg(unix)]
+            {
+                let stream = tokio::net::UnixStream::connect(path).await.map_err(|e| {
+                    AgentError::Transport(format!("cannot connect to {}: {e}", path.display()))
+                })?;
+                Ok(Box::new(stream))
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = path;
+                Err(AgentError::Transport(
+                    "Unix domain sockets are only available on Unix".to_owned(),
+                ))
+            }
         }
         LoopbackEndpoint::LoopbackTcp(addr) => {
             let stream = tokio::net::TcpStream::connect(addr)
