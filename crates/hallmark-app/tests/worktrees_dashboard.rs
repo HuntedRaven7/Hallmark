@@ -128,9 +128,12 @@ fn dashboard_creates_switches_and_safely_removes_worktrees() {
         "dirty worktree must not be removed"
     );
 
-    // Explicit force removal cleans it up.
+    // Explicit force removal in the same session cleans it up.
     let mut force = InputScript::new();
-    force.step(json!({"t": 0.1, "type": "key", "name": "y", "alt": true, "shift": true}));
+    force
+        .step(json!({"t": 0.1, "type": "key", "name": "j", "alt": true, "shift": true}))
+        .step(json!({"t": 0.2, "type": "key", "name": "d", "alt": true, "shift": true}))
+        .step(json!({"t": 0.4, "type": "key", "name": "y", "alt": true, "shift": true}));
     app()
         .env("HALLMARK_REPO", repo.path())
         .env("HALLMARK_VIEW", "worktrees")
