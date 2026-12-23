@@ -187,6 +187,17 @@ pub fn clean_git_path(path: &Path) -> String {
     text.strip_prefix("//?/").unwrap_or(&text).to_owned()
 }
 
+/// Compare two worktree paths across symlinks (`/var` → `/private/var`) and Windows 8.3 names.
+fn same_worktree_path(a: &str, b: &Path) -> bool {
+    if a == clean_git_path(b) || Path::new(a) == b {
+        return true;
+    }
+    if let (Ok(ca), Ok(cb)) = (Path::new(a).canonicalize(), b.canonicalize()) {
+        return ca == cb;
+    }
+    false
+}
+
 /// Remove the explicit link entry for `path`, if any.
 pub fn remove_link(git_dir: &Path, path: &str) -> Result<()> {
     let mut links = load_links(git_dir);
@@ -342,7 +353,9 @@ pub async fn create_worktree(
 
     let (rows, _) = list_worktrees(pool, root).await?;
     rows.into_iter()
-        .find(|row| row.worktree.path == normalized || Path::new(&row.worktree.path) == path)
+        .find(|row| {
+            same_worktree_path(&row.worktree.path, &path) || (create_branch && row.branch == branch)
+        })
         .ok_or(WorktreeError::NotFound(normalized))
 }
 
@@ -358,7 +371,7 @@ pub async fn remove_worktree(
     let normalized = clean_git_path(path);
     let row = rows
         .iter()
-        .find(|row| row.worktree.path == normalized || Path::new(&row.worktree.path) == path)
+        .find(|row| same_worktree_path(&row.worktree.path, path))
         .ok_or_else(|| WorktreeError::NotFound(normalized.clone()))?;
     check_removal_safe(row, approval)?;
 

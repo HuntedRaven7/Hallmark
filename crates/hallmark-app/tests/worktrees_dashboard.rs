@@ -85,7 +85,7 @@ fn dashboard_creates_switches_and_safely_removes_worktrees() {
         .step(json!({"t": 0.2, "type": "type", "text": "pr-42"}))
         .step(json!({"t": 0.4, "focus_key": "worktree-new-path"}))
         .step(json!({"t": 0.5, "type": "type", "text": "review-42"}))
-        .step(json!({"t": 0.7, "type": "key", "name": "w", "alt": true, "shift": true}));
+        .step(json!({"t": 1.2, "type": "key", "name": "w", "alt": true, "shift": true}));
     let created = app()
         .env("HALLMARK_REPO", repo.path())
         .env("HALLMARK_VIEW", "worktrees")
