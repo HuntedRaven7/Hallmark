@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use hallmark_core::RepoId;
@@ -23,7 +23,7 @@ use thiserror::Error;
 
 use crate::approval::{
     ApprovalDecision, ApprovalGate, ApprovalRequest, ApprovalStore, PermissionStore,
-    RequireHumanApproval, canonical_arguments, random_hex, request_digest,
+    RequireHumanApproval, canonical_arguments, request_digest,
 };
 use crate::mcp::AgentServer;
 use crate::schema::Permission;
@@ -420,7 +420,7 @@ impl PolicyPermissionStore {
                 rules
                     .grants
                     .iter()
-                    .map(Permission::as_str)
+                    .map(|p| p.as_str())
                     .collect::<Vec<_>>()
                     .join(", ")
             };
@@ -927,7 +927,10 @@ impl PermissionManager {
                 "  #{} {} {} {}",
                 entry.seq,
                 entry.event.as_str(),
-                entry.repo.as_deref().map_or("-", |r| r.as_str()),
+                entry
+                    .repo
+                    .as_ref()
+                    .map_or("-", hallmark_core::RepoId::as_str),
                 entry.outcome
             ));
         }

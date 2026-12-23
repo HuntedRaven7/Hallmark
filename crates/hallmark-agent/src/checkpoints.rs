@@ -133,9 +133,8 @@ impl AgentWorktree {
         let task = safe_segment(task_id)?;
         let who = safe_segment(agent)?;
         let main_root = canonicalize(main_root)?;
-        let git_dir = git(&main_root, ["rev-parse", "--absolute-git-dir"])?
-            .stdout_trimmed()
-            .into();
+        let git_dir =
+            PathBuf::from(git(&main_root, ["rev-parse", "--absolute-git-dir"])?.stdout_trimmed());
         let base_commit = git(
             &main_root,
             [
@@ -190,10 +189,9 @@ impl AgentWorktree {
         let task = safe_segment(task_id)?;
         let who = safe_segment(agent)?;
         let main_root = canonicalize(main_root)?;
-        let git_dir = git(&main_root, ["rev-parse", "--absolute-git-dir"])?
-            .stdout_trimmed()
-            .into();
-        let path = PathBuf::from(git_dir)
+        let git_dir =
+            PathBuf::from(git(&main_root, ["rev-parse", "--absolute-git-dir"])?.stdout_trimmed());
+        let path = git_dir
             .join("hallmark-agent")
             .join(format!("{task}-{who}.json"));
         let text = std::fs::read_to_string(&path)
