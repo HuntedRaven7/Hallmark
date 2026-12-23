@@ -611,7 +611,7 @@ impl UndoManager {
                 .filter(|entry| entry.kind == UndoEntryKind::Reflog)
                 .map(|entry| entry.to_operation()),
         );
-        ops.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+        ops.sort_by_key(|a| std::cmp::Reverse(a.timestamp));
         if limit > 0 {
             ops.truncate(limit);
         }
