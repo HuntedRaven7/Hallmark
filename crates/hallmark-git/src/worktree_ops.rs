@@ -180,6 +180,13 @@ pub fn save_link(git_dir: &Path, path: &str, link: WorktreeLink) -> Result<()> {
     Ok(())
 }
 
+/// Normalize a path for `git` CLI arguments on all platforms.
+#[must_use]
+pub fn clean_git_path(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    text.strip_prefix("//?/").unwrap_or(&text).to_owned()
+}
+
 /// Remove the explicit link entry for `path`, if any.
 pub fn remove_link(git_dir: &Path, path: &str) -> Result<()> {
     let mut links = load_links(git_dir);
@@ -294,8 +301,9 @@ pub async fn create_worktree(
     create_branch: bool,
 ) -> Result<WorktreeRow> {
     require_git_capability(VcsCapability::Worktrees)?;
-    // Pass forward-slash paths to `git` so Windows joins never mix `/` and `\` in an argument.
-    let normalized = path.to_string_lossy().replace('\\', "/");
+    // Pass forward-slash paths to `git` so Windows joins never mix `/` and `\`, and strip
+    // Rust's `\\?\` verbatim prefix (Git for Windows does not accept `//?/C:/...` paths).
+    let normalized = clean_git_path(path);
     let path = PathBuf::from(&normalized);
     if path.exists() {
         return Err(WorktreeError::InvalidRequest(format!(
@@ -347,7 +355,7 @@ pub async fn remove_worktree(
 ) -> Result<String> {
     require_git_capability(VcsCapability::Worktrees)?;
     let (rows, git_dir) = list_worktrees(pool, root).await?;
-    let normalized = path.to_string_lossy().replace('\\', "/");
+    let normalized = clean_git_path(path);
     let row = rows
         .iter()
         .find(|row| row.worktree.path == normalized || Path::new(&row.worktree.path) == path)

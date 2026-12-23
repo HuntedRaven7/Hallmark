@@ -186,7 +186,7 @@ impl State {
                 .map(str::to_owned)
                 .collect();
         }
-        state.worktrees.base_path = Path::new(&repo.root).parent().map(Path::to_path_buf);
+        state.worktrees.base_path = path.parent().map(Path::to_path_buf);
         if let Ok((rows, _)) = block_on(backend.worktree_rows(&repo.id)) {
             state.worktrees.rows = rows;
         }
