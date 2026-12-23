@@ -15,8 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use hallmark_core::{
-    BinaryDiff, Diff, DiffLine as CoreDiffLine, FileDiff, FileStatus, Hunk, LineKind, LineRange,
-    Rename,
+    Diff, DiffLine as CoreDiffLine, FileDiff, FileStatus, Hunk, LineKind, LineRange,
 };
 use rune::tok::{self, space, type_};
 use rune::{
@@ -175,13 +174,13 @@ pub struct FileMove {
 
 /// One precomputed side-by-side cell.
 #[derive(Clone, Debug)]
-struct DiffCell {
-    line: u64,
-    sign: char,
-    display: String,
-    spans: Rc<[ColorSpan]>,
-    highlights: Vec<(u32, u32)>,
-    anchor: LineAnchor,
+pub struct DiffCell {
+    pub line: u64,
+    pub sign: char,
+    pub display: String,
+    pub spans: Rc<[ColorSpan]>,
+    pub highlights: Vec<(u32, u32)>,
+    pub anchor: LineAnchor,
 }
 
 /// One row of the flattened, virtualized diff view.
@@ -210,8 +209,8 @@ pub enum DiffRow {
         highlights: Vec<(u32, u32)>,
     },
     SideBySide {
-        left: Option<DiffCell>,
-        right: Option<DiffCell>,
+        left: Option<Box<DiffCell>>,
+        right: Option<Box<DiffCell>>,
         anchor: LineAnchor,
     },
 }
@@ -595,6 +594,7 @@ impl DiffViewerState {
                                     },
                                     anchor: anchor_for(&file.path, line, hunk_index, index),
                                 }
+                                .into()
                             });
                             let right = new.get(slot).map(|&(index, line)| {
                                 let (display, map) = format_line(&line.text, &options);
@@ -615,6 +615,7 @@ impl DiffViewerState {
                                     },
                                     anchor: anchor_for(&file.path, line, hunk_index, index),
                                 }
+                                .into()
                             });
                             let anchor = right
                                 .as_ref()
@@ -685,13 +686,7 @@ fn parse_hunk_starts(header: &str) -> (u64, u64) {
 /// byte offsets so word-level highlights stay aligned when whitespace/CRLF markers are inserted.
 fn format_line(raw: &str, options: &DiffOptions) -> (String, Vec<usize>) {
     let has_cr = raw.ends_with('\r');
-    let body = if options.crlf == CrlfDisplay::Show && has_cr {
-        &raw[..raw.len() - 1]
-    } else if has_cr {
-        &raw[..raw.len() - 1]
-    } else {
-        raw
-    };
+    let body = raw.strip_suffix('\r').unwrap_or(raw);
     let mut display = String::with_capacity(body.len() + 8);
     let mut map = Vec::with_capacity(raw.len() + 1);
     for ch in body.chars() {
@@ -719,7 +714,7 @@ fn map_ranges(ranges: Option<&[std::ops::Range<usize>]>, map: &[usize]) -> Vec<(
         .filter_map(|r| {
             let start = *map.get(r.start.min(max))?;
             let end = *map.get(r.end.min(max))?;
-            (start < end).then(|| (start as u32, end as u32))
+            (start < end).then_some((start as u32, end as u32))
         })
         .collect()
 }
@@ -1165,7 +1160,7 @@ fn render_row(s: &State, i: usize) -> El {
             display,
             spans,
             highlights,
-            anchor,
+            anchor: _,
         } => {
             let color = match sign {
                 '+' => green,
@@ -1240,9 +1235,9 @@ fn render_row(s: &State, i: usize) -> El {
                         .color(tok::accent(4, true)),
                 ),
             )
-            .child(cell(left.as_ref(), format!("diff-left-{i}")))
+            .child(cell(left.as_deref(), format!("diff-left-{i}")))
             .child(el().w(1.0).fill(t.separator))
-            .child(cell(right.as_ref(), format!("diff-right-{i}")))
+            .child(cell(right.as_deref(), format!("diff-right-{i}")))
         }
     }
 }
@@ -1441,7 +1436,7 @@ mod tests {
         assert_eq!(moved.to, "src/moved.rs");
         assert_eq!(moved.similarity, 100);
 
-        let mut view = DiffViewerState::new(diff);
+        let view = DiffViewerState::new(diff);
         assert_eq!(view.moves.len(), 2);
         assert!(view.rows.iter().any(
             |r| matches!(r, DiffRow::FileHeader { badge: Some(b), .. } if b.contains("moved from"))
