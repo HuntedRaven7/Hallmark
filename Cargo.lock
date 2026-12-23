@@ -1664,6 +1664,9 @@ name = "hallmark-app"
 version = "0.0.1"
 dependencies = [
  "hallmark-core",
+ "hallmark-git",
+ "hallmark-test",
+ "proptest",
  "rune",
  "rune-fs-watch",
  "serde_json",
