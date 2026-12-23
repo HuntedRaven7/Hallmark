@@ -86,17 +86,13 @@ fn expected_stage_index(
                 }
             }
             LineKind::Removed => {
-                if !chosen {
-                    if let Some(old) = line.old_line {
-                        out.extend_from_slice(&base_lines[old as usize - 1]);
-                    }
+                if !chosen && let Some(old) = line.old_line {
+                    out.extend_from_slice(&base_lines[old as usize - 1]);
                 }
             }
             LineKind::Added => {
-                if chosen {
-                    if let Some(new) = line.new_line {
-                        out.extend_from_slice(&work_lines[new as usize - 1]);
-                    }
+                if chosen && let Some(new) = line.new_line {
+                    out.extend_from_slice(&work_lines[new as usize - 1]);
                 }
             }
         }
@@ -132,17 +128,13 @@ fn expected_unstage_index(
                 }
             }
             LineKind::Removed => {
-                if chosen {
-                    if let Some(old) = line.old_line {
-                        out.extend_from_slice(&head_lines[old as usize - 1]);
-                    }
+                if chosen && let Some(old) = line.old_line {
+                    out.extend_from_slice(&head_lines[old as usize - 1]);
                 }
             }
             LineKind::Added => {
-                if !chosen {
-                    if let Some(new) = line.new_line {
-                        out.extend_from_slice(&index_lines[new as usize - 1]);
-                    }
+                if !chosen && let Some(new) = line.new_line {
+                    out.extend_from_slice(&index_lines[new as usize - 1]);
                 }
             }
         }
@@ -157,10 +149,10 @@ fn expected_unstage_index(
 fn map_selected_lines(from: &Hunk, selected: &BTreeSet<usize>, to: &Hunk) -> BTreeSet<usize> {
     let mut counts: HashMap<(LineKind, &str), usize> = HashMap::new();
     for &index in selected {
-        if let Some(line) = from.lines.get(index) {
-            if line.kind != LineKind::Context {
-                *counts.entry((line.kind, line.text.as_str())).or_default() += 1;
-            }
+        if let Some(line) = from.lines.get(index)
+            && line.kind != LineKind::Context
+        {
+            *counts.entry((line.kind, line.text.as_str())).or_default() += 1;
         }
     }
     let mut mapped = BTreeSet::new();
