@@ -59,6 +59,7 @@ fn branch_create_from_commit_rename_delete_remote_and_palette_api() {
         );
 
         // Push main with upstream; another clone publishes a remote branch.
+        repo.add_remote("origin", &remote).expect("add remote");
         backend
             .push_branch(&id, "origin", "main", Default::default())
             .await
@@ -254,7 +255,9 @@ fn autostash_switch_restore_conflicts_and_safety() {
         );
         assert!(backend.list_autostashes(&id).await.unwrap().is_empty());
 
-        // Conflict on restore: stash is kept and conflict data is exposed for the resolver.
+        // Conflict on restore: main advances while its named stash is pending, so
+        // applying the stash on return conflicts; the stash is kept for the resolver.
+        repo.delete_file("notes.txt").expect("remove untracked");
         repo.write_text("shared.txt", "A conflicting work\n")
             .expect("edit on A");
         backend
@@ -264,6 +267,9 @@ fn autostash_switch_restore_conflicts_and_safety() {
         repo.write_text("shared.txt", "B conflicting work\n")
             .expect("edit on B");
         repo.commit_all("B: conflicting edit").expect("commit B");
+        let advanced = repo.head().expect("advanced commit");
+        repo.git(["update-ref", "refs/heads/main", &advanced])
+            .expect("advance main while stash is pending");
         let conflicted = backend
             .switch_with_autostash(&id, "main", AutoStashOptions::default())
             .await
@@ -315,6 +321,16 @@ fn autostash_switch_restore_conflicts_and_safety() {
             fs::read_to_string(repo.path().join("keep.txt")).unwrap(),
             "untracked\n"
         );
+        let stashes = backend.list_autostashes(&id).await.unwrap();
+        assert!(stashes.iter().all(|entry| entry.branch == "main"));
+        backend
+            .switch_with_autostash(
+                &id,
+                "main",
+                AutoStashOptions::default().include_untracked(false),
+            )
+            .await
+            .expect("restore main and consume stash");
         assert!(backend.list_autostashes(&id).await.unwrap().is_empty());
 
         // Failed switch leaves the working tree and index untouched, with no stash created.

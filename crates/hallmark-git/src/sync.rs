@@ -466,7 +466,6 @@ pub fn explain_sync_failure(operation: &str, stderr: &str) -> Option<String> {
         "terminal prompts disabled",
         "password authentication failed",
         "permission denied (publickey)",
-        "could not read from remote repository",
         "401 unauthorized",
         "403 forbidden",
         "remote http basic access denied",
