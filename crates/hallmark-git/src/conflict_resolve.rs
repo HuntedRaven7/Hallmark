@@ -731,7 +731,7 @@ impl ConflictResolver {
             let (ours, base, theirs) = parse_marker_sections(&text).unwrap_or_default();
             conflicts.push(ConflictView {
                 id: format!("conflict:{path}"),
-                path: path.clone(),
+                path: path.to_owned(),
                 change_id: ChangeId(rev.unwrap_or("working-copy").to_owned()),
                 status: ConflictStatus::Unresolved,
                 kind: ConflictKind::Content,
