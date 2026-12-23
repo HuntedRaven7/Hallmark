@@ -26,7 +26,7 @@ use hallmark_forge::github::inbox::{InboxFilter, InboxReason, InboxSort, TriageK
 use hallmark_forge::glab_import::{
     FnGlabCliRunner, GlabCliOutput, GlabCliRunner, GlabImportError, GlabImporter,
 };
-use hallmark_forge::http::{ForgeHttpClient, HttpConfig, RetryPolicy};
+use hallmark_forge::http::{CacheMode, ForgeHttpClient, HttpConfig, Request, RetryPolicy};
 use hallmark_forge::tea_import::{
     FnTeaCliRunner, TeaCliOutput, TeaCliRunner, TeaImportError, TeaImporter,
 };
@@ -349,8 +349,16 @@ async fn per_forge_account_scoping_and_permissions() {
     let api_url = format!("{}/repos/acme/private-tool/pulls", server.uri());
     let (info, token) = accounts.token_for_remote(&target).await.unwrap().unwrap();
     assert_eq!(info.id, bob);
-    let body: serde_json::Value = fast_client().get(&api_url).await.unwrap().body;
-    let _ = token;
+    let body: serde_json::Value = fast_client()
+        .send(
+            Request::get(&api_url)
+                .bearer_token(token.expose())
+                .cache_mode(CacheMode::Bypass)
+                .scope(info.id.as_str()),
+        )
+        .await
+        .unwrap()
+        .body;
     assert_eq!(body[0]["number"], 9);
 }
 
