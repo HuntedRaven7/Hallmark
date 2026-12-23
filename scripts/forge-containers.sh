@@ -241,7 +241,7 @@ seed_instance() {
 
 selected_instances() {
   local list="${HALLMARK_FORGE_CONTAINERS:-forgejo,gitea}"
-  printf '%s' "$list" | tr ',' ' ' | tr -d ' '
+  printf '%s' "$list" | tr ',' '\n' | sed 's/[[:space:]]//g' | sed '/^$/d'
 }
 
 up_or_seed() {
