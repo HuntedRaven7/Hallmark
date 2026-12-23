@@ -27,6 +27,7 @@ const UNDO_CONTENT: &str = "undo-me\n";
 
 /// Git-specific setup: stage the working copy before committing, and create a
 /// recoverable discard snapshot to exercise the reflog-style undo path.
+#[derive(Debug)]
 struct GitHooks {
     backend: GitBackend,
 }
@@ -65,6 +66,7 @@ impl ConformanceHooks for GitHooks {
 
 /// jj-specific setup: the working copy itself is committed, and a working-copy
 /// write creates a new op-log operation that `jj undo` reverts.
+#[derive(Debug)]
 struct JjHooks {
     backend: JjBackend,
 }

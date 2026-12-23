@@ -8,7 +8,7 @@
 //! unimplemented by a backend are reported as `Pending` so CI can stay green
 //! without hiding what did not execute.
 
-use std::fmt::Write as _;
+use std::fmt::{Debug, Write as _};
 use std::path::Path;
 
 use hallmark_core::{
@@ -21,7 +21,7 @@ use hallmark_core::{
 /// The default implementation is a no-op; concrete runners pass a Git-specific or
 /// jj-specific implementation (staging for Git's index, discard snapshots for
 /// Git's reflog, bookmarks/branches and conflict fixtures).
-pub trait ConformanceHooks {
+pub trait ConformanceHooks: Debug {
     /// Called immediately before `VcsBackend::commit`.
     ///
     /// Git stages working-copy changes into its index; jj commits the working-copy
@@ -359,15 +359,11 @@ pub async fn run_all<B: VcsBackend + ?Sized>(
     let repo = match backend.detect(root).await {
         Ok(Some(repo)) => repo,
         Ok(None) => {
-            record(
-                &mut report,
-                "detect",
-                Err(CoreError::Backend("detect returned None".to_owned())),
-            );
+            record_check(&mut report, "detect", false, "detect returned None");
             return report;
         }
         Err(err) => {
-            record(&mut report, "detect", Err(err));
+            record_check(&mut report, "detect", false, err.to_string());
             return report;
         }
     };
