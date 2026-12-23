@@ -873,7 +873,7 @@ pub fn sort_unified_items(items: &mut [UnifiedInboxItem], sort: InboxSort) {
         primary
             .then_with(|| a.item.repo_slug.cmp(&b.item.repo_slug))
             .then_with(|| a.item.pr.number.cmp(&b.item.pr.number))
-            .then_with(|| a.forge.cmp(&b.forge))
+            .then_with(|| forge_name(a.forge).cmp(forge_name(b.forge)))
             .then_with(|| a.account.cmp(&b.account))
     });
 }
