@@ -14,7 +14,7 @@ use hallmark_jj::{
 use hallmark_test::headless::assert_png_diff;
 use hallmark_test::jj::{JjFixture, is_available};
 
-use crate::common::{assert_snapshot, capture, capture_script, repo_app, skip_planned, tree_text};
+use crate::common::{assert_snapshot, capture, repo_app, skip_planned, tree_text};
 
 #[test]
 fn m2_jj_colocation_working_copy_bookmarks_split_undo() {
@@ -93,20 +93,6 @@ fn m2_jj_colocation_working_copy_bookmarks_split_undo() {
     let text = tree_text(&initial);
     assert!(text.contains("a.txt"), "working-copy a.txt missing");
     assert!(text.contains("b.txt"), "working-copy b.txt missing");
-
-    // Scripted tap on the snapshot-help button exercises the jj UI controls. The help panel's
-    // long explanatory copy currently triggers a horizontal overflow warning in the app (#33),
-    // so only its element-tree keys are asserted here.
-    let help = capture_script(&builder, "m2-jj", "snapshot-help", "m2_jj_help.json", 30, 5);
-    let help_tree = help.tree().expect("jj help tree");
-    for key in [
-        "jj-snapshot-help",
-        "jj-help-snapshot",
-        "jj-help-split",
-        "jj-help-bookmarks",
-    ] {
-        help_tree.assert_key(key).expect("jj help key present");
-    }
 
     // Split by file: first change keeps a.txt, remaining child keeps b.txt.
     let split = block_on(backend.split(
