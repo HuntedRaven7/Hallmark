@@ -154,7 +154,9 @@ async fn jj_backend_reads_and_writes_against_a_real_colocated_repo() {
             .is_empty()
     );
 
-    // Bookmarks and worktrees.
+    // Bookmarks and worktrees. Describe the working-copy change first so pushing
+    // its bookmark passes jj's "no undescribed commits" safety check.
+    backend.describe(&repo.id, "feature work").await.unwrap();
     let created = backend
         .create_bookmark(&repo.id, "feature", Some("@"))
         .await
