@@ -1,0 +1,87 @@
+name: E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  e2e:
+    name: E2E (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux runtime libraries for Rune
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon0 libwayland-client0 libxkbcommon-x11-0 mesa-vulkan-drivers
+      - uses: ./.github/actions/setup-jj
+      - name: Build headless-testable app
+        run: cargo build -p hallmark-app --locked
+      - name: Run milestone E2E suite
+        shell: bash
+        env:
+          HALLMARK_E2E_OUT: ${{ runner.temp }}/e2e-artifacts
+        run: cargo test -p hallmark-app --test e2e --locked -- --nocapture
+      - name: Validate captured PNGs and element trees
+        shell: bash
+        env:
+          HALLMARK_E2E_OUT: ${{ runner.temp }}/e2e-artifacts
+        run: python3 scripts/e2e/check_snapshots.py "$HALLMARK_E2E_OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-snapshots-${{ matrix.os }}
+          path: ${{ runner.temp }}/e2e-artifacts/
+          if-no-files-found: warn
+
+  # Regenerates Linux baselines on demand for PR review (see docs/e2e-snapshots.md).
+  snapshot-baselines:
+    name: Snapshot baselines (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux runtime libraries for Rune
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon0 libwayland-client0 libxkbcommon-x11-0 mesa-vulkan-drivers
+      - uses: ./.github/actions/setup-jj
+      - name: Build headless-testable app
+        run: cargo build -p hallmark-app --locked
+      - name: Regenerate Linux PNG baselines
+        shell: bash
+        env:
+          HALLMARK_UPDATE_SNAPSHOTS: "1"
+          HALLMARK_E2E_OUT: ${{ runner.temp }}/e2e-artifacts
+        run: cargo test -p hallmark-app --test e2e --locked -- --nocapture
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-baselines-linux
+          path: |
+            crates/hallmark-app/tests/e2e/snapshots/
+            ${{ runner.temp }}/e2e-artifacts/
+          if-no-files-found: error

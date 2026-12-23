@@ -1,0 +1,16 @@
+//! End-to-end suite for Hallmark milestones M0–M6 (issue #72).
+//!
+//! One scenario per milestone feature, driving the headless Rune `hallmark-app` binary against
+//! real git and jj repositories and recorded forge fixtures. See `docs/e2e-snapshots.md` for
+//! the PNG baseline review process and `.github/workflows/e2e.yml` for the three-OS CI matrix.
+
+#![forbid(unsafe_code)]
+
+mod common;
+mod m0_shell;
+mod m1_git;
+mod m2_jj;
+mod m3_github;
+mod m4_forges;
+mod m5_ux;
+mod m6_agent;

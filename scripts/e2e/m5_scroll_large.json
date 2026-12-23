@@ -1,0 +1,4 @@
+[
+  {"t": 0.10, "type": "key", "name": "o", "alt": true},
+  {"t": 0.25, "type": "wheel", "key": "diff-viewport", "dx": 0, "dy": -1200}
+]

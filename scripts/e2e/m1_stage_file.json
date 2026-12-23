@@ -1,0 +1,5 @@
+[
+  {"t": 0.10, "type": "tap", "key": "changes-file-unstaged-1"},
+  {"t": 0.20, "type": "key", "name": "s", "alt": true},
+  {"t": 0.30, "type": "key", "name": "1", "alt": true}
+]
