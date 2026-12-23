@@ -172,12 +172,6 @@ async fn device_flow_polling_honours_pending_slow_down_and_interval() {
         .expect(1)
         .mount(&server)
         .await;
-    Mock::given(method("GET"))
-        .and(path("/user"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(fixture_json("user_alice.json")))
-        .expect(1)
-        .mount(&server)
-        .await;
 
     let flow = flow_for(&server);
     let mut session: DeviceFlowSession = flow.begin().await.unwrap();
