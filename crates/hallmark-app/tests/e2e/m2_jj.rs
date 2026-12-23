@@ -1,10 +1,9 @@
 //! M2 jj backend — colocation, working copy, bookmarks, split and op-log undo.
 //!
 //! Gated on `jj` being on `PATH` (CI installs jj v0.48.0 via `.github/actions/setup-jj` on all
-//! three OSes). Uses `JjFixture` for a real colocated jj + git repository. `hallmark-app`'s
-//! GitBackend deliberately refuses colocated jj repos until the jj working-copy view (#33)
-//! lands, so the headless shell capture verifies that guard while `JjBackend` exercises the
-//! real working-copy/bookmark/split/undo flows.
+//! three OSes). Uses `JjFixture` for a real colocated jj + git repository, exercises the
+//! working-copy/bookmark/split/undo APIs through `JjBackend`, and opens that same colocated
+//! workspace in the headless Rune app's jj working-copy view (#33).
 
 use hallmark_core::{RepoId, VcsBackend};
 use hallmark_git::{GitBackend, process::block_on};
@@ -12,9 +11,10 @@ use hallmark_jj::{
     DetectionReport, JjBackend,
     history_edit::{SplitRequest, SplitSelection},
 };
+use hallmark_test::headless::assert_png_diff;
 use hallmark_test::jj::{JjFixture, is_available};
 
-use crate::common::{app, assert_snapshot, capture, skip_planned};
+use crate::common::{assert_snapshot, capture, capture_script, repo_app, skip_planned, tree_text};
 
 #[test]
 fn m2_jj_colocation_working_copy_bookmarks_split_undo() {
@@ -42,7 +42,7 @@ fn m2_jj_colocation_working_copy_bookmarks_split_undo() {
         .expect("jj repo detected");
     assert!(detected.colocated, "expected a colocated jj/git repo");
 
-    // Working-copy change: two uncommitted files visible to jj.
+    // Working-copy change: two uncommitted files visible to jj and to the headless app.
     fixture.write_text("a.txt", "one\ntwo\n").expect("write a");
     fixture
         .write_text("b.txt", "three\nfour\n")
@@ -59,6 +59,53 @@ fn m2_jj_colocation_working_copy_bookmarks_split_undo() {
     block_on(backend.git_export(&repo_id)).expect("git export");
     let view = block_on(backend.bookmark_view(&repo_id)).expect("bookmark view");
     assert!(view.local("main").is_some(), "main bookmark missing");
+
+    // Headless Rune app opens the colocated `.jj/` workspace in its jj working-copy view.
+    let builder = repo_app(fixture.repo(), Some("changes"));
+    let initial = capture(&builder, "m2-jj", "working-copy");
+    assert_snapshot(&initial, "m2-jj", "working-copy");
+    let tree = initial.tree().expect("jj working-copy tree");
+    for key in [
+        "jj-view",
+        "jj-auto-snapshot-notice",
+        "jj-snapshot-notice-text",
+        "jj-controls",
+        "jj-split-file",
+        "jj-split-hunk",
+        "jj-split-line",
+        "jj-restore-file",
+        "jj-bookmark-button",
+        "jj-undo-button",
+        "jj-change-summary",
+        "jj-ledger",
+        "jj-bookmarks",
+        "jj-undo-entry",
+        "jj-section-working-copy",
+        "jj-file-list",
+        "jj-notice",
+    ] {
+        tree.assert_key(key).expect("jj view key present");
+    }
+    tree.assert_text_contains("diff-title", "(jj @)")
+        .expect("jj working-copy title");
+    tree.assert_text_contains("jj-bookmarks", "main")
+        .expect("bookmark shown in jj ledger");
+    let text = tree_text(&initial);
+    assert!(text.contains("a.txt"), "working-copy a.txt missing");
+    assert!(text.contains("b.txt"), "working-copy b.txt missing");
+
+    // Scripted tap on the snapshot-help button exercises the jj UI controls.
+    let help = capture_script(&builder, "m2-jj", "snapshot-help", "m2_jj_help.json", 30, 5);
+    assert_snapshot(&help, "m2-jj", "snapshot-help");
+    let help_tree = help.tree().expect("jj help tree");
+    for key in [
+        "jj-snapshot-help",
+        "jj-help-snapshot",
+        "jj-help-split",
+        "jj-help-bookmarks",
+    ] {
+        help_tree.assert_key(key).expect("jj help key present");
+    }
 
     // Split by file: first change keeps a.txt, remaining child keeps b.txt.
     let split = block_on(backend.split(
@@ -85,7 +132,17 @@ fn m2_jj_colocation_working_copy_bookmarks_split_undo() {
     let undone = block_on(backend.undo_last(&repo_id)).expect("undo last operation");
     assert!(!undone.description.is_empty());
 
-    // The GitBackend capability guard refuses colocated jj repos with a clear message.
+    let after = capture(&builder, "m2-jj", "after-undo");
+    assert_snapshot(&after, "m2-jj", "after-undo");
+    after
+        .tree()
+        .expect("after-undo tree")
+        .assert_key("jj-view")
+        .expect("jj view still mounted");
+    assert_png_diff(&initial.snap_path, &after.snap_path)
+        .expect("jj split + undo changes the rendered working copy");
+
+    // The concrete GitBackend capability guard still refuses colocated jj repos.
     let git_error = block_on(GitBackend::new().open(fixture.repo()))
         .expect_err("GitBackend must refuse a colocated jj repo");
     assert!(
@@ -95,17 +152,8 @@ fn m2_jj_colocation_working_copy_bookmarks_split_undo() {
         "unexpected guard error: {git_error}"
     );
 
-    // Headless shell baseline with no repository open (deterministic PNG + element tree).
-    let shell = capture(&app(), "m2-jj", "shell-placeholder");
-    assert_snapshot(&shell, "m2-jj", "shell-placeholder");
-    let tree = shell.tree().expect("shell tree");
-    tree.assert_key("hallmark-window").expect("window key");
-    tree.assert_key("diff-viewport").expect("diff viewport");
-    tree.assert_text_contains("diff-line-count", "2000 lines")
-        .expect("virtualized diff line count");
-
     skip_planned(
-        "M2 jj working-copy view and op-log UI (#33)",
-        "hallmark-app opens GitBackend only and refuses colocated jj repos; jj colocation, working copy, bookmarks, split and undo were exercised via JjBackend",
+        "M2 jj palette commands for split/bookmark/undo shortcuts",
+        "jj working-copy view and its action buttons are exercised headlessly; jj-aware palette commands are not registered",
     );
 }
