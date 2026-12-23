@@ -153,6 +153,24 @@ For Flathub submission, replace the `dir` source with a `git` source pointing at
 a `v*` tag and update `releases` in
 `packaging/io.github.HuntedRaven7.Hallmark.metainfo.xml`.
 
+### Nightly Flatpak build
+
+`.github/workflows/nightly-flatpak.yml` builds a Flatpak from current `main` every
+night at 03:17 UTC (and on `workflow_dispatch`), verifies it with
+`flatpak run io.github.HuntedRaven7.Hallmark --version`, and publishes a rolling
+`nightly` pre-release containing a single-file `.flatpak` bundle plus `SHA256SUMS`:
+
+```sh
+gh release download nightly --pattern 'Hallmark-nightly-*.flatpak'
+gh release download nightly --pattern 'SHA256SUMS'
+sha256sum -c SHA256SUMS
+flatpak install -y ./Hallmark-nightly-*.flatpak
+flatpak run io.github.HuntedRaven7.Hallmark
+```
+
+Each successful nightly replaces the bundle and checksums on the `nightly` tag so
+you can keep testing the latest `main` without waiting for a versioned release.
+
 ## E2E install smoke tests
 
 - `.github/workflows/packaging-smoke.yml` runs on PRs that touch packaging files

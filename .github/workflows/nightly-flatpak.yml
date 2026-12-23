@@ -1,0 +1,104 @@
+name: Nightly Flatpak
+
+on:
+  schedule:
+    # Nightly at 03:17 UTC, after the daily PBT run.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+  pull_request:
+    # Validate the Flatpak build on PRs that change the nightly pipeline or manifest.
+    paths:
+      - '.github/workflows/nightly-flatpak.yml'
+      - 'packaging/flatpak/**'
+      - 'packaging/hallmark.desktop'
+      - 'packaging/icons/**'
+      - 'docs/packaging.md'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-flatpak
+  cancel-in-progress: true
+
+env:
+  APP_ID: io.github.HuntedRaven7.Hallmark
+
+jobs:
+  flatpak:
+    name: Build and publish nightly Flatpak bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Flatpak tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --if-not-exists --user flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install -y --user flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
+
+      - name: Generate icon PNGs
+        run: python3 scripts/build_icons.py --png-dir packaging/icons
+
+      - name: Build Flatpak
+        run: |
+          flatpak-builder --user --repo=flatpak-repo --force-clean \
+            flatpak-build packaging/flatpak/io.github.HuntedRaven7.Hallmark.yml
+
+      - name: Bundle and verify
+        id: bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          date="$(date -u +%Y%m%d)"
+          sha="$(git rev-parse --short HEAD)"
+          bundle="Hallmark-nightly-${date}-${sha}.flatpak"
+          flatpak build-bundle flatpak-repo "$bundle" "$APP_ID"
+          sha256sum "$bundle" > SHA256SUMS
+          flatpak install -y --user "$bundle"
+          flatpak run "$APP_ID" --version
+          flatpak run "$APP_ID" --help >/dev/null
+          echo "bundle=$bundle" >> "$GITHUB_OUTPUT"
+          echo "date=$date" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-flatpak
+          path: |
+            ${{ steps.bundle.outputs.bundle }}
+            SHA256SUMS
+          if-no-files-found: error
+
+      - name: Publish rolling nightly release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUNDLE: ${{ steps.bundle.outputs.bundle }}
+          DATE: ${{ steps.bundle.outputs.date }}
+          SHA: ${{ steps.bundle.outputs.sha }}
+        run: |
+          set -euo pipefail
+          notes="$(cat <<EOF
+          Nightly Flatpak build of \`main\` — ${DATE} (\`${SHA}\`).
+
+          Install (single-file bundle):
+          \`\`\`sh
+          flatpak install -y "./${BUNDLE}"
+          flatpak run ${APP_ID} --version
+          \`\`\`
+
+          Verify: \`sha256sum -c SHA256SUMS\`
+
+          This is a rolling pre-release nightly; \`gh release upload --clobber\` replaces the
+          bundle and checksums on each successful build.
+          EOF
+          )"
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release edit nightly --prerelease --title "Nightly Flatpak (${DATE}, ${SHA})" --notes "$notes"
+          else
+            gh release create nightly --prerelease --title "Nightly Flatpak (${DATE}, ${SHA})" --notes "$notes"
+          fi
+          gh release upload nightly "$BUNDLE" SHA256SUMS --clobber
