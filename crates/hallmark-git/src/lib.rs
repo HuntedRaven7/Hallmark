@@ -21,6 +21,7 @@
 //! | [`status`] | Fast `gix` status and porcelain v1 rendering |
 //! | [`sync`] | Push, pull, fetch, ahead/behind counts and plain-language auth errors |
 //! | [`watch`] | Native filesystem watcher with debounced status refresh |
+//! | [`worktree_ops`] | Worktree dashboard rows, creation and safe removal |
 //!
 //! Later M1 issues (#18–#30) can add dedicated modules (diffs, history,
 //! conflicts, undo) and wire them into [`backend`] without changing the
@@ -46,6 +47,7 @@ pub mod stash;
 pub mod status;
 pub mod sync;
 pub mod watch;
+pub mod worktree_ops;
 
 pub use backend::{GitBackend, GitBackendConfig};
 pub use branch::{
@@ -90,6 +92,9 @@ pub use sync::{
     explain_sync_failure,
 };
 pub use watch::{RepoWatcher, WatchConfig, WatchNotification};
+pub use worktree_ops::{
+    WorktreeError, WorktreeLink, WorktreeRemovalApproval, WorktreeRow, load_links, save_link,
+};
 
 /// Resolve `(working_tree_root, git_dir)` for a registered repository.
 ///

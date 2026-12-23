@@ -1,0 +1,1052 @@
+//! Drag-and-drop history rewrite (#59) and cherry-pick (#60) UI state and views.
+//!
+//! Commit rows in the History view carry a typed [`CommitDrag`] payload. Dropping one onto
+//! a neighbouring commit previews a reorder or squash; dropping one onto a branch or commit
+//! in the cherry-pick target strip previews an ordered cherry-pick. Every gesture has a
+//! keyboard equivalent, and no preview writes to the repository until confirmed.
+//!
+//! Backend work runs off the UI thread through [`crate::State::dispatch_reorder`] and arrives
+//! as a [`ReorderEvent`]; a frame only reads state.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+
+use hallmark_core::{Conflict, ConflictResolution, RepoId};
+use hallmark_git::process::block_on;
+use hallmark_git::{
+    CherryPickOutcome, CherryPickPreview, CommitInfo, EmptyCommitPolicy, PublishedApproval,
+    RewriteOutcome, RewritePreview,
+};
+use rune::tok::{self, space, type_};
+use rune::{
+    Chord, ChordKey, ChordMod, Color, DragPayload, El, PayloadHoverPhase, Tx, col, el, row, text,
+};
+
+use crate::State;
+use crate::command::Command;
+use crate::shell::{ViewId, set_view};
+
+/// What happens when a commit row is dropped onto another commit row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DragMode {
+    #[default]
+    Reorder,
+    Squash,
+}
+
+impl DragMode {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Reorder => "Reorder",
+            Self::Squash => "Squash",
+        }
+    }
+}
+
+/// Typed payload carried by a dragged commit row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitDrag {
+    pub oid: String,
+    /// Index into [`ReorderState::commits`] (newest first).
+    pub index: usize,
+    /// Ordered OIDs to apply when dropped on a cherry-pick target.
+    pub selection: Vec<String>,
+}
+
+/// Off-thread history rewrite request.
+#[derive(Clone, Debug)]
+pub enum ReorderAction {
+    RefreshHistory,
+    PreviewReorder {
+        from: usize,
+        to: usize,
+    },
+    PreviewSquash {
+        source: String,
+        target: String,
+    },
+    ContinueRewrite,
+    AbortRewrite,
+    UndoRewrite,
+    ResolveConflict {
+        path: String,
+        resolution: ConflictResolution,
+    },
+    PreviewCherryPick {
+        commits: Vec<String>,
+        onto: String,
+    },
+}
+
+/// Result of an off-thread history rewrite request, drained on the UI thread.
+#[derive(Clone, Debug)]
+pub enum ReorderEvent {
+    History {
+        commits: Vec<CommitInfo>,
+        branches: Vec<String>,
+    },
+    RewritePreview(RewritePreview),
+    CherryPickPreview(CherryPickPreview),
+    Applied(String),
+    Conflict {
+        description: String,
+        conflicts: Vec<Conflict>,
+    },
+    Error(String),
+}
+
+/// UI state of the history rewrite and cherry-pick features.
+#[derive(Clone, Debug, Default)]
+pub struct ReorderState {
+    /// Linear first-parent chain of `HEAD`, newest first.
+    pub commits: Vec<CommitInfo>,
+    /// Local branch names usable as cherry-pick targets.
+    pub branches: Vec<String>,
+    pub mode: DragMode,
+    /// Row currently showing a drop highlight (index into `commits`).
+    pub drop_hover: Option<usize>,
+    /// Preview shown in the confirmation dialog before applying a rewrite.
+    pub rewrite_preview: Option<RewritePreview>,
+    /// Preview shown in the confirmation dialog before applying a cherry-pick.
+    pub cherry_preview: Option<CherryPickPreview>,
+    /// Multi-commit selection for cherry-pick (ordered by selection position).
+    pub selected_commits: Vec<String>,
+    /// Index into `branches` used by keyboard cherry-pick commands.
+    pub target_branch: usize,
+    /// Explicit user confirmation for rewriting published commits.
+    pub published_confirmed: bool,
+    /// Conflicts from an in-progress rebase or cherry-pick, for the resolver.
+    pub conflicts: Vec<Conflict>,
+    /// In-progress operation description.
+    pub in_progress: Option<String>,
+    pub empty_policy: EmptyCommitPolicy,
+    pub last_error: Option<String>,
+}
+
+impl ReorderState {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Index into [`Self::commits`] for an OID, if present in the linear chain.
+    #[must_use]
+    pub fn index_of(&self, oid: &str) -> Option<usize> {
+        self.commits.iter().position(|c| c.oid == oid)
+    }
+
+    /// Selected branch for cherry-pick, if any.
+    #[must_use]
+    pub fn current_target(&self) -> Option<&str> {
+        self.branches.get(self.target_branch).map(String::as_str)
+    }
+
+    /// Toggle `oid` in the ordered multi-commit cherry-pick selection.
+    pub fn toggle_selection(&mut self, oid: &str) {
+        if let Some(pos) = self.selected_commits.iter().position(|c| c == oid) {
+            self.selected_commits.remove(pos);
+        } else {
+            self.selected_commits.push(oid.to_owned());
+        }
+    }
+
+    /// Commit OIDs selected for cherry-pick, or `fallback` when none are selected.
+    #[must_use]
+    pub fn cherry_selection(&self, fallback: &str) -> Vec<String> {
+        if self.selected_commits.is_empty() {
+            vec![fallback.to_owned()]
+        } else {
+            self.selected_commits.clone()
+        }
+    }
+
+    /// Clear transient preview and conflict state after a successful operation.
+    pub fn clear_operation(&mut self) {
+        self.rewrite_preview = None;
+        self.cherry_preview = None;
+        self.conflicts.clear();
+        self.in_progress = None;
+        self.published_confirmed = false;
+        self.drop_hover = None;
+        self.last_error = None;
+    }
+}
+
+// ---- Off-thread execution -------------------------------------------------------------
+
+/// Execute a rewrite action on a task thread and return one UI event.
+#[must_use]
+pub fn perform(
+    backend: Option<&Arc<hallmark_git::GitBackend>>,
+    repo: Option<&RepoId>,
+    commits: &[CommitInfo],
+    action: ReorderAction,
+) -> ReorderEvent {
+    let (Some(backend), Some(repo)) = (backend, repo) else {
+        return ReorderEvent::Error("No repository open".to_owned());
+    };
+    let err = |e: impl std::fmt::Display| ReorderEvent::Error(e.to_string());
+    match action {
+        ReorderAction::RefreshHistory => match block_on(backend.history_commits(repo)) {
+            Ok(history) => {
+                let branches = match block_on(
+                    backend.pool().git(
+                        ["branch", "--format=%(refname:short)"],
+                        backend
+                            .registry()
+                            .managed(repo)
+                            .map(|m| std::path::PathBuf::from(&m.repo.root))
+                            .unwrap_or_default(),
+                    ),
+                ) {
+                    Ok(out) => out
+                        .stdout_utf8()
+                        .lines()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
+                    Err(_) => Vec::new(),
+                };
+                ReorderEvent::History {
+                    commits: history,
+                    branches,
+                }
+            }
+            Err(e) => err(e),
+        },
+        ReorderAction::PreviewReorder { from, to } => {
+            match hallmark_git::rebase_ops::plan_reorder(commits, from, to) {
+                Ok(preview) => ReorderEvent::RewritePreview(preview),
+                Err(e) => err(e),
+            }
+        }
+        ReorderAction::PreviewSquash { source, target } => {
+            match hallmark_git::rebase_ops::plan_squash(commits, &source, &target) {
+                Ok(preview) => ReorderEvent::RewritePreview(preview),
+                Err(e) => err(e),
+            }
+        }
+        ReorderAction::ContinueRewrite => match block_on(backend.continue_history_rewrite(repo)) {
+            Ok(RewriteOutcome::Applied { description, .. }) => ReorderEvent::Applied(description),
+            Ok(RewriteOutcome::Conflict {
+                description,
+                conflicts,
+                ..
+            }) => ReorderEvent::Conflict {
+                description,
+                conflicts,
+            },
+            Err(e) => err(e),
+        },
+        ReorderAction::AbortRewrite => match block_on(backend.abort_history_rewrite(repo)) {
+            Ok(message) => ReorderEvent::Applied(message),
+            Err(e) => err(e),
+        },
+        ReorderAction::UndoRewrite => match block_on(backend.undo_history_rewrite(repo, None)) {
+            Ok(message) => ReorderEvent::Applied(message),
+            Err(e) => err(e),
+        },
+        ReorderAction::ResolveConflict { path, resolution } => {
+            match block_on(backend.resolve_history_conflicts(repo, &[(path, resolution)])) {
+                Ok(RewriteOutcome::Applied { description, .. }) => {
+                    ReorderEvent::Applied(description)
+                }
+                Ok(RewriteOutcome::Conflict {
+                    description,
+                    conflicts,
+                    ..
+                }) => ReorderEvent::Conflict {
+                    description,
+                    conflicts,
+                },
+                Err(e) => err(e),
+            }
+        }
+        ReorderAction::PreviewCherryPick {
+            commits: selected,
+            onto,
+        } => {
+            match block_on(backend.cherry_pick_preview(
+                repo,
+                &selected,
+                &onto,
+                EmptyCommitPolicy::Drop,
+            )) {
+                Ok(preview) => ReorderEvent::CherryPickPreview(preview),
+                Err(e) => err(e),
+            }
+        }
+    }
+}
+
+/// Run already-previewed rewrite/cherry-pick operations off thread.
+#[derive(Clone, Debug)]
+pub enum PreviewedAction {
+    Rewrite {
+        preview: RewritePreview,
+        approval: PublishedApproval,
+        squash_message: Option<String>,
+    },
+    CherryPick(CherryPickPreview),
+}
+
+/// Execute an explicit previewed action.
+#[must_use]
+pub fn perform_previewed(
+    backend: Option<&Arc<hallmark_git::GitBackend>>,
+    repo: Option<&RepoId>,
+    action: PreviewedAction,
+) -> ReorderEvent {
+    let (Some(backend), Some(repo)) = (backend, repo) else {
+        return ReorderEvent::Error("No repository open".to_owned());
+    };
+    let err = |e: impl std::fmt::Display| ReorderEvent::Error(e.to_string());
+    match action {
+        PreviewedAction::Rewrite {
+            preview,
+            approval,
+            squash_message,
+        } => match block_on(backend.rewrite_history(
+            repo,
+            &preview,
+            approval,
+            squash_message.as_deref(),
+        )) {
+            Ok(RewriteOutcome::Applied { description, .. }) => ReorderEvent::Applied(description),
+            Ok(RewriteOutcome::Conflict {
+                description,
+                conflicts,
+                ..
+            }) => ReorderEvent::Conflict {
+                description,
+                conflicts,
+            },
+            Err(e) => err(e),
+        },
+        PreviewedAction::CherryPick(preview) => {
+            match block_on(backend.cherry_pick_commits(repo, &preview)) {
+                Ok(CherryPickOutcome::Applied { description, .. })
+                | Ok(CherryPickOutcome::Empty { description }) => {
+                    ReorderEvent::Applied(description)
+                }
+                Ok(CherryPickOutcome::Conflict {
+                    description,
+                    conflicts,
+                    ..
+                }) => ReorderEvent::Conflict {
+                    description,
+                    conflicts,
+                },
+                Err(e) => err(e),
+            }
+        }
+    }
+}
+
+impl State {
+    /// Queues a rewrite action on Rune's task pool, or executes it synchronously in headless mode.
+    pub fn dispatch_reorder(&mut self, action: ReorderAction) {
+        if self.headless {
+            let commits = self.reorder.commits.clone();
+            let event = perform(
+                self.backend.as_ref(),
+                self.repo_id.as_ref(),
+                &commits,
+                action,
+            );
+            self.handle_reorder_event(event);
+            return;
+        }
+        let Some(backend) = self.backend.clone() else {
+            self.handle_reorder_event(ReorderEvent::Error("No repository open".to_owned()));
+            return;
+        };
+        let repo = self.repo_id.clone();
+        let commits = self.reorder.commits.clone();
+        let sink = Arc::clone(&self.reorder_events);
+        let waker = self.waker.clone();
+        let spawned = rune::task::spawn("hallmark-reorder", move || {
+            let event = perform(Some(&backend), repo.as_ref(), &commits, action);
+            sink.lock().unwrap_or_else(|e| e.into_inner()).push(event);
+            if let Some(waker) = &waker {
+                waker();
+            }
+        });
+        if spawned.is_err() {
+            self.handle_reorder_event(ReorderEvent::Error(
+                "Could not start background history task".to_owned(),
+            ));
+        }
+    }
+
+    /// Queues an already-previewed mutation off thread (or runs it synchronously in headless mode).
+    pub fn dispatch_previewed(&mut self, action: PreviewedAction) {
+        if self.headless {
+            let event = perform_previewed(self.backend.as_ref(), self.repo_id.as_ref(), action);
+            self.handle_reorder_event(event);
+            return;
+        }
+        let Some(backend) = self.backend.clone() else {
+            self.handle_reorder_event(ReorderEvent::Error("No repository open".to_owned()));
+            return;
+        };
+        let repo = self.repo_id.clone();
+        let sink = Arc::clone(&self.reorder_events);
+        let waker = self.waker.clone();
+        let spawned = rune::task::spawn("hallmark-reorder-apply", move || {
+            let event = perform_previewed(Some(&backend), repo.as_ref(), action);
+            sink.lock().unwrap_or_else(|e| e.into_inner()).push(event);
+            if let Some(waker) = &waker {
+                waker();
+            }
+        });
+        if spawned.is_err() {
+            self.handle_reorder_event(ReorderEvent::Error(
+                "Could not start background history task".to_owned(),
+            ));
+        }
+    }
+
+    /// Drains events from off-thread history rewrite tasks.
+    pub fn take_reorder_events(&mut self) -> Vec<ReorderEvent> {
+        let mut events = self
+            .reorder_events
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *events)
+    }
+
+    /// Applies one off-thread history event without performing any I/O in a frame.
+    pub fn handle_reorder_event(&mut self, event: ReorderEvent) {
+        match event {
+            ReorderEvent::History { commits, branches } => {
+                self.reorder.commits = commits;
+                self.reorder.branches = branches;
+                self.reorder.target_branch = self
+                    .reorder
+                    .target_branch
+                    .min(self.reorder.branches.len().saturating_sub(1));
+                self.reorder
+                    .selected_commits
+                    .retain(|oid| self.reorder.commits.iter().any(|c| &c.oid == oid));
+            }
+            ReorderEvent::RewritePreview(preview) => {
+                self.reorder.rewrite_preview = Some(preview.clone());
+                self.reorder.cherry_preview = None;
+                self.set_status(preview.explanation);
+            }
+            ReorderEvent::CherryPickPreview(preview) => {
+                self.reorder.cherry_preview = Some(preview.clone());
+                self.reorder.rewrite_preview = None;
+                self.set_status(preview.description.clone());
+            }
+            ReorderEvent::Applied(message) => {
+                self.reorder.clear_operation();
+                self.set_status(message);
+                self.dispatch(changes_action_refresh());
+                self.dispatch_reorder(ReorderAction::RefreshHistory);
+            }
+            ReorderEvent::Conflict {
+                description,
+                conflicts,
+            } => {
+                self.reorder.conflicts = conflicts.clone();
+                self.reorder.in_progress = Some(description.clone());
+                self.reorder.rewrite_preview = None;
+                self.reorder.cherry_preview = None;
+                self.set_status(format!(
+                    "{description} — {} conflict(s) need the resolver",
+                    conflicts.len()
+                ));
+                self.dispatch(changes_action_refresh());
+            }
+            ReorderEvent::Error(err) => {
+                self.reorder.last_error = Some(err.clone());
+                self.set_status(err);
+            }
+        }
+    }
+}
+
+fn changes_action_refresh() -> crate::changes::RepoAction {
+    crate::changes::RepoAction::Refresh
+}
+
+// ---- Commands ------------------------------------------------------------------------
+
+const fn shift_alt_key(key: ChordKey) -> Chord {
+    Chord::new(key).with(ChordMod::Alt).with(ChordMod::Shift)
+}
+
+/// Keyboard equivalents and palette commands for #59 and #60.
+pub fn commands() -> Vec<Command> {
+    vec![
+        Command {
+            id: "reorder.mode",
+            title: "Toggle drag mode (Reorder / Squash)",
+            category: "History",
+            chord: shift_alt_key(ChordKey::Char('m')),
+            run: toggle_mode,
+        },
+        Command {
+            id: "reorder.move_up",
+            title: "Preview moving commit up",
+            category: "History",
+            chord: shift_alt_key(ChordKey::Up),
+            run: move_up,
+        },
+        Command {
+            id: "reorder.move_down",
+            title: "Preview moving commit down",
+            category: "History",
+            chord: shift_alt_key(ChordKey::Down),
+            run: move_down,
+        },
+        Command {
+            id: "reorder.squash",
+            title: "Preview squash with previous commit",
+            category: "History",
+            chord: shift_alt_key(ChordKey::Char('s')),
+            run: squash_neighbor,
+        },
+        Command {
+            id: "reorder.confirm_published",
+            title: "Confirm rewriting published history",
+            category: "History",
+            chord: shift_alt_key(ChordKey::Char('c')),
+            run: confirm_published,
+        },
+        Command {
+            id: "reorder.apply",
+            title: "Apply previewed history operation",
+            category: "History",
+            chord: Chord::new(ChordKey::Enter).with(ChordMod::Alt),
+            run: apply_preview,
+        },
+        Command {
+            id: "reorder.abort",
+            title: "Cancel preview or abort operation",
+            category: "History",
+            chord: shift_alt_key(ChordKey::Char('x')),
+            run: abort_or_cancel,
+        },
+        Command {
+            id: "reorder.undo",
+            title: "Undo last history rewrite",
+            category: "History",
+            chord: shift_alt_key(ChordKey::Char('z')),
+            run: undo_rewrite,
+        },
+        Command {
+            id: "cherry.toggle_selection",
+            title: "Toggle commit for multi-commit cherry-pick",
+            category: "History",
+            chord: shift_alt_key(ChordKey::Char('t')),
+            run: toggle_selection,
+        },
+        Command {
+            id: "cherry.cycle_target",
+            title: "Next cherry-pick target branch",
+            category: "History",
+            chord: shift_alt_key(ChordKey::Char('b')),
+            run: cycle_target,
+        },
+        Command {
+            id: "cherry.preview",
+            title: "Preview cherry-pick onto target branch",
+            category: "History",
+            chord: shift_alt_key(ChordKey::Char('p')),
+            run: preview_cherry_pick,
+        },
+    ]
+}
+
+/// Index of the history commit currently selected by the user, if any.
+fn selected_commit_index(s: &State) -> Option<usize> {
+    let node = s.history.selected_node()?;
+    s.reorder.index_of(&node.id)
+}
+
+pub fn toggle_mode(s: &mut State, _: &mut Tx) {
+    s.reorder.mode = match s.reorder.mode {
+        DragMode::Reorder => DragMode::Squash,
+        DragMode::Squash => DragMode::Reorder,
+    };
+    s.set_status(format!("Drag mode: {}", s.reorder.mode.label()));
+}
+
+pub fn move_up(s: &mut State, _: &mut Tx) {
+    if let Some(from) = selected_commit_index(s)
+        && from > 0
+    {
+        s.dispatch_reorder(ReorderAction::PreviewReorder { from, to: from - 1 });
+    }
+}
+
+pub fn move_down(s: &mut State, _: &mut Tx) {
+    if let Some(from) = selected_commit_index(s)
+        && from + 1 < s.reorder.commits.len()
+    {
+        s.dispatch_reorder(ReorderAction::PreviewReorder { from, to: from + 1 });
+    }
+}
+
+pub fn squash_neighbor(s: &mut State, _: &mut Tx) {
+    if let Some(index) = selected_commit_index(s)
+        && index + 1 < s.reorder.commits.len()
+    {
+        let source = s.reorder.commits[index].oid.clone();
+        let target = s.reorder.commits[index + 1].oid.clone();
+        s.dispatch_reorder(ReorderAction::PreviewSquash { source, target });
+    }
+}
+
+pub fn confirm_published(s: &mut State, _: &mut Tx) {
+    s.reorder.published_confirmed = !s.reorder.published_confirmed;
+    s.set_status(if s.reorder.published_confirmed {
+        "Confirmed rewriting published history".to_owned()
+    } else {
+        "Published history rewrite confirmation cleared".to_owned()
+    });
+}
+
+pub fn apply_preview(s: &mut State, _: &mut Tx) {
+    if !s.reorder.conflicts.is_empty() {
+        s.set_status("Resolve conflicts before continuing".to_owned());
+        return;
+    }
+    if let Some(preview) = s.reorder.rewrite_preview.clone() {
+        let approval = if preview.requires_confirmation && s.reorder.published_confirmed {
+            PublishedApproval::Confirmed
+        } else {
+            PublishedApproval::Refuse
+        };
+        s.dispatch_previewed(PreviewedAction::Rewrite {
+            preview,
+            approval,
+            squash_message: None,
+        });
+    } else if let Some(preview) = s.reorder.cherry_preview.clone() {
+        s.dispatch_previewed(PreviewedAction::CherryPick(preview));
+    }
+}
+
+pub fn abort_or_cancel(s: &mut State, _: &mut Tx) {
+    if s.reorder.rewrite_preview.is_some() || s.reorder.cherry_preview.is_some() {
+        s.reorder.rewrite_preview = None;
+        s.reorder.cherry_preview = None;
+        s.set_status("Preview cancelled — nothing was changed".to_owned());
+    } else if s.reorder.in_progress.is_some() || !s.reorder.conflicts.is_empty() {
+        s.dispatch_reorder(ReorderAction::AbortRewrite);
+    }
+}
+
+pub fn undo_rewrite(s: &mut State, _: &mut Tx) {
+    s.dispatch_reorder(ReorderAction::UndoRewrite);
+}
+
+pub fn toggle_selection(s: &mut State, _: &mut Tx) {
+    if let Some(node) = s.history.selected_node() {
+        s.reorder.toggle_selection(&node.id);
+        s.set_status(format!(
+            "{} commit(s) selected for cherry-pick",
+            s.reorder.selected_commits.len()
+        ));
+    }
+}
+
+pub fn cycle_target(s: &mut State, _: &mut Tx) {
+    if !s.reorder.branches.is_empty() {
+        s.reorder.target_branch = (s.reorder.target_branch + 1) % s.reorder.branches.len();
+        s.set_status(format!(
+            "Cherry-pick target: {}",
+            s.reorder.current_target().unwrap_or_default()
+        ));
+    }
+}
+
+pub fn preview_cherry_pick(s: &mut State, _: &mut Tx) {
+    let Some(node) = s.history.selected_node() else {
+        return;
+    };
+    let Some(onto) = s.reorder.current_target().map(str::to_owned) else {
+        s.set_status("No target branch available for cherry-pick".to_owned());
+        return;
+    };
+    let commits = s.reorder.cherry_selection(&node.id);
+    s.dispatch_reorder(ReorderAction::PreviewCherryPick { commits, onto });
+}
+
+/// Handle a commit row drop from the History view (reorder or squash preview).
+pub fn on_commit_drop(s: &mut State, drag: &CommitDrag, target_index: usize, tx: &mut Tx) {
+    if drag.index == target_index {
+        return;
+    }
+    set_view(s, tx, ViewId::History);
+    match s.reorder.mode {
+        DragMode::Reorder => {
+            s.dispatch_reorder(ReorderAction::PreviewReorder {
+                from: drag.index,
+                to: target_index,
+            });
+        }
+        DragMode::Squash => {
+            let target = s.reorder.commits.get(target_index).map(|c| c.oid.clone());
+            if let Some(target) = target {
+                s.dispatch_reorder(ReorderAction::PreviewSquash {
+                    source: drag.oid.clone(),
+                    target,
+                });
+            }
+        }
+    }
+}
+
+/// Handle a drop onto a branch or commit cherry-pick target.
+pub fn on_cherry_pick_drop(s: &mut State, drag: &CommitDrag, onto: &str, tx: &mut Tx) {
+    set_view(s, tx, ViewId::History);
+    let commits = drag.selection.clone();
+    s.dispatch_reorder(ReorderAction::PreviewCherryPick {
+        commits,
+        onto: onto.to_owned(),
+    });
+}
+
+// ---- Rendering ------------------------------------------------------------------------
+
+/// Build the typed drag payload for a history commit row at `index`.
+#[must_use]
+pub fn drag_payload_for(s: &State, index: usize) -> Option<DragPayload> {
+    let commit = s.reorder.commits.get(index)?;
+    let selection = s.reorder.cherry_selection(&commit.oid);
+    Some(DragPayload::new(CommitDrag {
+        oid: commit.oid.clone(),
+        index,
+        selection,
+    }))
+}
+
+/// Cherry-pick target strip rendered above the history rows (one line of wiring in `history.rs`).
+#[must_use]
+pub fn cherry_targets_view(s: &State, t: &tok::Theme, accent: Color) -> El {
+    let mut strip = row()
+        .key("cherry-targets")
+        .role("toolbar")
+        .label("Cherry-pick targets")
+        .w_full()
+        .h(26.0)
+        .px(space::S2)
+        .gap(space::S2)
+        .items_center()
+        .fill(t.card)
+        .border(1.0, t.separator)
+        .child(
+            text("Drop commit on branch to cherry-pick:")
+                .font(type_::MONO_CAPTION)
+                .color(t.text_secondary),
+        );
+    if s.reorder.branches.is_empty() {
+        strip = strip.child(
+            text("no branches")
+                .key("cherry-target-empty")
+                .font(type_::MONO_CAPTION)
+                .color(t.text_secondary),
+        );
+    }
+    for (i, branch) in s.reorder.branches.iter().enumerate() {
+        let branch_name = branch.clone();
+        let target = row()
+            .key(format!("cherry-target-{i}"))
+            .role("button")
+            .label(format!("Cherry-pick onto {branch}"))
+            .h(20.0)
+            .px(space::S2)
+            .center_y()
+            .radius(tok::radius::SM)
+            .fill(if i == s.reorder.target_branch {
+                accent.alpha(0.22)
+            } else {
+                t.control_off
+            })
+            .border(1.0, t.card_border)
+            .child(
+                text(branch.as_str())
+                    .font(type_::MONO_CAPTION)
+                    .color(t.text),
+            )
+            .accepts_payload(|_: &State, p: &DragPayload| p.is::<CommitDrag>())
+            .on_payload_drop_as(move |st: &mut State, drag: &CommitDrag, _point, tx| {
+                on_cherry_pick_drop(st, drag, &branch_name, tx);
+            })
+            .focusable(true)
+            .on_press(move |st: &mut State, _: &mut Tx| {
+                st.reorder.target_branch = i;
+                st.set_status(format!("Cherry-pick target: {branch_name}"));
+            });
+        strip = strip.child(target);
+    }
+    strip.child(el().grow(1.0)).child(
+        text(format!(
+            "{}/{} selected",
+            s.reorder.selected_commits.len(),
+            s.reorder.commits.len()
+        ))
+        .key("cherry-selection-count")
+        .font(type_::MONO_CAPTION)
+        .color(t.text_secondary),
+    )
+}
+
+/// Modal preview / conflict resolver overlay, rendered by the shell when active.
+#[must_use]
+pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
+    let has_conflicts = !s.reorder.conflicts.is_empty();
+    let preview = s.reorder.rewrite_preview.as_ref();
+    let cherry = s.reorder.cherry_preview.as_ref();
+    if !has_conflicts && preview.is_none() && cherry.is_none() {
+        return None;
+    }
+
+    let mut body = col().key("reorder-dialog-body").w_full().gap(space::S2);
+    if let Some(preview) = preview {
+        body = body
+            .child(
+                text(preview.description.as_str())
+                    .key("reorder-preview-title")
+                    .font(type_::SECTION)
+                    .color(t.text),
+            )
+            .child(
+                text(preview.explanation.as_str())
+                    .key("reorder-preview-explanation")
+                    .font(type_::MONO_CAPTION)
+                    .color(if preview.requires_confirmation {
+                        tok::accent(0, true)
+                    } else {
+                        t.text_secondary
+                    }),
+            );
+        let mut steps = col().key("reorder-preview-todo").w_full().gap(2.0);
+        for (i, line) in preview.todo.iter().enumerate() {
+            steps = steps.child(
+                text(line.as_str())
+                    .key(format!("reorder-todo-{i}"))
+                    .font(type_::MONO_CAPTION)
+                    .color(t.text),
+            );
+        }
+        body = body.child(
+            steps
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(rune::ScrollSpec::default()),
+        );
+    }
+    if let Some(cherry) = cherry {
+        body = body
+            .child(
+                text(cherry.description.as_str())
+                    .key("cherry-preview-title")
+                    .font(type_::SECTION)
+                    .color(t.text),
+            )
+            .child(
+                text(format!(
+                    "Order ({} → {}):",
+                    cherry.onto,
+                    cherry.subjects.join(" · ")
+                ))
+                .key("cherry-preview-order")
+                .font(type_::MONO_CAPTION)
+                .color(t.text_secondary),
+            );
+    }
+    if has_conflicts {
+        body = body.child(
+            text("Conflicts — choose a side to resolve and continue:")
+                .key("reorder-conflicts-title")
+                .font(type_::SECTION)
+                .color(tok::accent(0, true)),
+        );
+        for (i, conflict) in s.reorder.conflicts.iter().enumerate() {
+            body = body.child(
+                row()
+                    .key(format!("reorder-conflict-{i}"))
+                    .role("row")
+                    .label(format!("Conflict in {}", conflict.path))
+                    .w_full()
+                    .gap(space::S2)
+                    .items_center()
+                    .child(
+                        text(conflict.path.as_str())
+                            .font(type_::MONO_CAPTION)
+                            .color(t.text),
+                    )
+                    .child(el().grow(1.0))
+                    .child(conflict_button(
+                        format!("reorder-conflict-ours-{i}"),
+                        "Use ours",
+                        &conflict.path,
+                        ConflictResolution::Ours,
+                        t,
+                        accent,
+                    ))
+                    .child(conflict_button(
+                        format!("reorder-conflict-theirs-{i}"),
+                        "Use theirs",
+                        &conflict.path,
+                        ConflictResolution::Theirs,
+                        t,
+                        accent,
+                    ))
+                    .child(conflict_button(
+                        format!("reorder-conflict-both-{i}"),
+                        "Use both",
+                        &conflict.path,
+                        ConflictResolution::Both,
+                        t,
+                        accent,
+                    )),
+            );
+        }
+    }
+
+    let confirm_label = if preview.is_some_and(|p| p.requires_confirmation) {
+        if s.reorder.published_confirmed {
+            "Confirm published rewrite (alt+Enter)"
+        } else {
+            "Confirm published history first (alt+c)"
+        }
+    } else {
+        "Apply preview (alt+Enter)"
+    };
+    let can_apply = (preview.is_some() || cherry.is_some())
+        && !has_conflicts
+        && !preview.is_some_and(|p| p.requires_confirmation && !s.reorder.published_confirmed);
+    let confirm = row()
+        .key("reorder-confirm")
+        .role("button")
+        .label(confirm_label)
+        .h(28.0)
+        .px(space::S3)
+        .center_y()
+        .radius(tok::radius::SM)
+        .fill(if can_apply {
+            accent.alpha(0.24)
+        } else {
+            t.control_off
+        })
+        .border(1.0, t.card_border)
+        .child(text(confirm_label).font(type_::LABEL).color(t.text))
+        .on_press(apply_preview)
+        .focusable(true);
+    let cancel = row()
+        .key("reorder-cancel")
+        .role("button")
+        .label("Cancel / abort")
+        .h(28.0)
+        .px(space::S3)
+        .center_y()
+        .radius(tok::radius::SM)
+        .fill(t.control_off)
+        .border(1.0, t.card_border)
+        .child(text("Cancel / abort").font(type_::LABEL).color(t.text))
+        .on_press(abort_or_cancel)
+        .focusable(true);
+
+    let dialog = col()
+        .key("reorder-overlay")
+        .role("dialog")
+        .label("History rewrite preview")
+        .w(600.0)
+        .h(380.0)
+        .padding(space::S3)
+        .gap(space::S2)
+        .radius(tok::radius::LG)
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .child(
+            text("History rewrite preview")
+                .key("reorder-overlay-title")
+                .font(type_::TITLE)
+                .color(t.text),
+        )
+        .child(body)
+        .child(row().gap(space::S2).child(confirm).child(cancel));
+
+    Some(
+        el().key("reorder-scrim")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .fill(Color::BLACK.alpha(0.45))
+            .center()
+            .child(dialog),
+    )
+}
+
+fn conflict_button(
+    key: &'static str,
+    label: &'static str,
+    path: &str,
+    resolution: ConflictResolution,
+    t: &tok::Theme,
+    accent: Color,
+) -> El {
+    let path = path.to_owned();
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .h(22.0)
+        .px(space::S2)
+        .center_y()
+        .radius(tok::radius::SM)
+        .fill(t.control_off)
+        .border(1.0, accent.alpha(0.5))
+        .child(text(label).font(type_::MONO_CAPTION).color(t.text))
+        .on_press(move |st: &mut State, _: &mut Tx| {
+            st.dispatch_reorder(ReorderAction::ResolveConflict {
+                path: path.clone(),
+                resolution: resolution.clone(),
+            });
+        })
+        .focusable(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multi_commit_selection_is_ordered_and_toggleable() {
+        let mut state = ReorderState::new();
+        state.toggle_selection("aaa");
+        state.toggle_selection("bbb");
+        assert_eq!(state.cherry_selection("ccc"), vec!["aaa", "bbb"]);
+        state.toggle_selection("aaa");
+        assert_eq!(state.cherry_selection("ccc"), vec!["bbb"]);
+        assert_eq!(state.cherry_selection("ccc"), vec!["bbb"]);
+    }
+
+    #[test]
+    fn registry_contains_keyboard_reorder_and_cherry_commands() {
+        use crate::command::CommandRegistry;
+        use crate::shell::default_commands;
+        let registry = CommandRegistry::new(default_commands()).expect("commands");
+        for id in [
+            "reorder.move_up",
+            "reorder.move_down",
+            "reorder.squash",
+            "reorder.mode",
+            "reorder.apply",
+            "reorder.abort",
+            "reorder.undo",
+            "reorder.confirm_published",
+            "cherry.toggle_selection",
+            "cherry.cycle_target",
+            "cherry.preview",
+        ] {
+            assert!(registry.get(id).is_some(), "missing command {id}");
+        }
+    }
+}

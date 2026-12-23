@@ -14,9 +14,11 @@ pub mod diff_view;
 pub mod history;
 pub mod huge_diff;
 pub mod pre_push;
+pub mod reorder;
 pub mod shell;
 pub mod syntax;
 pub mod word_diff;
+pub mod worktree_dashboard;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -71,6 +73,14 @@ pub struct State {
     pub waker: Option<Waker>,
     /// Events emitted by off-thread repository tasks.
     pub events: Arc<Mutex<Vec<changes::RepoEvent>>>,
+    /// Drag-and-drop reorder/squash and cherry-pick state (#59/#60).
+    pub reorder: reorder::ReorderState,
+    /// Events emitted by off-thread history rewrite tasks.
+    pub reorder_events: Arc<Mutex<Vec<reorder::ReorderEvent>>>,
+    /// Worktree dashboard state (#62).
+    pub worktrees: worktree_dashboard::WorktreeDashboardState,
+    /// Events emitted by off-thread worktree tasks.
+    pub worktree_events: Arc<Mutex<Vec<worktree_dashboard::WorktreeEvent>>>,
     /// Headless E2E runs perform repository work synchronously so captures are deterministic.
     pub headless: bool,
 }
@@ -132,6 +142,10 @@ impl State {
             status_pinned: false,
             waker: None,
             events: Arc::new(Mutex::new(Vec::new())),
+            reorder: reorder::ReorderState::new(),
+            reorder_events: Arc::new(Mutex::new(Vec::new())),
+            worktrees: worktree_dashboard::WorktreeDashboardState::new(),
+            worktree_events: Arc::new(Mutex::new(Vec::new())),
             headless: false,
         }
     }
@@ -154,6 +168,28 @@ impl State {
         state.history =
             history::HistoryState::from_repo(path, hallmark_git::history::LoadOptions::default())
                 .unwrap_or_else(|_| history::HistoryState::new(0));
+        // Startup-only synchronous load (never inside a frame) so the first frame and headless
+        // E2E captures already contain the linear commit chain and worktree dashboard rows.
+        if let Ok(commits) = block_on(backend.history_commits(&repo.id)) {
+            state.reorder.commits = commits;
+        }
+        if let Ok(out) = block_on(
+            backend
+                .pool()
+                .git(["branch", "--format=%(refname:short)"], path),
+        ) {
+            state.reorder.branches = out
+                .stdout_utf8()
+                .lines()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect();
+        }
+        state.worktrees.base_path = Path::new(&repo.root).parent().map(Path::to_path_buf);
+        if let Ok((rows, _)) = block_on(backend.worktree_rows(&repo.id)) {
+            state.worktrees.rows = rows;
+        }
         state.pending_status = Some(format!("Opened {}", repo.name));
         state.handle_event(changes::RepoEvent::Loaded(Box::new(snapshot)));
         changes::sync_view(&mut state);
@@ -235,6 +271,10 @@ impl State {
                 self.pending_status = Some(message.clone());
                 self.set_status(message);
                 self.dispatch(changes::RepoAction::Refresh);
+                if self.backend.is_some() {
+                    self.dispatch_reorder(reorder::ReorderAction::RefreshHistory);
+                    self.dispatch_worktrees(worktree_dashboard::WorktreeAction::Refresh);
+                }
             }
             changes::RepoEvent::Discard(snapshot) => {
                 self.changes.undo_stack.push(snapshot.clone());

@@ -8,12 +8,13 @@ use std::path::Path;
 use hallmark_git::history::{GraphNode, HistoryFilter, HistoryGraph, LoadOptions};
 use rune::tok::{self, space, type_};
 use rune::{
-    Chord, ChordKey, ChordMod, Color, Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, row, text,
-    text_input,
+    Chord, ChordKey, ChordMod, Color, Cx, DragPayload, El, GrowthSpec, PayloadHoverPhase,
+    ScrollSpec, Tx, col, el, row, text, text_input,
 };
 
 use crate::State;
 use crate::command::Command;
+use crate::reorder::{self, CommitDrag};
 use crate::shell::{ViewId, set_view};
 
 /// Row height in logical points for virtualized commit rows.
@@ -353,7 +354,13 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             .font(type_::MONO_CAPTION)
             .color(t.text_secondary),
         )
-        .child(el().grow(1.0));
+        .child(el().grow(1.0))
+        .child(
+            text(format!("Drag: {}", s.reorder.mode.label()))
+                .key("history-drag-mode")
+                .font(type_::MONO_CAPTION)
+                .color(accent),
+        );
 
     let viewport = col()
         .key("history-viewport")
@@ -383,6 +390,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .min_h(0.0)
         .child(controls)
         .child(meta)
+        .child(reorder::cherry_targets_view(s, &t, accent))
         .child(viewport)
 }
 
@@ -396,8 +404,10 @@ fn render_row(s: &State, i: usize) -> El {
         return row().h(HISTORY_ROW_HEIGHT);
     };
     let selected = i == s.history.selected;
+    let commit_index = s.reorder.index_of(&node.id);
+    let hovered = commit_index.is_some_and(|idx| s.reorder.drop_hover == Some(idx));
     let label = format!("{} {} {}", node.short_id, node.author, node.message);
-    let base = row()
+    let mut base = row()
         .h(HISTORY_ROW_HEIGHT)
         .w_full()
         .px(space::S2)
@@ -405,6 +415,8 @@ fn render_row(s: &State, i: usize) -> El {
         .items_center()
         .fill(if selected {
             accent.alpha(0.20)
+        } else if hovered {
+            tok::accent(3, true).alpha(0.35)
         } else {
             Color::TRANSPARENT
         })
@@ -418,6 +430,24 @@ fn render_row(s: &State, i: usize) -> El {
                 st.history.graph.nodes[node_index].short_id
             );
         });
+
+    if let Some(commit_index) = commit_index {
+        base = base
+            .on_drag_payload(move |st: &State| reorder::drag_payload_for(st, commit_index))
+            .accepts_payload(|_: &State, p: &DragPayload| p.is::<CommitDrag>())
+            .on_payload_hover(move |st: &mut State, hover, _tx| {
+                if hover.entered() {
+                    st.reorder.drop_hover = Some(commit_index);
+                } else if matches!(hover.phase(), PayloadHoverPhase::Leave)
+                    && st.reorder.drop_hover == Some(commit_index)
+                {
+                    st.reorder.drop_hover = None;
+                }
+            })
+            .on_payload_drop_as(move |st: &mut State, drag: &CommitDrag, _point, tx| {
+                reorder::on_commit_drop(st, drag, commit_index, tx);
+            });
+    }
 
     let mut r = base
         .child(

@@ -11,7 +11,7 @@ use rune::{
 use crate::State;
 use crate::changes;
 use crate::command::{Command, CommandId, CommandRegistry, SearchHit};
-use crate::{diff_view, history, huge_diff, pre_push};
+use crate::{diff_view, history, huge_diff, pre_push, reorder, worktree_dashboard};
 
 /// The active view in the main pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +19,7 @@ pub enum ViewId {
     Changes,
     Review,
     History,
+    Worktrees,
     Keymap,
 }
 
@@ -28,6 +29,7 @@ impl ViewId {
             Self::Changes => "Changes",
             Self::Review => "Review",
             Self::History => "History",
+            Self::Worktrees => "Worktrees",
             Self::Keymap => "Keybindings",
         }
     }
@@ -134,6 +136,13 @@ pub fn default_commands() -> Vec<Command> {
             run: open_history,
         },
         Command {
+            id: "view.worktrees",
+            title: "Go to Worktrees",
+            category: "View",
+            chord: mod_key(ChordKey::Char('4')),
+            run: open_worktrees,
+        },
+        Command {
             id: "view.keymap",
             title: "Show keybindings",
             category: "View",
@@ -159,6 +168,8 @@ pub fn default_commands() -> Vec<Command> {
     commands.extend(history::commands());
     commands.extend(changes::commands());
     commands.extend(pre_push::commands());
+    commands.extend(reorder::commands());
+    commands.extend(worktree_dashboard::commands());
     commands
 }
 
@@ -173,6 +184,11 @@ pub fn set_view(s: &mut State, tx: &mut Tx, view: ViewId) {
         ViewId::Review => pre_push::sync_view(s),
         ViewId::History => {
             s.history.sync_filters();
+        }
+        ViewId::Worktrees => {
+            if s.backend.is_some() {
+                s.dispatch_worktrees(worktree_dashboard::WorktreeAction::Refresh);
+            }
         }
         ViewId::Keymap => {}
     }
@@ -189,6 +205,10 @@ pub fn open_review(s: &mut State, tx: &mut Tx) {
 
 pub fn open_history(s: &mut State, tx: &mut Tx) {
     set_view(s, tx, ViewId::History);
+}
+
+pub fn open_worktrees(s: &mut State, tx: &mut Tx) {
+    set_view(s, tx, ViewId::Worktrees);
 }
 
 pub fn open_keymap(s: &mut State, tx: &mut Tx) {
@@ -381,13 +401,19 @@ pub fn app_spec() -> AppSpec<State> {
 /// Per-frame callback draining off-thread repository events without performing any I/O.
 fn poll(s: &mut State, _dt: f64, _tx: &mut Tx) -> bool {
     let events = s.take_events();
-    if events.is_empty() {
-        return false;
-    }
+    let reorder_events = s.take_reorder_events();
+    let worktree_events = s.take_worktree_events();
+    let any = !events.is_empty() || !reorder_events.is_empty() || !worktree_events.is_empty();
     for event in events {
         s.handle_event(event);
     }
-    true
+    for event in reorder_events {
+        s.handle_reorder_event(event);
+    }
+    for event in worktree_events {
+        s.handle_worktree_event(event);
+    }
+    any
 }
 
 /// Builds the Hallmark app with the global command key handler.
@@ -459,6 +485,7 @@ pub fn state_from_args() -> State {
         state.view = match view_name {
             "review" => ViewId::Review,
             "history" => ViewId::History,
+            "worktrees" => ViewId::Worktrees,
             "keymap" => ViewId::Keymap,
             _ => ViewId::Changes,
         };
@@ -628,6 +655,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             ),
             ("nav-review", "Review", ViewId::Review, open_review),
             ("nav-history", "History", ViewId::History, open_history),
+            (
+                "nav-worktrees",
+                "Worktrees",
+                ViewId::Worktrees,
+                open_worktrees,
+            ),
             ("nav-keymap", "Keybindings", ViewId::Keymap, open_keymap),
         ] {
             sidebar = sidebar.child(nav_button(key, label, s.view == view_id, run, &t, accent));
@@ -664,6 +697,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         ViewId::Changes if s.huge_diff.is_some() => huge_diff::view(s, cx),
         ViewId::Changes => changes::view(s, cx),
         ViewId::Review => pre_push::view(s, cx),
+        ViewId::Worktrees => worktree_dashboard::view(s, cx),
     };
 
     let main = col()
@@ -715,6 +749,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 
     if let Some(palette) = &s.palette {
         root = root.child(palette_overlay(s, palette, &t, accent));
+    } else if let Some(overlay) = reorder::overlay(s, &t, accent) {
+        root = root.child(overlay);
     }
     root
 }
