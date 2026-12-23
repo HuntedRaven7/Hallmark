@@ -645,6 +645,11 @@ impl GitHubReviewClient {
         }
     }
 
+    /// Shared HTTP client, for rate-limit and cache diagnostics.
+    pub fn http(&self) -> &ForgeHttpClient {
+        &self.http
+    }
+
     /// Fetch all review threads, using GraphQL and falling back to REST when the
     /// GraphQL endpoint is unavailable.
     pub async fn review_threads(&self, repo: &Remote, number: u64) -> Result<Vec<ReviewThread>> {

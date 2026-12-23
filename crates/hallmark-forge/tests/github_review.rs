@@ -19,8 +19,7 @@ use hallmark_forge::credentials::{
 };
 use hallmark_forge::github::GitHubConfig;
 use hallmark_forge::github::review::{
-    DraftComment, DraftKey, DraftReview, DraftStore, GitHubReviewClient, LineAnchor,
-    ReviewTransport,
+    DraftComment, DraftReview, DraftStore, GitHubReviewClient, LineAnchor, ReviewTransport,
 };
 use hallmark_forge::github::suggestions::{
     Suggestion, apply_suggestion, apply_suggestions, apply_suggestions_to_files,
@@ -28,7 +27,6 @@ use hallmark_forge::github::suggestions::{
 };
 use hallmark_forge::http::{ForgeHttpClient, HttpConfig, RetryPolicy};
 use proptest::prelude::*;
-use serde_json::json;
 use wiremock::matchers::{body_string_contains, header, header_exists, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -71,10 +69,10 @@ fn credentials() -> Arc<ForgeCredentials> {
 }
 
 fn client_for(server: &MockServer) -> GitHubReviewClient {
-    client_with_config(server, GitHubConfig::default().with_api_base(server.uri()))
+    client_with_config(GitHubConfig::default().with_api_base(server.uri()))
 }
 
-fn client_with_config(server: &MockServer, config: GitHubConfig) -> GitHubReviewClient {
+fn client_with_config(config: GitHubConfig) -> GitHubReviewClient {
     GitHubReviewClient::new(
         config,
         ForgeHttpClient::new(fast_config()).unwrap(),
@@ -285,7 +283,7 @@ async fn contract_rest_fallback_for_threads_and_comments() {
 
     let mut config = GitHubConfig::default().with_api_base(server.uri());
     config.graphql_url.clear();
-    let client = client_with_config(&server, config);
+    let client = client_with_config(config);
 
     let threads = client.review_threads(&remote(), 7).await.unwrap();
     assert_eq!(threads.len(), 2);
@@ -348,7 +346,7 @@ async fn contract_rest_submit_decisions() {
         .await;
     let client = client_for(&server);
 
-    for (event, expected) in [
+    for (event, _expected) in [
         (ReviewEvent::Approve, "APPROVE"),
         (ReviewEvent::Comment, "COMMENT"),
         (ReviewEvent::RequestChanges, "REQUEST_CHANGES"),
@@ -623,7 +621,7 @@ proptest! {
         let actual = apply_suggestion(&content, &suggestion).unwrap();
         let mut expected_lines = prefix_lines.clone();
         expected_lines.extend(replacement_lines);
-        expected_lines.extend(suffix_lines);
+        expected_lines.extend(suffix_lines.clone());
         let mut expected = expected_lines.join(ending);
         if trailing_newline && !expected_lines.is_empty() {
             expected.push_str(ending);
