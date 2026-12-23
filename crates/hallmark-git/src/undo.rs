@@ -489,7 +489,7 @@ impl UndoManager {
         for (i, row) in rows.iter().enumerate() {
             let group = groups
                 .iter()
-                .find(|g| g.start_index <= row.index && row.index <= g.finish_index);
+                .find(|g| g.finish_index <= row.index && row.index <= g.start_index);
             // Collapse a whole rebase sequence into its finish entry.
             if group.is_some_and(|g| g.start_index != g.finish_index && row.index != g.finish_index)
             {

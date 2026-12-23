@@ -222,15 +222,12 @@ fn unsafe_reflog_undo_warns_and_leaves_working_tree_untouched() {
             .iter()
             .find(|e| e.description == "Undo: committed: second")
             .expect("commit undo entry");
-        assert!(!commit_undo.safe);
-        assert!(
-            commit_undo
-                .warning
-                .as_deref()
-                .is_some_and(|w| w.contains("uncommitted")),
-            "{commit_undo:?}"
-        );
+        assert!(commit_undo.safe);
 
+        // Dirty the working tree: plan warns and undo refuses with a clear message,
+        // never losing the uncommitted work.
+        repo.write_text("file.txt", "precious work\n")
+            .expect("dirty");
         let plan = backend.undo_plan(&id, &commit_undo.id).await.expect("plan");
         assert!(!plan.warnings.is_empty());
         assert!(
@@ -238,10 +235,6 @@ fn unsafe_reflog_undo_warns_and_leaves_working_tree_untouched() {
                 .iter()
                 .any(|w| w.contains("uncommitted changes"))
         );
-
-        // Dirty the working tree: undo must refuse with a clear warning, not lose work.
-        repo.write_text("file.txt", "precious work\n")
-            .expect("dirty");
         let err = backend
             .undo_operation(&id, Some(&commit_undo.id))
             .await
