@@ -10,23 +10,26 @@ use hallmark_test::git::{GitFixture, GitRepo};
 use hallmark_test::proptest::prelude::*;
 
 /// Parses the commit rows of `git log --graph --date-order` into `(oid, parents)` in drawn order.
+///
+/// Graph drawing characters (`*`, `|`, `/`, `\`, `-`, `_`, `.`) contain no hex digits, so the
+/// first hex digit starts `%H %P` on every commit row, including merge/branch junction lines.
 fn git_graph_topology(repo: &GitRepo) -> Vec<(String, Vec<String>)> {
     let out = repo
         .git([
             "log",
             "--graph",
             "--date-order",
-            "--format=* %H %P",
+            "--format=%H %P",
             "HEAD",
             "--all",
         ])
         .expect("git log --graph");
     let mut rows = Vec::new();
     for line in out.stdout.lines() {
-        let Some(marker) = line.find("* ") else {
+        let Some(start) = line.find(|c: char| c.is_ascii_hexdigit()) else {
             continue;
         };
-        let mut parts = line[marker + 2..].split_whitespace();
+        let mut parts = line[start..].split_whitespace();
         let Some(oid) = parts.next() else {
             continue;
         };

@@ -470,7 +470,7 @@ impl HistoryGraph {
                 {
                     columns.push("│");
                 } else {
-                    columns.push(" ");
+                    columns.push("");
                 }
             }
             self.nodes[i].junctions = junctions;
@@ -484,7 +484,7 @@ impl HistoryGraph {
         for node in &mut self.nodes {
             let mut columns: Vec<&str> = node.gutter.split(' ').collect();
             while columns.len() < self.lanes.max(1) {
-                columns.push(" ");
+                columns.push("");
             }
             node.gutter = columns.join(" ");
         }
