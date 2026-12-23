@@ -76,6 +76,13 @@ def manifest(version: str, publisher: str, ts: int) -> str:
         <uap:DefaultTile Wide310x150Logo="Assets/Wide310x150Logo.png" />
       </uap:VisualElements>
     </Application>
+    <Application Id="HallmarkCli" Executable="hallmark.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Hallmark CLI"
+        Description="Hallmark command-line interface"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets/Square150x150Logo.png"
+        Square44x44Logo="Assets/Square44x44Logo.png" />
+    </Application>
   </Applications>
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />

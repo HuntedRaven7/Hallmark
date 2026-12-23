@@ -51,7 +51,7 @@ jobs:
       - name: Validate desktop entry and AppStream metainfo
         run: |
           sudo apt-get update
-          sudo apt-get install -y desktop-file-validate appstream
+          sudo apt-get install -y desktop-file-utils appstream
           desktop-file-validate packaging/hallmark.desktop
           appstreamcli validate --nonet packaging/io.github.HuntedRaven7.Hallmark.metainfo.xml
 
