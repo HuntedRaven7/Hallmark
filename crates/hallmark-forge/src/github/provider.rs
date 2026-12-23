@@ -71,6 +71,7 @@ impl GitHubConfig {
             format!("https://{host}/api/v3")
         };
         Self {
+            api_base,
             graphql_url: format!("{api_base}/graphql"),
             ..Self::default()
         }

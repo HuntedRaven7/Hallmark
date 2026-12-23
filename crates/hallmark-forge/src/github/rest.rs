@@ -456,11 +456,14 @@ pub fn parse_comments(comments: &[CommentWire]) -> Vec<Comment> {
                     c.id.map(|id| format!("comment:{id}"))
                         .filter(|_| c.path.is_some())
                 });
-            let side = c.side.as_deref().and_then(|side| match side {
-                "left" | "OLD" => Some(DiffSide::Old),
-                "right" | "NEW" => Some(DiffSide::New),
-                _ => None,
-            });
+            let side =
+                c.side
+                    .as_deref()
+                    .and_then(|side| match side.to_ascii_lowercase().as_str() {
+                        "left" | "old" => Some(DiffSide::Old),
+                        "right" | "new" => Some(DiffSide::New),
+                        _ => None,
+                    });
             Comment {
                 id: c.id.map(|id| id.to_string()).unwrap_or_default(),
                 author: c.user.as_ref().map(user_to_author).unwrap_or_default(),

@@ -402,11 +402,13 @@ pub enum TriageIntent {
 
 /// UI-independent keyboard triage state over an ordered inbox.
 ///
-/// The UI can hold one `InboxTriage`, feed it [`TriageKey`] presses from Rune and
-/// render `items()` + `selected_index()`; no UI framework types appear in this API.
+/// `items` holds the full ordered snapshot; `visible_indices` derives the filtered view
+/// non-destructively so clearing a filter restores every row. `selected` is an index into
+/// the visible view, and keyboard navigation never touches any UI framework types.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InboxTriage {
     pub items: Vec<InboxItem>,
+    /// Selected row position within [`Self::visible_items`].
     pub selected: Option<usize>,
     pub sort: InboxSort,
     pub filter: InboxFilter,
@@ -423,52 +425,58 @@ impl InboxTriage {
         }
     }
 
-    /// Replace the rows with a fresh snapshot, re-applying the current filter and sort
-    /// and preserving the selection by `(repo_slug, pr.number)` where possible.
+    /// Indices into [`Self::items`] that pass the current filter, in display order.
+    pub fn visible_indices(&self) -> Vec<usize> {
+        self.items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| self.filter.matches(item))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// Replace the full ordered list with a fresh snapshot, re-applying the current
+    /// filter and sort and preserving the selection by `(repo_slug, pr.number)`.
     pub fn apply_snapshot(&mut self, snapshot: InboxSnapshot) -> Vec<InboxItem> {
         let current = self
-            .selected
-            .and_then(|index| self.items.get(index))
+            .selected_item()
             .map(|item| (item.repo_slug.clone(), item.pr.number));
-        let mut items: Vec<InboxItem> = snapshot
-            .items
-            .into_iter()
-            .filter(|item| self.filter.matches(item))
-            .collect();
+        let mut items = snapshot.items;
         sort_items(&mut items, self.sort);
-        self.selected = current.and_then(|key| {
-            items
-                .iter()
-                .position(|item| item.repo_slug == key.0 && item.pr.number == key.1)
-        });
-        if self.selected.is_none() && !items.is_empty() {
-            self.selected = Some(0);
-        }
         self.items = items;
-        self.visible_items().to_vec()
+        self.selected = self.visible_position_for(current.as_ref());
+        self.visible_items()
     }
 
     /// Rows currently visible after filtering and sorting.
-    pub fn visible_items(&self) -> &[InboxItem] {
-        &self.items
+    pub fn visible_items(&self) -> Vec<InboxItem> {
+        self.visible_indices()
+            .into_iter()
+            .filter_map(|index| self.items.get(index).cloned())
+            .collect()
     }
 
-    /// Index of the currently selected row.
+    /// Position of the currently selected row within the visible view.
     pub fn selected_index(&self) -> Option<usize> {
-        self.selected.filter(|index| *index < self.items.len())
+        let len = self.visible_indices().len();
+        self.selected.filter(|index| *index < len)
     }
 
     /// Currently selected row.
     pub fn selected_item(&self) -> Option<&InboxItem> {
-        self.selected_index()
-            .and_then(|index| self.items.get(index))
+        let position = self.selected_index()?;
+        self.visible_indices()
+            .get(position)
+            .and_then(|index| self.items.get(*index))
     }
 
-    /// Set the filter and reselect the first matching row.
+    /// Set the filter without discarding hidden rows, reselecting a matching row.
     pub fn set_filter(&mut self, filter: InboxFilter) {
+        let current = self
+            .selected_item()
+            .map(|item| (item.repo_slug.clone(), item.pr.number));
         self.filter = filter;
-        self.items.retain(|item| self.filter.matches(item));
-        self.selected = (!self.items.is_empty()).then_some(0);
+        self.selected = self.visible_position_for(current.as_ref());
     }
 
     /// Set the sort order while preserving the selected PR.
@@ -478,17 +486,27 @@ impl InboxTriage {
             .map(|item| (item.repo_slug.clone(), item.pr.number));
         self.sort = sort;
         sort_items(&mut self.items, sort);
-        self.selected = current.and_then(|key| {
-            self.items
-                .iter()
-                .position(|item| item.repo_slug == key.0 && item.pr.number == key.1)
-        });
+        self.selected = self.visible_position_for(current.as_ref());
+    }
+
+    fn visible_position_for(&self, key: Option<&(String, u64)>) -> Option<usize> {
+        let visible = self.visible_indices();
+        if let Some((slug, number)) = key
+            && let Some(position) = visible.iter().position(|index| {
+                self.items
+                    .get(*index)
+                    .is_some_and(|item| item.repo_slug == *slug && item.pr.number == *number)
+            })
+        {
+            return Some(position);
+        }
+        (!visible.is_empty()).then_some(0)
     }
 
     /// Handle one keyboard action, updating selection/sort/filter and returning an
     /// [`TriageIntent`] when the person asked to open a PR.
     pub fn handle_key(&mut self, key: TriageKey) -> Option<TriageIntent> {
-        let len = self.items.len();
+        let len = self.visible_indices().len();
         match key {
             TriageKey::Down => {
                 if len > 0 {

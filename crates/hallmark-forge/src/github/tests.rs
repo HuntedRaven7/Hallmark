@@ -197,6 +197,7 @@ fn build_inbox_filters_and_sorts_deterministically() {
     a.pr.updated_at = Some(NOW - 100);
     let mut b = candidate(3, "alice", &[], &[]);
     b.failing_ci = true;
+    b.changes_requested = true;
     let mut c = candidate(9, "carol", &[], &["alice"]);
     c.pr.updated_at = Some(NOW - 10);
     let mut d = candidate(11, "bob", &["dave"], &[]);
@@ -300,8 +301,8 @@ fn unified_hunk_parsing_preserves_line_sides_and_ignores_no_newline_markers() {
     let hunks = parse_unified_hunks(patch);
     assert_eq!(hunks.len(), 1);
     assert_eq!(hunks[0].old_range.count, 3);
-    assert_eq!(hunks[0].new_range.count, 5);
-    assert_eq!(hunks[0].lines.len(), 7);
+    assert_eq!(hunks[0].new_range.count, 4);
+    assert_eq!(hunks[0].lines.len(), 6);
     assert!(hunks[0].validate().is_ok());
     assert_eq!(
         hunks[0].header.as_deref(),

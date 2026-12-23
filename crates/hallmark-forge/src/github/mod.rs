@@ -118,11 +118,11 @@ pub(crate) fn parse_timestamp(value: &str) -> Option<i64> {
 fn days_from_civil(year: i64, month: u32, day: u32) -> Option<i64> {
     let y = year - i64::from(month <= 2);
     let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400) as u64;
-    let m = month as u64;
-    let doy = (153 * (m + if m > 2 { 3 } else { 9 }) - 2) / 5 + day as u64 - 1;
+    let yoe = y.rem_euclid(400);
+    let m = month as i64;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + day as i64 - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe as i64 - 719_468;
+    let days = era * 146_097 + doe - 719_468;
     // Reject impossible dates such as February 30.
     let check = days_to_civil(days)?;
     (check == (year, month, day)).then_some(days)
