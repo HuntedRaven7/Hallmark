@@ -44,7 +44,7 @@ fn setup_base(fixture: &GitFixture) -> (PathBuf, GitRepo, String) {
         .expect("clone main worktree");
     main.write_text("README.md", "initial\n")
         .expect("write README");
-    let base = main.commit_all("initial commit").expect("initial commit");
+    main.commit_all("initial commit").expect("initial commit");
     main.push("origin", "main").expect("push main");
 
     main.checkout_new("fix/cache").expect("pr branch");
@@ -143,7 +143,7 @@ fn maintainer_edit_checkout_tracks_source_branch() {
             .expect("checkout");
 
         assert_eq!(checkout.head.0, head);
-        assert_eq!(checkout.editable, true);
+        assert!(checkout.editable);
         assert_eq!(
             checkout.tracking,
             PrCheckoutTracking::Upstream {
@@ -191,8 +191,7 @@ fn fork_checkout_works_with_and_without_edit_permission() {
         main.write_text("fork-only.txt", "from contributor\n")
             .expect("fork file");
         let fork_head = main.commit_all("fork change").expect("fork commit");
-        let push_spec = format!("HEAD:refs/heads/topic");
-        main.git([&fork_bare.display().to_string(), &push_spec])
+        main.git([&fork_bare.display().to_string(), "HEAD:refs/heads/topic"])
             .expect("push fork branch");
         main.checkout("main").expect("back to main");
         assert_eq!(main_state(&main), before, "fork setup dirtied main");
