@@ -58,7 +58,7 @@ fn shift_alt() -> Mods {
 fn subjects(repo: &hallmark_test::git::GitRepo) -> Vec<String> {
     repo.git(["log", "--format=%s"])
         .expect("log")
-        .stdout_utf8()
+        .stdout
         .lines()
         .map(str::trim)
         .filter(|s| !s.is_empty())
