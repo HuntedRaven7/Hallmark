@@ -171,16 +171,27 @@ proptest! {
                     .await
                     .expect("undo operation");
 
+                // A commit undo restores the prior HEAD and clean tree; a discard
+                // undo restores the exact pre-discard working-tree content.
+                let mut expected = ["base 0\n".to_owned(), "base 1\n".to_owned()];
+                if let Op::Discard { content, .. } = op {
+                    expected[path_index] = content.clone();
+                }
                 assert_eq!(repo.head().expect("head"), initial_head);
                 assert_eq!(
                     std::fs::read_to_string(repo.path().join(paths[0])).unwrap(),
-                    "base 0\n"
+                    expected[0]
                 );
                 assert_eq!(
                     std::fs::read_to_string(repo.path().join(paths[1])).unwrap(),
-                    "base 1\n"
+                    expected[1]
                 );
-                assert!(backend.status(&id).await.expect("status").is_clean());
+                if matches!(op, Op::Commit { .. }) {
+                    assert!(backend.status(&id).await.expect("status").is_clean());
+                } else {
+                    // Start the next generated operation from a clean baseline.
+                    repo.reset_hard(&initial_head).expect("reset baseline");
+                }
             }
         })
     }
