@@ -9,6 +9,7 @@
 //! | [`backend`] | [`GitBackend`] (`VcsBackend` impl) and first-class entry points |
 //! | [`branch`] | Branch create, switch, rename, delete, remote branches and palette commands |
 //! | [`commit`] | Commit, amend, sign-off, GPG/SSH signing, hooks and message templates |
+//! | [`conflict_resolve`] | Guided three-way conflict resolution, rerere and one-click continue/abort |
 //! | [`detect`] | Git/jj/bare/worktree detection, binary lookup and capability guard |
 //! | [`error`] | [`GitError`] and result alias |
 //! | [`partial_stage`] | Hunk- and line-level staging via `git apply --cached` on synthesized patches |
@@ -21,18 +22,20 @@
 //! | [`stash`] | Branch-tied automatic stashing, conflict surfacing and safety backups |
 //! | [`status`] | Fast `gix` status and porcelain v1 rendering |
 //! | [`sync`] | Push, pull, fetch, ahead/behind counts and plain-language auth errors |
+//! | [`undo`] | Plain-language undo from reflog, discard snapshots and stash backups |
 //! | [`watch`] | Native filesystem watcher with debounced status refresh |
 //! | [`worktree_ops`] | Worktree dashboard rows, creation and safe removal |
 //!
-//! Later M1 issues (#18–#30) can add dedicated modules (diffs, history,
-//! conflicts, undo) and wire them into [`backend`] without changing the
-//! core process pool, detection or registry APIs.
+//! Later M1 issues (#18–#30) can add dedicated modules (diffs, history)
+//! and wire them into [`backend`] without changing the core process pool,
+//! detection or registry APIs.
 
 #![forbid(unsafe_code)]
 
 pub mod backend;
 pub mod branch;
 pub mod commit;
+pub mod conflict_resolve;
 pub mod detect;
 pub mod error;
 /// Visual commit graph built from `gix` revwalk, with lane layout and filters.
@@ -48,6 +51,7 @@ pub mod staging;
 pub mod stash;
 pub mod status;
 pub mod sync;
+pub mod undo;
 pub mod watch;
 pub mod worktree_ops;
 
@@ -60,6 +64,13 @@ pub use commit::{
     CONVENTIONAL_COMMIT_TYPES, CommitOptions, CommitOutcome, Commits, SigningConfig, SigningMode,
     conventional_commit_hint, is_conventional_commit, load_commit_template,
     strip_template_comments,
+};
+pub use conflict_resolve::{
+    ConflictAbortOutcome, ConflictContinueOutcome, ConflictKind, ConflictOperation,
+    ConflictResolver, ConflictSession, ConflictView, RerereStatus, StashConflictSession,
+    StashPopOutcome, classify_conflict, count_conflict_blocks, detect_operation,
+    has_conflict_markers, is_binary_blob, is_marker_line, parse_cat_file_batch,
+    parse_marker_sections, parse_unmerged_index, resolve_stage_bytes,
 };
 pub use detect::{
     BinaryStatus, VcsDetection, detect_git, detect_vcs, ensure_git, ensure_vcs_binary, find_binary,
@@ -96,6 +107,10 @@ pub use status::{STATUS_LATENCY_TARGET, StageStatus, Status, StatusEntry, status
 pub use sync::{
     ForcePushApproval, PullStrategy, PushOptions, Sync, SyncReport, SyncStatus,
     explain_sync_failure,
+};
+pub use undo::{
+    ReflogRow, UndoEntry, UndoEntryKind, UndoManager, UndoOutcome, UndoPlan, describe_discard,
+    describe_reflog, parse_reflog, undo_description,
 };
 pub use watch::{RepoWatcher, WatchConfig, WatchNotification};
 pub use worktree_ops::{

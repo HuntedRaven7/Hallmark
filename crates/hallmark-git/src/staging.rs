@@ -8,6 +8,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use hallmark_core::{ChangeId, Operation, OperationId, OperationKind, RepoId};
@@ -292,6 +293,8 @@ fn now_unix() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+static SNAPSHOT_COUNTER: AtomicU64 = AtomicU64::new(0);
+
 fn snapshot_dir(git_dir: &Path, id: &str) -> PathBuf {
     git_dir.join("hallmark-undo").join(id)
 }
@@ -305,8 +308,9 @@ fn write_snapshot(
 ) -> Result<UndoSnapshot> {
     let timestamp = now_unix();
     let nonce = std::process::id();
+    let counter = SNAPSHOT_COUNTER.fetch_add(1, Ordering::Relaxed);
     let id = format!(
-        "{timestamp:013}-{nonce:08}-{:08x}",
+        "{timestamp:013}-{nonce:08}-{counter:08x}-{:08x}",
         ffnv1a_slice(&timestamp.to_le_bytes())
     );
     let snap = snapshot_dir(git_dir, &id);

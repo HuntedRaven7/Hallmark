@@ -295,20 +295,28 @@ impl VcsBackend for GitBackend {
     }
 
     async fn operations(&self, repo: &RepoId, limit: usize) -> Result<Vec<Operation>> {
-        let (_, git_dir) = self.repo_paths(repo).map_err(CoreError::from)?;
-        Ok(self
-            .staging
-            .snapshots(&git_dir)
-            .into_iter()
-            .take(limit)
-            .map(|snapshot| snapshot.to_operation())
-            .collect())
+        let (root, git_dir) = self.repo_paths(repo)?;
+        crate::undo::UndoManager::new(Arc::clone(&self.pool))
+            .history(&root, &git_dir, repo, limit)
+            .await
+            .map_err(CoreError::from)
     }
 
-    async fn conflicts(&self, _repo: &RepoId, _id: &ChangeId) -> Result<Vec<Conflict>> {
-        Err(CoreError::Backend(
-            "conflict parsing will land with conflict resolution (#23)".to_owned(),
-        ))
+    async fn conflicts(&self, repo: &RepoId, id: &ChangeId) -> Result<Vec<Conflict>> {
+        let session = self.conflict_session(repo).await.map_err(CoreError::from)?;
+        let mut views = session.conflicts;
+        let (root, _) = self.repo_paths(repo)?;
+        let resolver = crate::conflict_resolve::ConflictResolver::new(Arc::clone(&self.pool));
+        for view in resolver
+            .marker_conflicts(&root, Some(&id.0))
+            .await
+            .map_err(CoreError::from)?
+        {
+            if !views.iter().any(|v| v.path == view.path) {
+                views.push(view);
+            }
+        }
+        Ok(views.into_iter().map(|c| c.to_core()).collect())
     }
 
     async fn stage_hunks(&self, repo: &RepoId, hunks: &[HunkSelection]) -> Result<()> {
@@ -386,19 +394,23 @@ impl VcsBackend for GitBackend {
     }
 
     async fn undo(&self, repo: &RepoId, op: Option<&OperationId>) -> Result<Operation> {
-        let snapshot = self.undo_discard(repo, op).await.map_err(CoreError::from)?;
-        Ok(snapshot.to_operation())
+        let outcome = self
+            .undo_operation(repo, op)
+            .await
+            .map_err(CoreError::from)?;
+        Ok(outcome.entry.to_operation())
     }
 
     async fn resolve_conflict(
         &self,
-        _repo: &RepoId,
-        _conflict: &Conflict,
-        _resolution: ConflictResolution,
+        repo: &RepoId,
+        conflict: &Conflict,
+        resolution: ConflictResolution,
     ) -> Result<()> {
-        Err(CoreError::Backend(
-            "conflict resolution will land in #23".to_owned(),
-        ))
+        self.resolve_conflict_view(repo, &conflict.path, resolution)
+            .await
+            .map_err(CoreError::from)?;
+        Ok(())
     }
 
     async fn push(&self, repo: &RepoId, target: &RefName, remote: &str) -> Result<()> {
