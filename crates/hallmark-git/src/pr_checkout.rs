@@ -86,7 +86,7 @@ impl PrHeadSource {
 
     /// Repository URL or remote name to fetch from.
     #[must_use]
-    pub fn fetch_from(&self, remote: &str) -> &str {
+    pub fn fetch_from<'a>(&self, remote: &'a str) -> &'a str {
         match self {
             Self::Fork { url, .. } => url,
             _ => remote,
@@ -277,7 +277,7 @@ impl PrCheckoutManager {
         }
 
         let fetched_ref = format!("refs/remotes/{}/pr/{}", spec.remote, spec.number);
-        self.fetch_head(&before.root, spec, &fetched_ref).await?;
+        self.fetch_head(&before.root, spec).await?;
         let head = self.rev_parse(&before.root, &fetched_ref).await?;
 
         let (tracking, added_remote) = if spec.editable {
@@ -505,12 +505,7 @@ impl PrCheckoutManager {
         }
     }
 
-    async fn fetch_head(
-        &self,
-        root: &Path,
-        spec: &PrCheckoutSpec,
-        fetched_ref: &str,
-    ) -> Result<()> {
+    async fn fetch_head(&self, root: &Path, spec: &PrCheckoutSpec) -> Result<()> {
         let spec_args = [
             "fetch".to_owned(),
             "--no-tags".to_owned(),
