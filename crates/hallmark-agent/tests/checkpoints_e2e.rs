@@ -73,10 +73,7 @@ fn isolated_worktree_checkpoints_rollback_and_cleanup_e2e() {
     // Roll forward again to cp2, then clean up on request.
     agent.rollback_to(&cp2.commit).expect("roll forward");
     assert_eq!(read_in(agent.root(), "src/lib.rs"), "step 2\n");
-    assert_eq!(
-        repo.read_text("README.md").expect("read main"),
-        "main tree\n"
-    );
+    assert_eq!(read_in(repo.path(), "README.md"), "main tree\n");
     assert_eq!(repo.status().expect("main status"), main_status);
 
     agent.remove().expect("cleanup worktree");
