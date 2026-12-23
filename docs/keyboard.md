@@ -134,3 +134,14 @@ Commands are grouped by category in registration order.
 | Remove selected worktree | `alt+shift+d` | `⌥⇧D` | `Alt+Shift+D` | `worktree.remove` |
 | Confirm force removal of dirty worktree | `alt+shift+y` | `⌥⇧Y` | `Alt+Shift+Y` | `worktree.confirm_remove` |
 | Cancel pending worktree removal | `alt+shift+n` | `⌥⇧N` | `Alt+Shift+N` | `worktree.cancel_remove` |
+
+## Agent Review
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Toggle agent review panel | `alt+v` | `⌥V` | `Alt+V` | `agent.toggle_panel` |
+| Toggle grouping by intent | `alt+g` | `⌥G` | `Alt+G` | `agent.group_by_intent` |
+| Dismiss selected agent finding | `alt+e` | `⌥E` | `Alt+E` | `agent.dismiss_finding` |
+| Confirm applying suggested change | `alt+c` | `⌥C` | `Alt+C` | `agent.confirm_suggestion` |
+| Re-run verification for agent findings | `alt+t` | `⌥T` | `Alt+T` | `agent.run_verify` |
+| Approve selected permission request | `alt+q` | `⌥Q` | `Alt+Q` | `agent.approve` |

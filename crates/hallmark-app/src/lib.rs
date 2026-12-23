@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod agent_review;
 pub mod changes;
 pub mod command;
 pub mod diff_view;
@@ -63,6 +64,8 @@ pub struct State {
     pub pre_push: pre_push::PrePushState,
     /// Streaming huge-diff model for 100k+ line diffs (#63), set by `--hallmark-huge-diff`.
     pub huge_diff: Option<huge_diff::HugeDiffModel>,
+    /// Agent findings, provenance, checkpoints and approvals (#67-#70).
+    pub agent_review: agent_review::AgentReviewState,
     /// Active Git backend, when a real repository is open.
     pub backend: Option<Arc<GitBackend>>,
     /// Active jj backend, when an existing `.jj/` workspace is open (#33).
@@ -143,6 +146,7 @@ impl State {
             changes: changes::ChangesState::new(),
             pre_push: pre_push::PrePushState::new(),
             huge_diff: None,
+            agent_review: agent_review::AgentReviewState::default(),
             backend: None,
             jj: None,
             jj_view: jj_view::JjViewState::new(),
@@ -197,6 +201,7 @@ impl State {
         state.backend = Some(Arc::clone(&backend));
         state.repo_id = Some(repo.id.clone());
         state.changes.repo_root = Some(PathBuf::from(&repo.root));
+        state.agent_review = agent_review::AgentReviewState::load_from_repo(Path::new(&repo.root));
         state.changes.capabilities = Some(backend.capabilities());
         state.history =
             history::HistoryState::from_repo(path, hallmark_git::history::LoadOptions::default())
@@ -226,6 +231,8 @@ impl State {
         state.pending_status = Some(format!("Opened {}", repo.name));
         state.handle_event(changes::RepoEvent::Loaded(Box::new(snapshot)));
         changes::sync_view(&mut state);
+        agent_review::refresh_checkpoints(&mut state);
+        agent_review::sync_view(&mut state);
         Ok(state)
     }
 
@@ -330,6 +337,7 @@ impl State {
                 } else {
                     changes::sync_view(self);
                 }
+                agent_review::sync_view(self);
                 let message = self
                     .pending_status
                     .take()
@@ -357,7 +365,8 @@ impl State {
             changes::RepoEvent::Verified(verification) => {
                 self.pending_status = None;
                 self.set_status(format!("Verify: {:?}", verification.status));
-                pre_push::record_verification(self, verification);
+                pre_push::record_verification(self, verification.clone());
+                agent_review::record_verification(self, &verification);
             }
             changes::RepoEvent::Error(err) => {
                 self.pending_status = None;

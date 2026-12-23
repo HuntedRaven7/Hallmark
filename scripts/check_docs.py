@@ -29,6 +29,7 @@ COMMAND_SOURCE_ORDER = [
     "crates/hallmark-app/src/pre_push.rs",
     "crates/hallmark-app/src/reorder.rs",
     "crates/hallmark-app/src/worktree_dashboard.rs",
+    "crates/hallmark-app/src/agent_review.rs",
 ]
 KEYBOARD_TEST = "crates/hallmark-app/tests/keyboard_reference.rs"
 KEYBOARD_DOC = "docs/keyboard.md"

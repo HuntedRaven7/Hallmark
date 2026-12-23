@@ -9,9 +9,11 @@
 #![forbid(unsafe_code)]
 
 pub mod approval;
+pub mod checkpoints;
 pub mod context;
 pub mod error;
 pub mod mcp;
+pub mod permissions;
 pub mod schema;
 pub mod socket;
 pub mod token;

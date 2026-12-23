@@ -9,6 +9,7 @@ use rune::{
 };
 
 use crate::State;
+use crate::agent_review;
 use crate::changes;
 use crate::command::{Command, CommandId, CommandRegistry, SearchHit};
 use crate::{diff_view, history, huge_diff, jj_view, pre_push, reorder, worktree_dashboard};
@@ -170,6 +171,7 @@ pub fn default_commands() -> Vec<Command> {
     commands.extend(pre_push::commands());
     commands.extend(reorder::commands());
     commands.extend(worktree_dashboard::commands());
+    commands.extend(agent_review::commands());
     commands
 }
 
@@ -192,6 +194,7 @@ pub fn set_view(s: &mut State, tx: &mut Tx, view: ViewId) {
         }
         ViewId::Keymap => {}
     }
+    agent_review::sync_view(s);
     s.status = format!("View: {}", view.label());
 }
 
@@ -491,6 +494,10 @@ pub fn state_from_args() -> State {
             "history" => ViewId::History,
             "worktrees" => ViewId::Worktrees,
             "keymap" => ViewId::Keymap,
+            "agent" => {
+                state.agent_review.panel_open = true;
+                ViewId::Changes
+            }
             _ => ViewId::Changes,
         };
     }
@@ -507,6 +514,7 @@ pub fn state_from_args() -> State {
     } else {
         changes::sync_view(&mut state);
     }
+    agent_review::sync_view(&mut state);
     state
 }
 
@@ -700,7 +708,18 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         ViewId::History => history::view(s, cx),
         ViewId::Changes if s.jj_view.loaded => jj_view::view(s, cx),
         ViewId::Changes if s.huge_diff.is_some() => huge_diff::view(s, cx),
-        ViewId::Changes => changes::view(s, cx),
+        ViewId::Changes => {
+            if s.agent_review.panel_open {
+                row()
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .child(changes::view(s, cx).grow(1.0).min_w(0.0))
+                    .child(agent_review::view(s, cx))
+            } else {
+                changes::view(s, cx)
+            }
+        }
         ViewId::Review => pre_push::view(s, cx),
         ViewId::Worktrees => worktree_dashboard::view(s, cx),
     };
