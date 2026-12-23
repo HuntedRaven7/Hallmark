@@ -290,7 +290,7 @@ impl FindingStatus {
 }
 
 /// One structured review finding submitted by an agent.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Finding {
     pub id: String,
@@ -547,7 +547,7 @@ impl Provenance {
 }
 
 /// A structured intent record grouping related paths under one agent goal.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IntentRecord {
     pub id: String,
@@ -742,7 +742,7 @@ pub fn group_changes(
 ///
 /// Findings are keyed by a stable diff digest so dismissals and applied suggestions
 /// persist with the exact diff they belong to and do not leak into a later diff.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct FindingStore {
     pub findings: Vec<Finding>,
