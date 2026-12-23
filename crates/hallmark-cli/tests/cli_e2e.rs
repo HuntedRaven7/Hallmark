@@ -32,36 +32,35 @@ fn serve_cmd() -> Command {
 }
 
 /// Run a CLI command with a bounded timeout so a broken socket cannot hang CI.
-fn run_cli(mut cmd: Command) -> std::process::Output {
+fn run_cli(cmd: &mut Command) -> std::process::Output {
     let mut child = cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    if let Some(status) = child.wait_timeout(Duration::from_secs(20)).unwrap() {
+    let mut stdout_pipe = child.stdout.take().unwrap();
+    let mut stderr_pipe = child.stderr.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::Read;
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
-        use std::io::Read;
-        child
-            .stdout
-            .take()
-            .unwrap()
-            .read_to_end(&mut stdout)
-            .unwrap();
-        child
-            .stderr
-            .take()
-            .unwrap()
-            .read_to_end(&mut stderr)
-            .unwrap();
-        return std::process::Output {
-            status,
+        let _ = stdout_pipe.read_to_end(&mut stdout);
+        let _ = stderr_pipe.read_to_end(&mut stderr);
+        let _ = tx.send((stdout, stderr));
+    });
+    match rx.recv_timeout(Duration::from_secs(20)) {
+        Ok((stdout, stderr)) => std::process::Output {
+            status: child.wait().unwrap(),
             stdout,
             stderr,
-        };
+        },
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("CLI command timed out after 20s: {cmd:?}");
+        }
     }
-    let _ = child.kill();
-    panic!("CLI command timed out after 20s: {cmd:?}");
 }
 
 fn write_fixture(dir: &std::path::Path) -> std::path::PathBuf {
