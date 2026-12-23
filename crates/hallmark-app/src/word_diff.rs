@@ -324,6 +324,25 @@ impl WordDiffPalette {
             .collect()
     }
 
+    /// Word highlights with a non-color outline ring in addition to the opaque fill step and
+    /// semantic foreground, so added/removed spans remain distinguishable in High Contrast and
+    /// colorblind modes even without hue perception (#140).
+    pub fn word_highlights_cued(&self, ranges: &[Range<usize>], sign: char) -> Vec<TextHighlight> {
+        let (text, ring_color) = match sign {
+            '+' => (self.diff_add_text, self.diff_add_text),
+            '-' => (self.diff_remove_text, self.diff_remove_text),
+            _ => return Vec::new(),
+        };
+        ranges
+            .iter()
+            .map(|range| {
+                TextHighlight::new(range.clone(), self.word_highlight_color(sign))
+                    .color(text)
+                    .ring(ring_color, 1.0)
+            })
+            .collect()
+    }
+
     /// Named contrast violations for every foreground/background pair in this palette.
     pub fn contrast_violations(&self, min_ratio: f32) -> Vec<&'static str> {
         let mut violations = Vec::new();

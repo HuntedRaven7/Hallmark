@@ -1,0 +1,77 @@
+name: Contrast gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contrast-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+# Dedicated M7 #140 gate: enforces WCAG AA (>=4.5 normal text, >=3 UI boundaries) and
+# Yaru High Contrast (>=5.5 on every registered pair), plus headless HC PNG/tree snapshots.
+# The unit tests also run in the existing CI and E2E workflows via `cargo test`.
+jobs:
+  contrast-gate:
+    name: WCAG AA + Yaru High Contrast gate and HC snapshots
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux runtime libraries for Rune
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon0 libwayland-client0 libxkbcommon-x11-0 mesa-vulkan-drivers
+      - uses: ./.github/actions/setup-jj
+      - name: cargo fmt
+        run: cargo fmt --all -- --check
+      - name: Contrast unit gate (all ThemeTokens, syntax and word-diff palettes)
+        run: cargo test -p hallmark-app --locked --lib contrast::tests -- --nocapture
+      - name: Workspace unit tests
+        run: cargo test --workspace --locked -- --nocapture
+      - name: Build headless-testable app
+        run: cargo build -p hallmark-app --locked
+      - name: High Contrast headless PNG and element-tree snapshots
+        shell: bash
+        run: |
+          mkdir -p contrast-snapshots
+          HALLMARK_THEME=high_contrast:ubuntu_orange \
+            target/debug/hallmark-app --snap contrast-snapshots/hc-light.png \
+            --tree contrast-snapshots/hc-light-tree.json --settle --size 900x640
+          python3 scripts/check_smoke.py contrast-snapshots/hc-light.png contrast-snapshots/hc-light-tree.json
+          python3 scripts/check_shell.py contrast-snapshots/hc-light-tree.json
+          grep -q '"diff-gutter-' contrast-snapshots/hc-light-tree.json
+          grep -q 'Yaru High Contrast' contrast-snapshots/hc-light-tree.json
+          HALLMARK_THEME=high_contrast:blue \
+            target/debug/hallmark-app --snap contrast-snapshots/hc-blue.png \
+            --tree contrast-snapshots/hc-blue-tree.json --settle --size 900x640
+          python3 scripts/check_smoke.py contrast-snapshots/hc-blue.png contrast-snapshots/hc-blue-tree.json
+          python3 scripts/check_shell.py contrast-snapshots/hc-blue-tree.json
+      - name: M7 theme E2E headless snapshots (includes high-contrast)
+        shell: bash
+        env:
+          HALLMARK_E2E_OUT: ${{ github.workspace }}/e2e-contrast
+        run: |
+          cargo test -p hallmark-app --test e2e --locked m7_theme -- --nocapture
+          python3 scripts/e2e/check_snapshots.py "$HALLMARK_E2E_OUT"
+      - name: Docs check
+        run: python3 scripts/check_docs.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contrast-snapshots
+          path: |
+            contrast-snapshots/
+            e2e-contrast/
+          if-no-files-found: error

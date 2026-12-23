@@ -633,6 +633,20 @@ impl fmt::Display for ContrastViolation {
     }
 }
 
+impl ContrastPair {
+    /// Actual WCAG contrast ratio of this foreground/background pair.
+    #[must_use]
+    pub fn ratio(&self) -> f32 {
+        self.foreground.contrast_ratio(self.background)
+    }
+
+    /// Whether this pair meets its minimum ratio.
+    #[must_use]
+    pub fn passes(&self) -> bool {
+        self.ratio() >= self.minimum_ratio
+    }
+}
+
 impl ThemeTokens {
     /// Detects High Contrast tokens from their opaque strong borders and absent shadows.
     #[must_use]
@@ -641,6 +655,17 @@ impl ThemeTokens {
             && self.shadow_soft.is_transparent()
             && self.border_strong == self.text
             && self.focus_ring == self.text
+    }
+
+    /// Minimum contrast ratio every registered pair must meet in this variant
+    /// (Yaru High Contrast ≥5.5, WCAG AA ≥4.5 otherwise).
+    #[must_use]
+    pub fn contrast_target(&self) -> f32 {
+        if self.is_high_contrast() {
+            HIGH_CONTRAST_AA
+        } else {
+            WCAG_AA
+        }
     }
 
     /// Named `(foreground, background, minimum_ratio)` list checked by unit/E2E contrast gates.
@@ -861,6 +886,26 @@ impl ThemeTokens {
             };
             push(label, self.color_by_name(name), self.card, normal);
         }
+
+        // ADR 0007: decorative separators are exempt in normal variants, but High Contrast
+        // replaces subtle elevation/shadows with strong opaque borders on every surface.
+        if hc {
+            for (label, fg, bg) in [
+                ("border/bg", self.border, self.bg),
+                ("card_border/card", self.card_border, self.card),
+                ("separator/bg", self.separator, self.bg),
+                ("separator/header_bg", self.separator, self.header_bg),
+                (
+                    "accent_selection_border/card",
+                    self.accent_selection_border,
+                    self.card,
+                ),
+                ("focus_ring/sidebar_bg", self.focus_ring, self.sidebar_bg),
+                ("focus_ring/input_bg", self.focus_ring, self.input_bg),
+            ] {
+                push(label, fg, bg, focus_min);
+            }
+        }
         pairs
     }
 
@@ -1043,7 +1088,7 @@ fn light_base_tokens() -> ThemeTokens {
         info_bg: c("#E8F1FC"),
         diff_add_bg: c("#E6F4EA"),
         diff_add_text: c("#1B5E20"),
-        diff_add_word_bg: c("#B7E1C1"),
+        diff_add_word_bg: c("#A8D8B9"),
         diff_remove_bg: c("#FCE8E6"),
         diff_remove_text: c("#A50E0E"),
         diff_remove_word_bg: c("#F4B8B2"),
@@ -1245,7 +1290,7 @@ fn high_contrast_base_tokens(dark: bool) -> ThemeTokens {
             diff_add_word_bg: c("#1B6B30"),
             diff_remove_bg: c("#6E0000"),
             diff_remove_text: c("#FFC2BC"),
-            diff_remove_word_bg: c("#7A1C16"),
+            diff_remove_word_bg: c("#8A2B22"),
             diff_context_bg: c("#000000"),
             diff_context_text: c("#FFFFFF"),
             diff_hunk_header_bg: c("#003A70"),
