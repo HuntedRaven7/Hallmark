@@ -43,10 +43,22 @@ where
     let mut responses = Vec::new();
     let mut line = String::new();
     loop {
-        let n = tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut line))
+        let n = match tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut line))
             .await
             .expect("socket read exceeded 5s")
-            .unwrap();
+        {
+            Ok(n) => n,
+            // Windows named pipes report a broken pipe when the server closes.
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
+                ) =>
+            {
+                break;
+            }
+            Err(err) => panic!("socket read failed: {err}"),
+        };
         if n == 0 {
             break;
         }
@@ -241,6 +253,8 @@ async fn windows_named_pipe_authenticates() {
             init(&token),
             json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
                     "params": { "name": "hallmark.diff", "arguments": { "repo": "repo-1" } } }),
+            // Named pipes do not propagate half-close as EOF; explicitly end the session.
+            json!({ "jsonrpc": "2.0", "method": "notifications/exit" }),
         ],
     )
     .await;
