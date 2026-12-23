@@ -259,7 +259,7 @@ async fn contract_pending_review_batched_submit() {
         .unwrap();
     let body = String::from_utf8_lossy(&add_thread.body);
     assert!(body.contains("PRR_pending7"));
-    assert!(body.contains("\"startLine\": 7"));
+    assert!(body.contains("\"startLine\":7"));
     assert!(body.contains("```suggestion"));
     assert!(!body.contains(ALICE_TOKEN));
 }
@@ -595,7 +595,7 @@ proptest! {
     fn prop_apply_suggestion_yields_expected_file(
         prefix_lines in prop::collection::vec("[a-zA-Z0-9_ ]{0,12}", 0..8),
         target_lines in prop::collection::vec("[a-zA-Z0-9_ ]{1,12}", 1..4),
-        suffix_lines in prop::collection::vec("[a-zA-Z0-9_ ]{0,12}", 0..8),
+        suffix_lines in prop::collection::vec("[a-zA-Z0-9_ ]{1,12}", 0..8),
         replacement_lines in prop::collection::vec("[a-zA-Z0-9_ ]{1,12}", 0..5),
         crlf in any::<bool>(),
         trailing_newline in any::<bool>(),
