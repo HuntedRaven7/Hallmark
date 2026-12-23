@@ -308,9 +308,9 @@ async fn per_forge_account_scoping_and_permissions() {
         "review + comment + approve"
     );
 
-    // Per-forge override applies to accounts without an account or rule override.
+    // Per-forge override applies only to GitHub accounts; GitLab stays least-privilege.
     accounts.set_forge_permissions(ForgeKind::GitHub, PermissionLevel::Comment);
-    assert_eq!(accounts.permission_rows()[2].summary, "review + comment");
+    assert_eq!(accounts.permission_rows()[2].summary, "read-only review");
     assert_eq!(
         accounts.forge_permission_rows()[1].summary,
         "read-only review"

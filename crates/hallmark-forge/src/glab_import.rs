@@ -646,11 +646,9 @@ pub fn parse_glab_config_yaml(text: &str) -> Result<Vec<GlabHostConfig>, GlabImp
             continue;
         }
         let indent = line.len() - trimmed.len();
-        let Some((key, value)) = trimmed.split_once(':') else {
+        let Some((key, value)) = split_yaml_key_value(trimmed) else {
             return Err(GlabImportError::ConfigParse { line: line_number });
         };
-        let key = key.trim();
-        let value = value.trim();
 
         if indent == 0 {
             if let Some(previous) = current.take() {
@@ -717,6 +715,22 @@ pub fn parse_glab_config_yaml(text: &str) -> Result<Vec<GlabHostConfig>, GlabImp
     }
     hosts.sort_by(|a, b| a.host.cmp(&b.host));
     Ok(hosts)
+}
+
+/// Split `key: value` on the first colon outside single/double quotes.
+///
+/// Needed for quoted host keys containing ports, e.g. `'gitlab.example:8443':`.
+pub(crate) fn split_yaml_key_value(line: &str) -> Option<(&str, &str)> {
+    let mut quote: Option<char> = None;
+    for (index, c) in line.char_indices() {
+        match (quote, c) {
+            (Some('"'), '"') | (Some('\''), '\'') => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            (None, ':') => return Some((line[..index].trim(), line[index + 1..].trim())),
+            _ => {}
+        }
+    }
+    None
 }
 
 fn valid_host(host: &str) -> bool {

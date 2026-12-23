@@ -590,12 +590,11 @@ pub fn parse_tea_config_yaml(text: &str) -> Result<Vec<TeaHostConfig>, TeaImport
             continue;
         }
         let indent = line.len() - trimmed.len();
-        let Some((key, value)) = trimmed.split_once(':') else {
+        let Some((raw_key, value)) = crate::glab_import::split_yaml_key_value(trimmed) else {
             return Err(TeaImportError::ConfigParse { line: line_number });
         };
         let key =
-            unquote_scalar(key.trim()).ok_or(TeaImportError::ConfigParse { line: line_number })?;
-        let value = value.trim();
+            unquote_scalar(raw_key).ok_or(TeaImportError::ConfigParse { line: line_number })?;
 
         if indent == 0 {
             if let Some(previous) = current.take() {

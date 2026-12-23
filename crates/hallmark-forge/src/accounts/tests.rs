@@ -402,11 +402,29 @@ async fn ambiguous_host_and_url_user_matching() {
     assert!(accounts.mappings().is_empty());
 }
 
-#[test]
-fn least_privilege_defaults_and_explicit_overrides() {
+#[tokio::test]
+async fn least_privilege_defaults_and_explicit_overrides() {
     let accounts = store();
     let alice = account_id("github/github.com/alice");
     let bob = account_id("gitlab/gitlab.com/bob");
+    accounts
+        .add_account(
+            alice.clone(),
+            SecretToken::new(ALICE_TOKEN),
+            AccountSource::Manual,
+            false,
+        )
+        .await
+        .unwrap();
+    accounts
+        .add_account(
+            bob.clone(),
+            SecretToken::new(BOB_TOKEN),
+            AccountSource::Manual,
+            false,
+        )
+        .await
+        .unwrap();
     assert_eq!(
         accounts.account_permissions(&alice),
         PermissionGrants::least_privilege()
@@ -468,11 +486,29 @@ fn least_privilege_defaults_and_explicit_overrides() {
     );
 }
 
-#[test]
-fn remote_scoped_rules_and_permission_overrides() {
+#[tokio::test]
+async fn remote_scoped_rules_and_permission_overrides() {
     let accounts = store();
     let alice = account_id("github/github.com/alice");
     let bob = account_id("github/github.com/bob");
+    accounts
+        .add_account(
+            alice.clone(),
+            SecretToken::new(ALICE_TOKEN),
+            AccountSource::Manual,
+            false,
+        )
+        .await
+        .unwrap();
+    accounts
+        .add_account(
+            bob.clone(),
+            SecretToken::new(BOB_TOKEN),
+            AccountSource::Manual,
+            false,
+        )
+        .await
+        .unwrap();
     let url = "https://github.com/acme/widget.git";
     let target = remote("https://github.com/acme/widget.git", None);
 
