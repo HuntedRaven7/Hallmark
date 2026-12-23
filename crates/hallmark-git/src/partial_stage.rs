@@ -29,8 +29,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hallmark_core::{
-    BinaryDiff, CoreError, Diff, DiffLine, FileDiff, FileMode, FileStatus, Hunk, HunkSelection,
-    LineKind, LineRange, RepoId,
+    BinaryDiff, Diff, DiffLine, FileDiff, FileMode, FileStatus, Hunk, HunkSelection, LineKind,
+    LineRange, RepoId,
 };
 
 use crate::backend::GitBackend;
@@ -277,14 +277,7 @@ impl PartialStaging {
 
 impl GitBackend {
     fn partial_root(&self, repo: &RepoId) -> Result<PathBuf> {
-        let managed = self
-            .registry()
-            .managed(repo)
-            .ok_or_else(|| CoreError::NotFound {
-                kind: "repository",
-                id: repo.0.clone(),
-            })?;
-        Ok(PathBuf::from(&managed.repo.root))
+        Ok(crate::backend_repo_paths(self, repo)?.0)
     }
 
     /// Partial staging operations sharing this backend's process pool.
