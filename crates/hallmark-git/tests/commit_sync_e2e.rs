@@ -236,6 +236,7 @@ fn fetch_pull_strategies_ahead_behind_and_force_with_lease() {
                 .git(["--git-dir", remote_str, "rev-parse", "refs/heads/topic"])
                 .expect("remote topic oid")
                 .stdout_trimmed()
+                .to_owned()
         };
 
         let a = fixture.init("a").expect("init a");
