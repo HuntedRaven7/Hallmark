@@ -78,7 +78,7 @@ def normalize_tree(root: Path, ts: int) -> None:
     """Give every file/directory in `root` a fixed mtime for reproducible archives."""
     paths = sorted(root.rglob("*"), key=lambda p: len(p.parts), reverse=True)
     for path in paths:
-        os.utime(path, (ts, ts), follow_symlinks=False)
+        os.utime(path, (ts, ts))
 
 
 def stage_licenses(dest: Path, ts: int) -> None:

@@ -89,14 +89,13 @@ def make_self_signed_cert() -> str:
     ps = (
         "$cert = New-SelfSignedCertificate -Subject 'CN=Hallmark CI Smoke' "
         "-Type CodeSigningCert -CertStoreLocation 'Cert:\\CurrentUser\\My' "
-        "-KeyUsage DigitalSignature -FriendlyName 'Hallmark CI Smoke'; "
+        "-FriendlyName 'Hallmark CI Smoke'; "
         "$thumb = $cert.Thumbprint; "
-        "Export-PfxCertificate -Cert $cert "
-        "-FilePath '$env:RUNNER_TEMP\\hallmark-smoke.pfx' "
-        "-Password (ConvertTo-SecureString 'hallmark-smoke' -AsPlainText -Force) | Out-Null; "
-        "Import-PfxCertificate -FilePath '$env:RUNNER_TEMP\\hallmark-smoke.pfx' "
-        "-CertStoreLocation 'Cert:\\LocalMachine\\TrustedPeople' "
-        "-Password (ConvertTo-SecureString 'hallmark-smoke' -AsPlainText -Force) | Out-Null; "
+        "$pfx = Join-Path $env:TEMP 'hallmark-smoke.pfx'; "
+        "$pwd = ConvertTo-SecureString 'hallmark-smoke' -AsPlainText -Force; "
+        "Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $pwd | Out-Null; "
+        "Import-PfxCertificate -FilePath $pfx "
+        "-CertStoreLocation 'Cert:\\LocalMachine\\TrustedPeople' -Password $pwd | Out-Null; "
         "Write-Output $thumb"
     )
     return subprocess.check_output(

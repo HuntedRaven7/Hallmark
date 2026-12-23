@@ -93,11 +93,10 @@ def sample(x: float, y: float) -> tuple[int, int, int, int]:
 
 
 def render(size: int) -> bytes:
-    """Return raw RGBA scanlines for a size x size icon."""
+    """Return unfiltered RGBA pixel bytes for a size x size icon."""
     rows = bytearray()
     ss = 3 if size < 64 else 2
     for y in range(size):
-        rows.append(0)  # PNG filter: None
         for x in range(size):
             acc = [0, 0, 0, 0]
             for sy in range(ss):
@@ -122,12 +121,63 @@ def png_chunk(kind: bytes, data: bytes) -> bytes:
 def encode_png(size: int | tuple[int, int], rgba: bytes) -> bytes:
     width, height = size if isinstance(size, tuple) else (size, size)
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    stride = width * 4
+    filtered = bytearray()
+    for y in range(height):
+        filtered.append(0)  # PNG filter: None
+        filtered.extend(rgba[y * stride : (y + 1) * stride])
     return (
         b"\x89PNG\r\n\x1a\n"
         + png_chunk(b"IHDR", ihdr)
-        + png_chunk(b"IDAT", zlib.compress(rgba, level=9))
+        + png_chunk(b"IDAT", zlib.compress(bytes(filtered), level=9))
         + png_chunk(b"IEND", b"")
     )
+
+
+def decode_png(data: bytes) -> tuple[int, int, bytes]:
+    """Decode the uncompressed RGBA scanlines of a filter-0 RGBA PNG."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a PNG")
+    offset = 8
+    width = height = 0
+    idat = bytearray()
+    while offset < len(data):
+        length = struct.unpack(">I", data[offset : offset + 4])[0]
+        kind = data[offset + 4 : offset + 8]
+        payload = data[offset + 8 : offset + 8 + length]
+        if kind == b"IHDR":
+            width, height, depth, color = struct.unpack(">IIBB", payload[:10])
+            if (depth, color) != (8, 6):
+                raise ValueError("expected 8-bit RGBA PNG")
+        elif kind == b"IDAT":
+            idat.extend(payload)
+        elif kind == b"IEND":
+            break
+        offset += 12 + length
+    raw = zlib.decompress(bytes(idat))
+    stride = width * 4
+    if len(raw) != height * (stride + 1):
+        raise ValueError("unexpected PNG scanline size")
+    rows = bytearray()
+    for y in range(height):
+        row_start = y * (stride + 1)
+        if raw[row_start] != 0:
+            raise ValueError("expected filter-0 PNG scanlines")
+        rows.extend(raw[row_start + 1 : row_start + 1 + stride])
+    return width, height, bytes(rows)
+
+
+def decode_ico(data: bytes) -> list[tuple[int, bytes]]:
+    reserved, kind, count = struct.unpack("<HHH", data[:6])
+    if (reserved, kind) != (0, 1):
+        raise ValueError("not an ICO")
+    entries = []
+    for i in range(count):
+        width, height, _, _, _, _, size, offset = struct.unpack(
+            "<BBBBHHII", data[6 + 16 * i : 22 + 16 * i]
+        )
+        entries.append((width or 256, data[offset : offset + size]))
+    return entries
 
 
 def encode_ico(pngs: list[tuple[int, bytes]]) -> bytes:
@@ -162,14 +212,21 @@ def main() -> int:
         return cache[size]
 
     if args.check:
+        # Compare decoded RGBA pixels rather than compressed bytes: zlib output
+        # may vary across Python/zlib versions while pixel content is identical.
         icons = Path(__file__).resolve().parent.parent / "packaging" / "icons"
         for size in PNG_SIZES:
-            expected = (icons / f"hallmark-{size}.png").read_bytes()
-            if png(size) != expected:
+            width, height, pixels = decode_png((icons / f"hallmark-{size}.png").read_bytes())
+            if (width, height, pixels) != (size, size, render(size)):
                 raise SystemExit(f"ERROR: packaging/icons/hallmark-{size}.png is not reproducible")
-        ico = encode_ico([(s, png(s)) for s in (16, 32, 48, 64, 128, 256)])
-        if ico != (icons / "hallmark.ico").read_bytes():
-            raise SystemExit("ERROR: packaging/icons/hallmark.ico is not reproducible")
+        ico_entries = decode_ico((icons / "hallmark.ico").read_bytes())
+        ico_sizes = (16, 32, 48, 64, 128, 256)
+        if len(ico_entries) != len(ico_sizes):
+            raise SystemExit("ERROR: packaging/icons/hallmark.ico has unexpected entry count")
+        for (entry_size, payload), size in zip(ico_entries, ico_sizes):
+            width, height, pixels = decode_png(payload)
+            if (entry_size, width, height, pixels) != (size, size, size, render(size)):
+                raise SystemExit("ERROR: packaging/icons/hallmark.ico is not reproducible")
         print("OK: committed PNG and ICO icons match deterministic generator")
         return 0
 
@@ -190,10 +247,9 @@ def main() -> int:
         (args.msix_assets / "Square150x150Logo.png").write_bytes(png(150))
         (args.msix_assets / "StoreLogo.png").write_bytes(png(50))
         # Wide 310x150 tile: 150x150 icon centred on the dark base.
-        icon150 = png(150)
+        _, _, icon150 = decode_png(png(150))
         wide = bytearray()
         for y in range(150):
-            wide.append(0)
             for x in range(310):
                 ix = x - 80
                 if 0 <= ix < 150:
