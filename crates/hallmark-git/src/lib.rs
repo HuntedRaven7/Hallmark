@@ -38,6 +38,7 @@ pub mod partial_stage;
 pub mod paths;
 pub mod process;
 pub mod repos;
+pub mod stacked;
 pub mod staging;
 pub mod stash;
 pub mod status;
@@ -66,6 +67,11 @@ pub use process::{
 pub use repos::{
     AddOutcome, CloneOptions, CloneProgress, CloneStage, MatchField, RecentRepo, RepoMatch,
     RepoRegistry,
+};
+pub use stacked::{
+    AncestryEdge, LocalStack, LocalStackGraph, RestackApproval, RestackFailure, RestackOutcome,
+    RestackReport, StackBranch, StackBranchSnapshot, StackError, StackLink, StackOps,
+    StackTopology, build_local_stack_graph, mark_needs_restack, short_branch_name,
 };
 pub use staging::{DiscardApproval, SnapshotFile, Staging, UndoKind, UndoSnapshot};
 pub use stash::{
