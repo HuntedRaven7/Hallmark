@@ -314,7 +314,7 @@ pub fn plain_language_operation(
             ),
         )
     } else if lower.contains("bookmark") {
-        (OperationKind::BookmarkMove, capitalize(&description))
+        (OperationKind::BookmarkMove, capitalize(description))
     } else if lower.contains("split commit") || lower.contains("split ") {
         (OperationKind::Split, "Split a change into two".to_owned())
     } else if lower.contains("squash") {
