@@ -26,6 +26,7 @@ use crate::http::HttpError;
 pub mod inbox;
 pub mod provider;
 pub mod rest;
+pub mod stacked;
 pub mod timeline;
 
 pub use inbox::{
@@ -33,6 +34,10 @@ pub use inbox::{
     InboxTriage, TriageAction, TriageIntent, TriageKey,
 };
 pub use provider::{GitHubConfig, GitHubProvider, GitHubRepo};
+pub use stacked::{
+    BranchRef, CreateStackedPr, StackApproval, StackCiState, StackError, StackPrNode,
+    StackPrStatus, StackView, detect_stacks,
+};
 pub use timeline::{
     ChangedFile, PrCommit, PrDetail, ReviewAnchor, TimelineAnchorKind, TimelineEvent,
     TimelineEventKind,

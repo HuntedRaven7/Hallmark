@@ -1,0 +1,13 @@
+{
+  "id": 1202,
+  "number": 12,
+  "title": "Add stack middle",
+  "body": "Depends on #11, rebased onto main.",
+  "state": "open",
+  "draft": false,
+  "mergeable": true,
+  "html_url": "https://github.com/acme/widget/pull/12",
+  "user": { "login": "alice", "id": 1 },
+  "head": { "ref": "stack/b", "sha": "sha_stack_b_rebased", "repo": { "full_name": "acme/widget" } },
+  "base": { "ref": "main", "sha": "sha_main_new", "repo": { "full_name": "acme/widget" } }
+}

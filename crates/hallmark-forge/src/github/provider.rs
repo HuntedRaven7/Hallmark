@@ -426,7 +426,7 @@ impl GitHubProvider {
         Ok(parse_check_runs(&runs.body, &status.body))
     }
 
-    async fn token(&self) -> Result<SecretToken> {
+    pub(crate) async fn token(&self) -> Result<SecretToken> {
         let token = self
             .credentials
             .async_store()

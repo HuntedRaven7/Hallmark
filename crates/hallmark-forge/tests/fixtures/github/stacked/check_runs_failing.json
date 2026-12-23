@@ -1,0 +1,19 @@
+{
+  "total_count": 2,
+  "check_runs": [
+    {
+      "id": 9001,
+      "name": "unit-tests",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/acme/widget/actions/runs/9001"
+    },
+    {
+      "id": 9002,
+      "name": "integration-tests",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/acme/widget/actions/runs/9002"
+    }
+  ]
+}

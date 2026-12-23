@@ -1,0 +1,13 @@
+{
+  "id": 1404,
+  "number": 14,
+  "title": "Add stack leaf",
+  "body": "Child of #13.",
+  "state": "open",
+  "draft": false,
+  "mergeable": true,
+  "html_url": "https://github.com/acme/widget/pull/14",
+  "user": { "login": "alice", "id": 1 },
+  "head": { "ref": "stack/d", "sha": "sha_stack_d", "repo": { "full_name": "acme/widget" } },
+  "base": { "ref": "stack/c", "sha": "sha_stack_c", "repo": { "full_name": "acme/widget" } }
+}

@@ -1,0 +1,41 @@
+[
+  {
+    "id": 4004,
+    "number": 40,
+    "title": "Fork contribution",
+    "body": "From alice's fork.",
+    "state": "open",
+    "draft": false,
+    "mergeable": true,
+    "html_url": "https://github.com/acme/widget/pull/40",
+    "user": { "login": "alice", "id": 1 },
+    "head": { "ref": "feature", "sha": "sha_fork_feature", "repo": { "full_name": "alice/widget" } },
+    "base": { "ref": "main", "sha": "sha_main", "repo": { "full_name": "acme/widget" } }
+  },
+  {
+    "id": 4105,
+    "number": 41,
+    "title": "Upstream same-named branch",
+    "body": "Not a child of the fork PR.",
+    "state": "open",
+    "draft": false,
+    "mergeable": true,
+    "html_url": "https://github.com/acme/widget/pull/41",
+    "user": { "login": "bob", "id": 2 },
+    "head": { "ref": "feature", "sha": "sha_upstream_feature", "repo": { "full_name": "acme/widget" } },
+    "base": { "ref": "main", "sha": "sha_main", "repo": { "full_name": "acme/widget" } }
+  },
+  {
+    "id": 4206,
+    "number": 42,
+    "title": "Child of upstream feature",
+    "body": "Targets acme/widget:feature.",
+    "state": "open",
+    "draft": false,
+    "mergeable": true,
+    "html_url": "https://github.com/acme/widget/pull/42",
+    "user": { "login": "bob", "id": 2 },
+    "head": { "ref": "child", "sha": "sha_child", "repo": { "full_name": "acme/widget" } },
+    "base": { "ref": "feature", "sha": "sha_upstream_feature", "repo": { "full_name": "acme/widget" } }
+  }
+]
