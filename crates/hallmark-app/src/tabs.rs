@@ -866,7 +866,7 @@ pub fn commands() -> Vec<Command> {
             id: "tabs.toggle_pin",
             title: "Pin / unpin active tab",
             category: "Session",
-            chord: mod_shift_key(ChordKey::Char('t')),
+            chord: mod_alt_key(ChordKey::Char('p')),
             run: toggle_pin_active,
         },
         Command {
@@ -1463,7 +1463,9 @@ mod tests {
 
     #[test]
     fn tab_commands_are_conflict_free_on_all_platforms() {
-        let registry = CommandRegistry::new(default_commands()).expect("built-in commands");
+        let mut all = default_commands();
+        all.extend(crate::theme::commands());
+        let registry = CommandRegistry::new(all).expect("built-in and theme commands");
         for platform in [KeyPlatform::Linux, KeyPlatform::Mac, KeyPlatform::Windows] {
             assert!(
                 registry.conflicts(platform).is_empty(),

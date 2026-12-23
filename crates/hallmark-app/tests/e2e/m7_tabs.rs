@@ -136,7 +136,7 @@ fn m7_tabs_keyboard_switch_reorder_and_close() {
             .expect("pin tree")
             .assert_any_text("Pinned session tab")
             .is_ok(),
-        "mod+shift+t should pin the active tab"
+        "mod+alt+p should pin the active tab"
     );
 }
 
