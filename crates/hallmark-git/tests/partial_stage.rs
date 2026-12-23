@@ -831,8 +831,8 @@ proptest! {
             index_blob(&repo, path),
             expected_index,
             "status: {}, diff: {:?}",
-            backend.status(&id).await.expect("status").to_porcelain(),
-            backend.staged_diff(&id).await.expect("staged diff"),
+            block_on(backend.status(&id)).expect("status").to_porcelain(),
+            block_on(backend.staged_diff(&id)).expect("staged diff"),
         );
     }
 
