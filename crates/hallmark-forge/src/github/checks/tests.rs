@@ -253,7 +253,7 @@ fn steps_search_and_viewport_handle_large_logs() {
     let mut view = CiLogView::parse("5001", &raw, &[], false);
     assert_eq!(view.lines.len(), 1003);
     assert_eq!(view.steps.len(), 2);
-    assert!(view.steps[0].failed);
+    assert!(view.steps[1].failed);
     assert_eq!(view.steps[0].title, "Run cargo test");
     assert_eq!(view.steps[1].line_start, 1003);
     assert_eq!(view.lines[0].step.as_deref(), Some("Run cargo test"));
