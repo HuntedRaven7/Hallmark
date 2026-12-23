@@ -641,15 +641,14 @@ pub fn cleanup_worktree(s: &mut State, task: &str, agent: &str) {
         ))
     });
     let mut failure = None;
-    if let Some(path) = worktree {
-        if let Err(err) = std::process::Command::new("git")
+    if let Some(path) = worktree
+        && let Err(err) = std::process::Command::new("git")
             .current_dir(&root)
             .args(["worktree", "remove", "--force"])
             .arg(&path)
             .output()
-        {
-            failure = Some(err.to_string());
-        }
+    {
+        failure = Some(err.to_string());
     }
     if let Err(err) = std::process::Command::new("git")
         .current_dir(&root)
