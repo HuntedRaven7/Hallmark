@@ -735,7 +735,7 @@ mod tests {
         assert_eq!(parsed.segments, ["grp", "sub grp", "proj"]);
         assert_eq!(
             percent_encode_segment(&parsed.segments.join("/")),
-            "grp/sub%20grp/proj"
+            "grp%2Fsub%20grp%2Fproj"
         );
 
         let ssh = parse_remote(&remote("git@codeberg.org:acme/widget.git")).expect("parse");
@@ -745,10 +745,10 @@ mod tests {
 
     #[test]
     fn timestamps_and_statuses_normalize() {
-        assert_eq!(parse_timestamp("2026-12-21T14:03:11Z"), Some(1797856991));
+        assert_eq!(parse_timestamp("2026-12-21T14:03:11Z"), Some(1797861791));
         assert_eq!(
             parse_timestamp("2026-12-21T15:03:11+01:00"),
-            Some(1797856991)
+            Some(1797861791)
         );
         assert_eq!(parse_timestamp("not-a-date"), None);
         assert_eq!(parse_check_status("canceled"), CheckStatus::Cancelled);

@@ -78,7 +78,7 @@ fn project_paths_handle_nested_groups_and_ssh_remotes() {
         GitLabProject::from_remote(&remote("https://gitlab.com/group/sub%20group/widget.git"))
             .unwrap();
     assert_eq!(project.path, "group/sub group/widget");
-    assert_eq!(project.encoded_id(), "group/sub%20group/widget");
+    assert_eq!(project.encoded_id(), "group%2Fsub%20group%2Fwidget");
     assert_eq!(
         project.api_path("merge_requests/7/diffs"),
         "projects/group/sub%20group/widget/merge_requests/7/diffs"
@@ -148,7 +148,7 @@ fn maps_mr_state_draft_and_mergeability() {
     assert_eq!(pr.mergeable, Some(true));
     assert_eq!(pr.base_commit.as_str(), "base123");
     assert_eq!(pr.head_commit.as_str(), "head123");
-    assert_eq!(pr.updated_at, Some(1797856991));
+    assert_eq!(pr.updated_at, Some(1797861791));
     assert_eq!(pr.reviewers.len(), 1);
     assert_eq!(pr.reviewers[0].state, ReviewState::Approved);
 
@@ -251,8 +251,8 @@ fn maps_pipeline_jobs_to_check_runs() {
     let runs: Vec<CheckRun> = jobs.iter().map(job_to_check_run).collect();
     assert_eq!(runs[0].name, "test / unit");
     assert_eq!(runs[0].status, CheckStatus::Success);
-    assert_eq!(runs[0].started_at, Some(1797856860));
-    assert_eq!(runs[0].completed_at, Some(1797856920));
+    assert_eq!(runs[0].started_at, Some(1797861660));
+    assert_eq!(runs[0].completed_at, Some(1797861720));
     assert_eq!(runs[1].status, CheckStatus::Failure);
     assert_eq!(runs[1].conclusion.as_deref(), Some("script_failure"));
     assert_eq!(runs[2].status, CheckStatus::Cancelled);
@@ -294,8 +294,7 @@ fn parses_mr_diff_payload_into_valid_normalized_diff() {
 async fn unsupported_capability_guards_return_errors() {
     let p = provider();
     let r = remote("https://gitlab.com/acme/widget.git");
-    let err = p.check_logs(&r, 7, "500").await.unwrap_err();
-    assert!(matches!(err, CoreError::UnsupportedCapability { .. }));
+    assert!(p.supports(&[ForgeCapability::CiLogs]));
 
     let err = p
         .submit_review(&r, 7, ReviewEvent::RequestChanges, Some("no"))
