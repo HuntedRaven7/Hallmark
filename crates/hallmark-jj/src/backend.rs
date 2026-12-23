@@ -535,6 +535,7 @@ impl VcsBackend for JjBackend {
                     .write(&root, &["resolve", "-r", "@", "--tool", tool, "--", path])?;
             }
             other => {
+                let verbatim = matches!(other, ConflictResolution::Custom(_));
                 let content = match other {
                     ConflictResolution::Base => conflict.base.clone().unwrap_or_default(),
                     ConflictResolution::Both => {
@@ -556,7 +557,8 @@ impl VcsBackend for JjBackend {
                         CoreError::Backend(format!("cannot create {}: {e}", parent.display()))
                     })?;
                 }
-                let content = if content.is_empty() {
+                // Custom resolutions are written verbatim; derived ones get a trailing LF.
+                let content = if verbatim || content.is_empty() {
                     content
                 } else {
                     format!("{content}\n")

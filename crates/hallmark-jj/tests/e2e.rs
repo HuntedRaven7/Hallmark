@@ -174,13 +174,12 @@ async fn jj_backend_reads_and_writes_against_a_real_colocated_repo() {
     assert_eq!(worktrees.len(), 1);
     assert!(worktrees[0].is_main);
 
-    // Operation log (including DAG parents) and undo.
+    // Operation log (including DAG parents). Undo is checked last so it does not
+    // revert the bookmark/export state asserted below.
     let operations = backend.operations(&repo.id, 20).await.unwrap();
     assert!(!operations.is_empty());
     assert!(operations.iter().all(|o| o.timestamp > 0));
     assert!(operations.iter().any(|o| !o.parents.is_empty()));
-    let undone = backend.undo(&repo.id, None).await.unwrap();
-    assert_eq!(undone.kind, OperationKind::Undo);
 
     // No staging index: stage_hunks must be rejected with UnsupportedCapability.
     assert!(matches!(
@@ -235,6 +234,10 @@ async fn jj_backend_reads_and_writes_against_a_real_colocated_repo() {
         .output()
         .unwrap();
     assert!(bare_check.status.success(), "{:?}", bare_check.stderr);
+
+    // Undo the last operation (the fetch) via the op log.
+    let undone = backend.undo(&repo.id, None).await.unwrap();
+    assert_eq!(undone.kind, OperationKind::Undo);
 }
 
 #[tokio::test]
