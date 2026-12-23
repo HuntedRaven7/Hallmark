@@ -16,7 +16,9 @@ fn write_in(root: &Path, rel: &str, content: &str) {
 }
 
 fn read_in(root: &Path, rel: &str) -> String {
-    std::fs::read_to_string(root.join(rel)).unwrap()
+    std::fs::read_to_string(root.join(rel))
+        .unwrap()
+        .replace("\r\n", "\n")
 }
 
 fn verify_config(program: &str, args: &[&str]) -> VerifyConfig {
