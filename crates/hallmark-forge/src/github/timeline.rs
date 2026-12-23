@@ -207,6 +207,7 @@ impl PrDetail {
 
         let from = last_review_head.unwrap_or_else(|| self.pr.base_commit.clone());
         let to = self.pr.head_commit.clone();
+        let changed = from != to;
         let events = match last_review_index {
             Some(index) => self.timeline[index + 1..].to_vec(),
             None => self.timeline.clone(),
@@ -220,7 +221,7 @@ impl PrDetail {
             from,
             to,
             review_event_id: last_review_event_id,
-            changed: from != to,
+            changed,
             force_pushes,
             events,
         }
@@ -282,7 +283,7 @@ pub fn diff_from_changed_files(files: &[ChangedFile]) -> Diff {
         if normalized.validate().is_err() {
             normalized.hunks.clear();
             normalized.rename = None;
-            normalized.mode_change_only = normalized.patch.is_none() && normalized.changes == 0;
+            normalized.mode_change_only = file.patch.is_none() && file.changes == 0;
             if normalized.validate().is_err() {
                 continue;
             }
@@ -340,7 +341,7 @@ pub fn parse_unified_hunks(patch: &str) -> Vec<hallmark_core::Hunk> {
             }
             continue;
         }
-        let Some((_, state)) = current.as_mut() else {
+        let Some(state) = current.as_mut().map(|(_, _, _, lines)| lines) else {
             continue;
         };
         let Some(prefix) = line.chars().next() else {
@@ -377,7 +378,7 @@ pub fn normalize_timeline(
 ) -> Vec<TimelineEvent> {
     let mut out: Vec<TimelineEvent> = Vec::new();
     let mut head: CommitId = CommitId::default();
-    let mut seen_commits = std::collections::BTreeSet::new();
+    let mut seen_commits = std::collections::BTreeSet::<CommitId>::new();
     let reviews_by_login: std::collections::BTreeMap<&str, &ReviewWire> = reviews
         .iter()
         .filter_map(|r| r.user.as_ref().map(|u| (u.login.as_str(), r)))
@@ -391,7 +392,11 @@ pub fn normalize_timeline(
             .unwrap_or(0);
         let author = event.actor.as_ref().map(super::rest::user_to_author);
         let id = format!("issue_event:{}", event.id);
-        let event_head = event.commit_id.clone().filter(|s| !s.is_empty());
+        let event_head = event
+            .commit_id
+            .clone()
+            .filter(|s| !s.is_empty())
+            .map(CommitId);
         let raw_kind = event.event.as_deref().unwrap_or("");
         let (kind, is_anchor) = match raw_kind {
             "committed" => {
@@ -439,7 +444,7 @@ pub fn normalize_timeline(
             }
             "labeled" => (
                 TimelineEventKind::LabelChanged {
-                    added: event.label.iter().map(|l| l.name.clone()).collect(),
+                    added: event.label.iter().map(|l| l.name().to_owned()).collect(),
                     removed: Vec::new(),
                 },
                 false,
@@ -447,7 +452,7 @@ pub fn normalize_timeline(
             "unlabeled" => (
                 TimelineEventKind::LabelChanged {
                     added: Vec::new(),
-                    removed: event.label.iter().map(|l| l.name.clone()).collect(),
+                    removed: event.label.iter().map(|l| l.name().to_owned()).collect(),
                 },
                 false,
             ),
@@ -487,7 +492,7 @@ pub fn normalize_timeline(
             ),
             "head_ref_force_pushed" => {
                 let to = event_head.clone().unwrap_or_else(|| current_head.clone());
-                let from = if head.is_empty() {
+                let from = if head.0.is_empty() {
                     CommitId::default()
                 } else {
                     head.clone()
@@ -497,7 +502,7 @@ pub fn normalize_timeline(
             }
             "head_ref_deleted" | "head_ref_restored" => {
                 let to = event_head.clone().unwrap_or_default();
-                if !to.is_empty() {
+                if !to.0.is_empty() {
                     head = to.clone();
                 }
                 (
@@ -535,7 +540,7 @@ pub fn normalize_timeline(
             }
         }
         if let Some(sha) = &event_head {
-            if matches!(kind, TimelineEventKind::Review { .. }) && head.is_empty() {
+            if matches!(kind, TimelineEventKind::Review { .. }) && head.0.is_empty() {
                 head = sha.clone();
             } else if matches!(
                 kind,
@@ -560,8 +565,8 @@ pub fn normalize_timeline(
 
     // GitHub's timeline API can omit commits in some payloads; fill from /pulls/{n}/commits.
     for commit in commits {
-        if !seen_commits.contains(&commit.sha) {
-            seen_commits.insert(commit.sha.clone());
+        let sha = CommitId(commit.sha.clone());
+        if seen_commits.insert(sha.clone()) {
             let timestamp = commit
                 .commit
                 .as_ref()
@@ -578,12 +583,12 @@ pub fn normalize_timeline(
             out.push(TimelineEvent {
                 id: format!("commit:{}", commit.sha),
                 kind: TimelineEventKind::Commit {
-                    sha: commit.sha.clone(),
+                    sha: sha.clone(),
                     message: message.clone(),
                 },
                 timestamp,
                 author,
-                head: Some(commit.sha.clone()),
+                head: Some(sha),
                 is_anchor: true,
                 summary: message.lines().next().map(str::to_owned),
                 url: commit.html_url.clone(),

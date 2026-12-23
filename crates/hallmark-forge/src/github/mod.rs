@@ -59,12 +59,23 @@ pub(crate) fn parse_timestamp(value: &str) -> Option<i64> {
     if bytes.len() < 20 || bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b'T' {
         return None;
     }
-    let year = bytes[0..4].parse::<i64>().ok()?;
-    let month = bytes[5..7].parse::<u32>().ok()?;
-    let day = bytes[8..10].parse::<u32>().ok()?;
-    let hour = bytes[11..13].parse::<u32>().ok()?;
-    let minute = bytes[14..16].parse::<u32>().ok()?;
-    let second = bytes[17..19].parse::<u32>().ok()?;
+    let num = |start: usize, end: usize| -> Option<u32> {
+        std::str::from_utf8(&bytes[start..end])
+            .ok()?
+            .parse::<u32>()
+            .ok()
+    };
+    let year = std::str::from_utf8(&bytes[0..4])
+        .ok()?
+        .parse::<i64>()
+        .ok()?;
+    let (month, day, hour, minute, second) = (
+        num(5, 7)?,
+        num(8, 10)?,
+        num(11, 13)?,
+        num(14, 16)?,
+        num(17, 19)?,
+    );
     if !(1..=12).contains(&month)
         || !(1..=31).contains(&day)
         || hour > 23
@@ -75,17 +86,14 @@ pub(crate) fn parse_timestamp(value: &str) -> Option<i64> {
     }
     let days = days_from_civil(year, month, day)?;
     let mut secs = days * 86_400 + hour as i64 * 3_600 + minute as i64 * 60 + second as i64;
-    let rest = &bytes[19..];
-    if rest.first() == Some(&b'.') {
-        let end = rest
-            .iter()
-            .position(|b| !b.is_ascii_digit())
-            .unwrap_or(rest.len());
-        if end == 1 {
+    let mut tail = &value[19..];
+    if let Some(rest) = tail.strip_prefix('.') {
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
             return None;
         }
+        tail = &rest[digits..];
     }
-    let tail = std::str::from_utf8(rest).ok()?;
     let offset = tail.strip_suffix('Z').unwrap_or(tail);
     if !offset.is_empty() {
         if offset.len() != 6 || !matches!(offset.as_bytes()[0], b'+' | b'-') {
@@ -129,7 +137,7 @@ fn days_to_civil(days: i64) -> Option<(i64, u32, u32)> {
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = mp + if mp < 10 { 3 } else { -9 };
+    let m = mp as i64 + if mp < 10 { 3 } else { -9 };
     let y = y + i64::from(m <= 2);
     Some((y, m as u32, d as u32))
 }

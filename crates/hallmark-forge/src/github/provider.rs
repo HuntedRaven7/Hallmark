@@ -19,7 +19,7 @@ use hallmark_core::{
     ReviewEvent, ReviewState, Reviewer,
 };
 
-use crate::accounts::AccountId;
+use crate::accounts::{AccountId, RemoteIdentity};
 use crate::credentials::{ForgeCredentials, SecretToken};
 use crate::http::{CacheMode, ForgeHttpClient, HttpResponse};
 
