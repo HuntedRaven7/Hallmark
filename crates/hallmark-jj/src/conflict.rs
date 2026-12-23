@@ -78,17 +78,12 @@ pub fn parse_materialized(text: &str, path: &str, change_id: &ChangeId) -> Vec<C
             state = State::OursDiff;
             continue;
         }
-        if let Some(rest) = line.strip_prefix("+++++++ ") {
-            if matches!(state, State::BaseDiff | State::OursDiff) {
-                // In diff form this header names the right-hand side; the following
-                // lines are its contents, not the header itself.
-                state = State::Theirs;
-            } else if !seen_ours && state != State::Theirs {
-                ours.push(rest.to_owned());
+        if line.starts_with("+++++++ ") {
+            // A `+++++++` line names the following side; its content is on subsequent lines.
+            if !seen_ours && !matches!(state, State::BaseDiff | State::OursDiff) {
                 seen_ours = true;
                 state = State::Ours;
             } else {
-                theirs.push(rest.to_owned());
                 state = State::Theirs;
             }
             continue;
