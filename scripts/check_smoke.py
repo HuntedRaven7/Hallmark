@@ -20,7 +20,7 @@ def check_png(path: Path) -> None:
 
 
 def check_tree(path: Path) -> None:
-    tree = json.loads(path.read_text())
+    tree = json.loads(path.read_text(encoding="utf-8"))
     text = json.dumps(tree)
     for key in ("hallmark-window", "diff-header", "diff-viewport", "diff-title"):
         if key not in text:
