@@ -128,7 +128,9 @@ async fn jj_backend_reads_and_writes_against_a_real_colocated_repo() {
             .is_empty()
     );
 
-    // new + restore.
+    // new + restore. Describe the empty working-copy commit left by `commit`
+    // so the ancestry has no undescribed commits (jj's push safety check).
+    backend.describe(&repo.id, "placeholder").await.unwrap();
     backend
         .new_change(&repo.id, Some("next change"))
         .await
