@@ -237,7 +237,7 @@ fn git_sessions_from_branches_pr_checkout_and_worktrees_never_discard_work() {
         closes.push((id.clone(), outcome));
     }
     assert!(rt.state.sessions.is_empty(), "all tabs closed");
-    let pr_close = closes.iter().find(|(id, _)| id == &pr).unwrap().1;
+    let pr_close = &closes.iter().find(|(id, _)| id == &pr).unwrap().1;
     assert!(pr_close.needs_confirmation());
     assert_eq!(pr_close.preserved_worktrees.len(), 1);
     assert_eq!(pr_close.needs_confirmation[0].path, checkout.worktree.path);
