@@ -29,6 +29,9 @@ use crate::syntax::{self, SyntaxTheme};
 use crate::word_diff::word_changes;
 
 /// Row height in logical points, matching Rune's `virtual_rows` row height.
+///
+/// Keeping this constant shared between row construction and `virtual_rows` guarantees that
+/// scroll offsets and mounted row windows stay in sync.
 pub const ROW_HEIGHT: f32 = 20.0;
 
 /// Presentation mode of the shared diff viewer.
