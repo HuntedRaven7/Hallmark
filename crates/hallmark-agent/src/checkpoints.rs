@@ -167,13 +167,13 @@ impl AgentWorktree {
             ["worktree", "add", "-b", &branch, &root_arg, &base_commit],
         )?;
 
-        let mut ledger = CheckpointLedger {
+        let ledger = CheckpointLedger {
             task_id: task,
             agent: who,
             branch,
             root,
             main_root,
-            git_dir: git_dir.into(),
+            git_dir,
             base_commit,
             checkpoints: Vec::new(),
             active_checkpoint: 0,
@@ -582,12 +582,6 @@ mod tests {
 
         fn root(&self) -> &Path {
             self.dir.path()
-        }
-
-        fn write(&self, rel: &str, content: &str) {
-            let path = self.root().join(rel);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, content).unwrap();
         }
 
         fn read(&self, rel: &str) -> String {
