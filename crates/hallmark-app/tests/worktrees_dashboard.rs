@@ -22,6 +22,19 @@ fn worktree_list(repo: &hallmark_test::git::GitRepo) -> String {
         .stdout
 }
 
+fn path_for_branch(repo: &hallmark_test::git::GitRepo, branch: &str) -> std::path::PathBuf {
+    let list = worktree_list(repo);
+    list.split("\n\n")
+        .find(|block| block.contains(&format!("branch refs/heads/{branch}")))
+        .and_then(|block| {
+            block
+                .lines()
+                .find_map(|line| line.strip_prefix("worktree "))
+        })
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| panic!("worktree for {branch} not in: {list}"))
+}
+
 #[test]
 fn dashboard_lists_main_and_linked_worktrees_with_branch_status_and_pr() {
     let fixture = GitFixture::new().expect("fixture");
@@ -87,8 +100,8 @@ fn dashboard_creates_switches_and_safely_removes_worktrees() {
     assert!(list.contains("pr-42"), "worktree not created: {list}");
 
     // Unsaved work in the linked worktree must block ordinary removal.
-    std::fs::write(fixture.root().join("review-42/dirty.txt"), "unsaved\n")
-        .expect("dirty new worktree");
+    let linked = path_for_branch(&repo, "pr-42");
+    std::fs::write(linked.join("dirty.txt"), "unsaved\n").expect("dirty new worktree");
     let mut remove = InputScript::new();
     remove
         .step(json!({"t": 0.1, "type": "key", "name": "j", "alt": true, "shift": true}))
