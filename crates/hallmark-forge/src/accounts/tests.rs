@@ -564,6 +564,19 @@ async fn remote_scoped_rules_and_permission_overrides() {
     );
 
     // Least-privilege capable selection chooses the narrowest eligible account.
+    let carol = account_id("github/github.com/carol");
+    accounts
+        .add_account(
+            carol.clone(),
+            SecretToken::new("gho_carol_unit_example"),
+            AccountSource::Manual,
+            false,
+        )
+        .await
+        .unwrap();
+    accounts
+        .set_account_permissions(&carol, PermissionLevel::Approve)
+        .unwrap();
     let comment_remote = remote("https://github.com/other/project.git", None);
     accounts.set_active(Some(alice.clone())).unwrap();
     assert_eq!(
@@ -572,7 +585,7 @@ async fn remote_scoped_rules_and_permission_overrides() {
             .unwrap()
             .0
             .id,
-        bob
+        carol
     );
     assert_eq!(
         accounts.account_for_remote_with_permission(&comment_remote, Permission::Push),
