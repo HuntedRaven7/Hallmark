@@ -6,6 +6,8 @@
 
 use std::path::Path;
 
+use hallmark_app::diff_view::{DiffRow, DiffViewerState};
+use hallmark_core::VcsBackend;
 use hallmark_core::VcsBackend;
 use hallmark_git::{GitBackend, process::block_on, stash::AutoStashOptions};
 use hallmark_test::git::{GitFixture, GitRepo, MergeOutcome};
@@ -238,39 +240,41 @@ fn m1_file_hunk_line_staging() {
         .expect("hunk stage status");
 
     // Stage a single line inside the second hunk (cmd+Down, tap its added line, alt+l).
-    // Derive the virtual row index from git's unified diff (file header + hunk headers + lines)
-    // so the script stays robust against context-line counts.
+    // Use the app's exact DiffViewerState row layout to find the added line's virtual row key.
     repo.unstage_all().expect("reset index for line scenario");
-    let diff = repo
-        .git(["diff", "--unified=3", "--", "src/hunks.txt"])
-        .expect("unstaged diff");
-    let mut row = 1_usize; // FileHeader row precedes the hunks.
-    let mut added_row = None;
-    for line in diff.stdout.lines() {
-        if line.starts_with("@@") {
-            row += 1; // HunkHeader row.
-        } else if line.starts_with('+') && !line.starts_with("+++") {
-            if line.contains("line 25 edited") {
-                added_row = Some(row);
-                break;
-            }
-            row += 1;
-        } else if line.starts_with('-') || line.starts_with(' ') {
-            row += 1;
-        }
-    }
+    let backend = GitBackend::new();
+    let repo_id = block_on(backend.open(repo.path())).expect("open repo").id;
+    let diff = block_on(backend.partial_staging().unstaged_diff(&repo_id))
+        .expect("normalized unstaged diff");
+    let viewer = DiffViewerState::new(diff);
+    let added_row = (0..viewer.row_count()).find(|&i| {
+        matches!(
+            viewer.row(i),
+            Some(DiffRow::Unified { sign: '+', display, .. })
+                if display.contains("line 25 edited")
+        )
+    });
     let row_key = format!(
         "diff-line-{}",
-        added_row.expect("added line row in git diff")
+        added_row.expect("added line row in normalized diff")
+    );
+    let probe = capture(&builder, "m1-staging", "stage-line-probe");
+    let mounted = probe.tree().expect("probe tree").keys();
+    assert!(
+        mounted.contains(&row_key.as_str()),
+        "{row_key} not mounted; mounted diff lines: {:?}",
+        mounted
+            .iter()
+            .filter(|k| k.starts_with("diff-line-"))
+            .collect::<Vec<_>>()
     );
     let mut line_script = InputScript::new();
     line_script
-        .wheel(0.10, "diff-viewport", 0.0, -800.0)
-        .step(json!({"t": 0.25, "type": "key", "name": "Down", "cmd": true}))
-        .tap(0.40, &row_key)
-        .step(json!({"t": 0.55, "type": "key", "name": "l", "alt": true}));
+        .step(json!({"t": 0.10, "type": "key", "name": "Down", "cmd": true}))
+        .tap(0.20, &row_key)
+        .step(json!({"t": 0.30, "type": "key", "name": "l", "alt": true}));
     let staged_line =
-        capture_with_script(&builder, "m1-staging", "stage-line", &line_script, 48, 6);
+        capture_with_script(&builder, "m1-staging", "stage-line", &line_script, 36, 6);
     assert_snapshot(&staged_line, "m1-staging", "stage-line");
     let cached = repo.git(["diff", "--cached"]).expect("cached diff");
     assert!(
