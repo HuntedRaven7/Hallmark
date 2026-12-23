@@ -191,8 +191,13 @@ fn fork_checkout_works_with_and_without_edit_permission() {
         main.write_text("fork-only.txt", "from contributor\n")
             .expect("fork file");
         let fork_head = main.commit_all("fork change").expect("fork commit");
-        main.git([&fork_bare.display().to_string(), "HEAD:refs/heads/topic"])
-            .expect("push fork branch");
+        main.git([
+            "push",
+            "-q",
+            &fork_bare.display().to_string(),
+            "HEAD:refs/heads/topic",
+        ])
+        .expect("push fork branch");
         main.checkout("main").expect("back to main");
         assert_eq!(main_state(&main), before, "fork setup dirtied main");
 

@@ -469,7 +469,12 @@ impl PrCheckoutManager {
             .pool
             .git(["worktree", "list", "--porcelain"], root)
             .await?;
-        let git_dir = PathBuf::from(self.rev_parse(root, "--absolute-git-dir").await?);
+        let git_dir = PathBuf::from(
+            self.pool
+                .git(["rev-parse", "--absolute-git-dir"], root)
+                .await?
+                .stdout_trimmed(),
+        );
         Ok(parse_worktree_list(&out, &git_dir)
             .into_iter()
             .map(|w| (PathBuf::from(w.path), w.head.map(|r| r.0)))
