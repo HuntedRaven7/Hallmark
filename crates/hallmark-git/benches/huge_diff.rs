@@ -26,7 +26,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -509,7 +509,7 @@ fn main() {
                 iterations = args
                     .next()
                     .expect("--iterations <n>")
-                    .parse()
+                    .parse::<usize>()
                     .expect("integer iterations")
                     .max(1)
             }

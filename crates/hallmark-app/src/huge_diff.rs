@@ -138,7 +138,7 @@ impl HugeDiffWindow {
     }
 
     fn contains(&self, index: usize) -> bool {
-        self.rows.get(index.checked_sub(self.start)).is_some()
+        index >= self.start && self.rows.get(index - self.start).is_some()
     }
 
     fn cache_bytes(&self) -> usize {
@@ -286,7 +286,7 @@ impl HugeDiffModel {
         }
         let mut stats = self.stats.borrow_mut();
         stats.window_loads += 1;
-        stats.bytes_loaded += *raw
+        stats.bytes_loaded += raw
             .iter()
             .map(|s| s.len())
             .sum::<usize>()
@@ -301,7 +301,10 @@ impl HugeDiffModel {
         if let Some(spans) = window.highlights.get(&index) {
             return Rc::clone(spans);
         }
-        let Some(row) = window.rows.get(index.checked_sub(window.start)) else {
+        let Some(row) = index
+            .checked_sub(window.start)
+            .and_then(|offset| window.rows.get(offset))
+        else {
             return Rc::from([]);
         };
         let lang = self
@@ -436,7 +439,8 @@ pub fn generated(line_count: usize) -> HugeDiffModel {
                 row_count: 0,
             });
             let hunk = &mut hunks[hunks.len() - 1];
-            let file = &mut files[file];
+            let file_index = hunk.file;
+            let file = &mut files[file_index];
             file.hunks += 1;
             hunk.row_count += 1;
         } else if let Some(hunk) = hunks.last_mut() {
@@ -510,7 +514,7 @@ impl HugeDiffBuilder {
     }
 
     /// Begins one hunk from a raw header line, streaming it directly to the spool.
-    pub fn begin_hunk(&mut self, header: HunkHeader, header_line: &[u8]) -> io::Result<usize> {
+    pub fn begin_hunk(&mut self, header_line: &[u8]) -> io::Result<usize> {
         let Some(file) = self.files.len().checked_sub(1) else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -537,8 +541,9 @@ impl HugeDiffBuilder {
         header: HunkHeader,
         lines: &[(DiffLineKind, &[u8])],
     ) -> io::Result<()> {
+        let first_row = self.offsets.len();
         let header_text = format!("{header}\n");
-        let hunk_index = self.begin_hunk(header, header_text.as_bytes())?;
+        let hunk_index = self.begin_hunk(header_text.as_bytes())?;
         let file = self.hunks[hunk_index].file;
         for (kind, payload) in lines {
             let mut line = Vec::with_capacity(payload.len() + 2);
@@ -657,9 +662,7 @@ pub fn from_unified_bytes(data: &[u8], spool_path: impl AsRef<Path>) -> io::Resu
             continue;
         }
         if line.starts_with(b"@@ ") {
-            if let Some(header) = parse_hunk_range(line) {
-                builder.begin_hunk(header, line)?;
-            }
+            builder.begin_hunk(line)?;
         } else if !builder.files.is_empty()
             && let Some(h) = builder.hunks.len().checked_sub(1)
         {
@@ -675,28 +678,6 @@ pub fn from_unified_bytes(data: &[u8], spool_path: impl AsRef<Path>) -> io::Resu
         }
     }
     builder.finish()
-}
-
-fn parse_hunk_range(raw: &[u8]) -> Option<HunkHeader> {
-    let text = std::str::from_utf8(raw).ok()?;
-    let mut parts = text.split_ascii_whitespace();
-    if parts.next()? != "@@" {
-        return None;
-    }
-    let old = parts.next()?.trim_start_matches('-');
-    let new = parts.next()?.trim_start_matches('+');
-    let parse = |token: &str| -> Option<(u32, u32)> {
-        let (start, count) = token.split_once(',').unwrap_or((token, "1"));
-        Some((start.parse().ok()?, count.parse().ok()?))
-    };
-    let (old_start, old_len) = parse(old)?;
-    let (new_start, new_len) = parse(new)?;
-    Some(HunkHeader {
-        before_hunk_start: old_start,
-        before_hunk_len: old_len,
-        after_hunk_start: new_start,
-        after_hunk_len: new_len,
-    })
 }
 
 /// Splits a contiguous byte range into `\n`-terminated line slices without copying.
@@ -757,7 +738,9 @@ fn jump_button(
             t.text_secondary
         }))
         .on_press(move |s: &mut State, tx: &mut Tx| {
-            if let (Some(model), Some(row)) = (s.huge_diff.as_ref(), target) {
+            if s.huge_diff.is_some()
+                && let Some(row) = target
+            {
                 tx.scroll_to_instant("huge-diff-viewport", 0.0, row as f32 * ROW_HEIGHT);
                 s.status = format!("{label} → row {row}");
             }
@@ -821,24 +804,31 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         let Some(file) = model.files().get(index) else {
             continue;
         };
-        let label = file.path.rsplit('/').next().unwrap_or(&file.path);
+        let label = file
+            .path
+            .rsplit('/')
+            .next()
+            .unwrap_or(&file.path)
+            .to_owned();
         let key = format!("huge-diff-jump-file-{index}");
         jump_index = jump_index.child(
             row()
                 .key(key)
                 .role("button")
-                .label(label)
+                .label(label.as_str())
                 .h(22.0)
                 .px(space::S2)
                 .center_y()
                 .radius(tok::radius::SM)
                 .fill(t.control_off)
                 .border(1.0, t.separator)
-                .child(text(label).font(type_::MONO_CAPTION).color(accent))
+                .child(text(label.as_str()).font(type_::MONO_CAPTION).color(accent))
                 .on_press(move |s: &mut State, tx: &mut Tx| {
-                    if let (Some(model), Some(row)) = (s.huge_diff.as_ref(), target) {
+                    if s.huge_diff.is_some()
+                        && let Some(row) = target
+                    {
                         tx.scroll_to_instant("huge-diff-viewport", 0.0, row as f32 * ROW_HEIGHT);
-                        s.status = format!("Jump: {} (row {row})", label);
+                        s.status = format!("Jump: {label} (row {row})");
                     }
                 }),
         );
