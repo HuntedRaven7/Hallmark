@@ -1223,7 +1223,24 @@ impl AccountStore {
         let state = self.read_state();
         ids.iter()
             .map(|id| {
-                let (grants, origin) = self.base_grants(&state, id);
+                let (base, base_origin) = self.base_grants(&state, id);
+                // Surface rule-level permission overrides so the UI clearly shows
+                // the widest grant an account can receive through a mapping rule.
+                let rule_level = state
+                    .mappings
+                    .iter()
+                    .filter(|rule| rule.account() == id)
+                    .filter_map(AccountMappingRule::permissions)
+                    .max();
+                let (grants, origin) = match rule_level {
+                    Some(level)
+                        if base_origin == PermissionOrigin::Default
+                            || level > PermissionLevel::from_grants(base) =>
+                    {
+                        (level.grants(), PermissionOrigin::Rule)
+                    }
+                    _ => (base, base_origin),
+                };
                 AccountPermissionRow {
                     account_id: id.clone(),
                     forge: id.forge(),

@@ -339,7 +339,10 @@ async fn per_forge_account_scoping_and_permissions() {
     ));
     Mock::given(method("GET"))
         .and(path("/repos/acme/private-tool/pulls"))
-        .and(header("authorization", "Bearer ghu_e2e_bob_example"))
+        .and(header(
+            "authorization",
+            ("authorization", "Bearer ghu_e2e_bob_example"),
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([{"number": 9}])))
         .expect(1)
         .mount(&server)
@@ -417,21 +420,21 @@ async fn unified_inbox_across_four_forges_and_multiple_accounts() {
     mount_etag(
         &github,
         "/user",
-        "Bearer ghu_e2e_alice_example",
+        ("authorization", "Bearer ghu_e2e_alice_example"),
         json!({"login": "alice"}),
     )
     .await;
     mount_etag(
         &github,
         "/user",
-        "Bearer ghu_e2e_bob_example",
+        ("authorization", "Bearer ghu_e2e_bob_example"),
         json!({"login": "bob"}),
     )
     .await;
     mount_etag(
         &github,
         "/repos/acme/widget/pulls",
-        "Bearer ghu_e2e_alice_example",
+        ("authorization", "Bearer ghu_e2e_alice_example"),
         json!([{
             "number": 7,
             "title": "Review requested on GitHub",
@@ -447,7 +450,7 @@ async fn unified_inbox_across_four_forges_and_multiple_accounts() {
     mount_etag(
         &github,
         "/repos/acme/other/pulls",
-        "Bearer ghu_e2e_bob_example",
+        ("authorization", "Bearer ghu_e2e_bob_example"),
         json!([{
             "number": 8,
             "title": "Second GitHub account",
@@ -467,14 +470,14 @@ async fn unified_inbox_across_four_forges_and_multiple_accounts() {
     mount_etag(
         &gitlab,
         "/user",
-        "PRIVATE-TOKEN glpat-e2e-bob-example",
+        ("private-token", "glpat-e2e-bob-example"),
         json!({"username": "bob"}),
     )
     .await;
     mount_etag(
         &gitlab,
         "/projects/team%2Fapp/merge_requests",
-        "PRIVATE-TOKEN glpat-e2e-bob-example",
+        ("private-token", "glpat-e2e-bob-example"),
         json!([
             {
                 "iid": 11,
@@ -505,14 +508,14 @@ async fn unified_inbox_across_four_forges_and_multiple_accounts() {
     mount_etag(
         &forgejo,
         "/user",
-        "token tea-e2e-carol-example",
+        ("authorization", "token tea-e2e-carol-example"),
         json!({"login": "carol"}),
     )
     .await;
     mount_etag(
         &forgejo,
         "/repos/team/site/pulls",
-        "token tea-e2e-carol-example",
+        ("authorization", "token tea-e2e-carol-example"),
         json!([{
             "number": 3,
             "title": "Forgejo review requested",
@@ -530,14 +533,14 @@ async fn unified_inbox_across_four_forges_and_multiple_accounts() {
     mount_etag(
         &gitea,
         "/user",
-        "token tea-e2e-dave-example",
+        ("authorization", "token tea-e2e-dave-example"),
         json!({"login": "dave"}),
     )
     .await;
     mount_etag(
         &gitea,
         "/repos/team/tool/pulls",
-        "token tea-e2e-dave-example",
+        ("authorization", "token tea-e2e-dave-example"),
         json!([{
             "number": 5,
             "title": "Gitea failing CI",
@@ -553,7 +556,7 @@ async fn unified_inbox_across_four_forges_and_multiple_accounts() {
     mount_etag(
         &gitea,
         "/repos/team/tool/statuses/gtsha5",
-        "token tea-e2e-dave-example",
+        ("authorization", "token tea-e2e-dave-example"),
         json!([{"state": "failure", "context": "ci/test"}]),
     )
     .await;
@@ -623,45 +626,65 @@ async fn unified_inbox_across_four_forges_and_multiple_accounts() {
     );
 
     // Second refresh revalidates via If-None-Match and reuses cached bodies.
-    mount_not_modified(&github, "/user", "Bearer ghu_e2e_alice_example").await;
-    mount_not_modified(&github, "/user", "Bearer ghu_e2e_bob_example").await;
+    mount_not_modified(
+        &github,
+        "/user",
+        ("authorization", "Bearer ghu_e2e_alice_example"),
+    )
+    .await;
+    mount_not_modified(
+        &github,
+        "/user",
+        ("authorization", "Bearer ghu_e2e_bob_example"),
+    )
+    .await;
     mount_not_modified(
         &github,
         "/repos/acme/widget/pulls",
-        "Bearer ghu_e2e_alice_example",
+        ("authorization", "Bearer ghu_e2e_alice_example"),
     )
     .await;
     mount_not_modified(
         &github,
         "/repos/acme/other/pulls",
-        "Bearer ghu_e2e_bob_example",
+        ("authorization", "Bearer ghu_e2e_bob_example"),
     )
     .await;
-    mount_not_modified(&gitlab, "/user", "PRIVATE-TOKEN glpat-e2e-bob-example").await;
+    mount_not_modified(&gitlab, "/user", ("private-token", "glpat-e2e-bob-example")).await;
     mount_not_modified(
         &gitlab,
         "/projects/team%2Fapp/merge_requests",
-        "PRIVATE-TOKEN glpat-e2e-bob-example",
+        ("private-token", "glpat-e2e-bob-example"),
     )
     .await;
-    mount_not_modified(&forgejo, "/user", "token tea-e2e-carol-example").await;
+    mount_not_modified(
+        &forgejo,
+        "/user",
+        ("authorization", "token tea-e2e-carol-example"),
+    )
+    .await;
     mount_not_modified(
         &forgejo,
         "/repos/team/site/pulls",
-        "token tea-e2e-carol-example",
+        ("authorization", "token tea-e2e-carol-example"),
     )
     .await;
-    mount_not_modified(&gitea, "/user", "token tea-e2e-dave-example").await;
+    mount_not_modified(
+        &gitea,
+        "/user",
+        ("authorization", "token tea-e2e-dave-example"),
+    )
+    .await;
     mount_not_modified(
         &gitea,
         "/repos/team/tool/pulls",
-        "token tea-e2e-dave-example",
+        ("authorization", "token tea-e2e-dave-example"),
     )
     .await;
     mount_not_modified(
         &gitea,
         "/repos/team/tool/statuses/gtsha5",
-        "token tea-e2e-dave-example",
+        ("authorization", "token tea-e2e-dave-example"),
     )
     .await;
 
@@ -769,10 +792,15 @@ async fn unified_inbox_across_four_forges_and_multiple_accounts() {
 }
 
 /// Mount a 200 JSON response with an `ETag` validator for one path + auth header.
-async fn mount_etag(server: &MockServer, url_path: &str, auth: &str, body: serde_json::Value) {
+async fn mount_etag(
+    server: &MockServer,
+    url_path: &str,
+    auth: (&str, &str),
+    body: serde_json::Value,
+) {
     Mock::given(method("GET"))
         .and(path(url_path))
-        .and(header("authorization", auth))
+        .and(header(auth.0, auth.1))
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_json(body)
@@ -783,10 +811,10 @@ async fn mount_etag(server: &MockServer, url_path: &str, auth: &str, body: serde
 }
 
 /// Mount a 304 Not Modified response for a previously cached path + auth header.
-async fn mount_not_modified(server: &MockServer, url_path: &str, auth: &str) {
+async fn mount_not_modified(server: &MockServer, url_path: &str, auth: (&str, &str)) {
     Mock::given(method("GET"))
         .and(path(url_path))
-        .and(header("authorization", auth))
+        .and(header(auth.0, auth.1))
         .and(header("if-none-match", "\"v1\""))
         .respond_with(ResponseTemplate::new(304))
         .mount(server)
