@@ -18,6 +18,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use hallmark_core::RepoId;
@@ -107,7 +108,7 @@ impl LineAnchorRecord {
 }
 
 /// Per-tab UI selection, scroll and review state (ADR 0006 `SessionTab`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TabState {
     pub session_id: SessionId,
@@ -306,7 +307,10 @@ impl SessionStore {
                     |name| name.to_string_lossy().into_owned(),
                 )),
                 root: relativize_path(&base, &root.to_string_lossy()),
-                repo_id: state.repo_id.as_ref().map(|id| sanitize_repo_id(&base, id)),
+                repo_id: state
+                    .repo_id
+                    .as_ref()
+                    .map(|id| sanitize_repo_id(&base, id.as_str())),
                 worktrees: worktrees.into_iter().collect(),
                 updated_at: unix_now(),
             },
@@ -392,13 +396,7 @@ impl SessionStore {
                 continue;
             }
             dirty |= redact_secrets_in_tab(tab);
-            for mark in &mut tab.review_marks {
-                let path = sanitize_relative_path(&mark.0);
-                if path != mark.0 {
-                    mark.0 = path;
-                    dirty = true;
-                }
-            }
+            dirty |= normalize_marks(&mut tab.review_marks);
             tab.focus_scroll = finite_scroll(tab.focus_scroll);
             tab.lane_scroll = finite_scroll(tab.lane_scroll);
             if let Some(anchor) = &mut tab.selected_anchor {
@@ -1038,9 +1036,19 @@ fn sanitize_tab(tab: &mut TabState) {
     if let Some(anchor) = &mut tab.selected_anchor {
         anchor.path = sanitize_relative_path(&anchor.path);
     }
-    for mark in &mut tab.review_marks {
-        mark.0 = sanitize_relative_path(&mark.0);
-    }
+    normalize_marks(&mut tab.review_marks);
+}
+
+fn normalize_marks(marks: &mut BTreeSet<ReviewMark>) -> bool {
+    let before = std::mem::take(marks);
+    let cleaned: BTreeSet<ReviewMark> = before
+        .iter()
+        .map(|(path, hunk)| (sanitize_relative_path(path), *hunk))
+        .filter(|(path, _)| !path.is_empty())
+        .collect();
+    let changed = cleaned != before;
+    *marks = cleaned;
+    changed
 }
 
 fn sanitize_assignment(assignment: &mut AssignmentRecord) {
