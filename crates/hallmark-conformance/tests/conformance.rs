@@ -34,16 +34,17 @@ struct GitHooks {
 
 impl ConformanceHooks for GitHooks {
     fn before_commit(&self, repo: &RepoId) -> Result<()> {
-        self.backend.stage_all(repo).await.map_err(CoreError::from)
+        block_on(self.backend.stage_all(repo)).map_err(CoreError::from)
     }
 
     fn prepare_undo(&self, repo: &RepoId, root: &Path) -> Result<()> {
         fs::write(root.join(UNDO_FILE), UNDO_CONTENT)
             .map_err(|err| CoreError::Backend(err.to_string()))?;
-        self.backend
-            .discard_file(repo, UNDO_FILE, DiscardApproval::Confirmed)
-            .await
-            .map_err(CoreError::from)?;
+        block_on(
+            self.backend
+                .discard_file(repo, UNDO_FILE, DiscardApproval::Confirmed),
+        )
+        .map_err(CoreError::from)?;
         if root.join(UNDO_FILE).exists() {
             return Err(CoreError::Backend(
                 "git discard did not remove the working-copy file".to_owned(),
@@ -76,10 +77,7 @@ impl ConformanceHooks for JjHooks {
         fs::write(root.join(UNDO_FILE), UNDO_CONTENT)
             .map_err(|err| CoreError::Backend(err.to_string()))?;
         // Force a working-copy snapshot so the op log records this write.
-        self.backend
-            .diff(repo, &ChangeId::new("@"))
-            .await
-            .map(|_| ())
+        block_on(self.backend.diff(repo, &ChangeId::new("@"))).map(|_| ())
     }
 
     fn verify_undo(&self, root: &Path) -> Result<()> {
@@ -148,7 +146,7 @@ async fn git_backend_passes_shared_conformance_suite() {
 
     let backend = GitBackend::new();
     let hooks = GitHooks {
-        backend: backend.clone(),
+        backend: GitBackend::clone(&backend),
     };
     let report = run_all(
         &backend,
@@ -191,7 +189,7 @@ async fn jj_backend_passes_shared_conformance_suite() {
 
     let backend = JjBackend::new().unwrap();
     let hooks = JjHooks {
-        backend: backend.clone(),
+        backend: GitBackend::clone(&backend),
     };
     let report = run_all(
         &backend,
@@ -232,7 +230,7 @@ async fn jj_backend_passes_conformance_with_first_class_conflicts() {
     let fixture = jj_conflict_fixture();
     let backend = JjBackend::new().unwrap();
     let hooks = JjHooks {
-        backend: backend.clone(),
+        backend: GitBackend::clone(&backend),
     };
     let report = run_all(
         &backend,

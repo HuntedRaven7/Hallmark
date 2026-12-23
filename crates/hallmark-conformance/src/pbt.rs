@@ -145,12 +145,15 @@ mod tests {
         #[test]
         fn generated_text_edit_round_trips(edit in text_edit()) {
             prop_assert!(edit.hunk.validate().is_ok());
-            prop_assert_eq!(edit.hunk.apply_to_text(&edit.old).expect("apply"), edit.new);
             prop_assert_eq!(
-                edit.hunk.reversed().apply_to_text(&edit.new).expect("reverse"),
-                edit.old
+                &edit.hunk.apply_to_text(&edit.old).expect("apply"),
+                &edit.new
             );
-            prop_assert_eq!(edit.hunk.reversed().reversed().lines, edit.hunk.lines);
+            prop_assert_eq!(
+                &edit.hunk.reversed().apply_to_text(&edit.new).expect("reverse"),
+                &edit.old
+            );
+            prop_assert_eq!(&edit.hunk.reversed().reversed().lines, &edit.hunk.lines);
         }
     }
 

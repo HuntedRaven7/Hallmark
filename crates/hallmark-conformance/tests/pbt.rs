@@ -11,7 +11,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 
 use hallmark_conformance::pbt;
@@ -103,7 +103,7 @@ fn expected_staged_index(
 /// Map selected change lines from the unstaged hunk onto the staged hunk by
 /// `(kind, text)` pairs so an unstage selection addresses the same edits.
 fn map_selected_lines(from: &Hunk, selected: &BTreeSet<usize>, to: &Hunk) -> BTreeSet<usize> {
-    let mut counts: BTreeMap<(LineKind, &str), usize> = BTreeMap::new();
+    let mut counts: HashMap<(LineKind, &str), usize> = HashMap::new();
     for &index in selected {
         if let Some(line) = from.lines.get(index)
             && line.kind != LineKind::Context
@@ -199,14 +199,20 @@ proptest! {
     #[test]
     fn hunk_patch_and_inverse_round_trip(edit in pbt::text_edit()) {
         prop_assert!(edit.hunk.validate().is_ok());
-        prop_assert_eq!(edit.hunk.apply_to_text(&edit.old).expect("apply hunk"), edit.new);
         prop_assert_eq!(
-            edit.hunk.reversed().apply_to_text(&edit.new).expect("apply inverse"),
-            edit.old
+            &edit.hunk.apply_to_text(&edit.old).expect("apply hunk"),
+            &edit.new
         );
-        prop_assert_eq!(edit.hunk.reversed().reversed().lines, edit.hunk.lines);
-        prop_assert_eq!(edit.hunk.old_lines(), edit.old_lines);
-        prop_assert_eq!(edit.hunk.new_lines(), edit.new_lines);
+        prop_assert_eq!(
+            &edit.hunk
+                .reversed()
+                .apply_to_text(&edit.new)
+                .expect("apply inverse"),
+            &edit.old
+        );
+        prop_assert_eq!(&edit.hunk.reversed().reversed().lines, &edit.hunk.lines);
+        prop_assert_eq!(edit.hunk.old_lines(), edit.old_lines.iter().map(String::as_str).collect::<Vec<_>>());
+        prop_assert_eq!(edit.hunk.new_lines(), edit.new_lines.iter().map(String::as_str).collect::<Vec<_>>());
         prop_assert_eq!(edit.hunk.additions() + edit.hunk.deletions() > 0, edit.old != edit.new);
     }
 
@@ -240,10 +246,10 @@ proptest! {
         let old = pbt::render_content(&old_lines, spec.line_ending, spec.no_newline_at_eof);
         let new = pbt::render_content(&new_lines, spec.line_ending, spec.no_newline_at_eof);
         if !old_lines.is_empty() || !new_lines.is_empty() {
-            prop_assert_eq!(hunk.apply_to_text(&old).expect("apply parsed hunk"), new);
+            prop_assert_eq!(&hunk.apply_to_text(&old).expect("apply parsed hunk"), &new);
             prop_assert_eq!(
-                hunk.reversed().apply_to_text(&new).expect("reverse parsed hunk"),
-                old
+                &hunk.reversed().apply_to_text(&new).expect("reverse parsed hunk"),
+                &old
             );
         }
         let stats = diff.stats();
@@ -276,7 +282,7 @@ proptest! {
         let diff = block_on(backend.unstaged_diff(&id)).expect("unstaged diff");
         prop_assert!(diff.validate().is_ok());
         let file = diff.file("f.txt").expect("file diff");
-        prop_assert_eq!(file.hunks.len(), 1, "expected single hunk for {edit:?}");
+        prop_assert_eq!(file.hunks.len(), 1, "expected single hunk for {:?}", edit);
         let hunk = &file.hunks[0];
 
         let (selection, expected_index) = match selection_kind {
@@ -502,7 +508,7 @@ proptest! {
         let backend = JjBackend::new().expect("jj backend");
         let id = block_on(backend.open(fixture.repo())).expect("open jj").id;
         let conflicts = block_on(backend.conflicts(&id, &ChangeId::new("@"))).expect("conflicts");
-        prop_assert_eq!(conflicts.len(), 1, "expected one conflict: {conflicts:?}");
+        prop_assert_eq!(conflicts.len(), 1, "expected one conflict: {:?}", conflicts);
         let conflict = &conflicts[0];
         prop_assert_eq!(conflict.path, "shared.txt");
         prop_assert_eq!(conflict.base.as_deref(), Some(base.as_str()));
