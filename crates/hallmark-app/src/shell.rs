@@ -430,10 +430,9 @@ pub fn state_from_args() -> State {
         i += 1;
     }
     let mut state = match repo {
-        Some(path) => State::open_repo(Path::new(&path)).unwrap_or_else(|err| {
-            let mut fallback = State::default();
-            fallback.status = format!("Could not open repository: {err}");
-            fallback
+        Some(path) => State::open_repo(Path::new(&path)).unwrap_or_else(|err| State {
+            status: format!("Could not open repository: {err}"),
+            ..State::default()
         }),
         None => State::default(),
     };

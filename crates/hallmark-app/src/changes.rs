@@ -346,10 +346,9 @@ impl ChangesState {
         if self
             .selected_entry()
             .is_none_or(|entry| entry.section != section)
+            && let Some(index) = self.entries.iter().position(|e| e.section == section)
         {
-            if let Some(index) = self.entries.iter().position(|e| e.section == section) {
-                self.selected = index;
-            }
+            self.selected = index;
         }
     }
 
