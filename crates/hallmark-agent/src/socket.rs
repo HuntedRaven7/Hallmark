@@ -20,6 +20,7 @@ use crate::token::{LoopbackConfig, LoopbackEndpoint, TokenStore};
 const ACCEPT_POLL: Duration = Duration::from_secs(2);
 /// Longer bound for Windows `ConnectNamedPipe` to avoid frequent cancellation of
 /// overlapped connects while still guaranteeing eventual termination.
+#[cfg(windows)]
 const PIPE_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Bounded wait for the accept task to exit during `LoopbackServer::shutdown`.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
