@@ -928,7 +928,7 @@ mod tests {
                 pr(PrSpec {
                     number: 51,
                     head: "child",
-                    base: "base",
+                    base: "alice/widget:base",
                     state: ReviewState::Open,
                     source_repo: Some("alice/widget"),
                     base_sha: Some("sha_base"),
