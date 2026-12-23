@@ -78,7 +78,9 @@ fn remote() -> Remote {
 async fn mount_lists(server: &MockServer, open: ResponseTemplate, merged: ResponseTemplate) {
     let auth = format!("Bearer {EXAMPLE_TOKEN}");
     let empty = ResponseTemplate::new(200).set_body_json(json!([]));
-    for (state, reply) in [("open", open), ("draft", empty.clone()), ("merged", merged)] {
+    // GitHub's REST PR list uses `state=closed` for both closed and merged PRs;
+    // `list_pull_requests` then filters by the normalized ReviewState.
+    for (state, reply) in [("open", open), ("draft", empty.clone()), ("closed", merged)] {
         Mock::given(method("GET"))
             .and(path("/repos/acme/widget/pulls"))
             .and(query_param("state", state))

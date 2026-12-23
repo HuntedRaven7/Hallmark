@@ -804,9 +804,15 @@ impl StackOps {
             }
             Err(GitError::CommandFailed { stdout, stderr, .. }) => {
                 let output = crate::commit::combine_output(&stdout, &stderr);
+                // Read unmerged paths before aborting the rebase; `--abort` clears them.
+                let mut files = self.conflicted_files(root).await;
                 let _ = self.pool.git(["rebase", "--abort"], root).await;
                 self.restore_head(root, original_head.as_deref()).await;
-                let files = self.conflicted_files(root).await;
+                for path in conflict_paths_from_output(&output) {
+                    if !files.contains(&path) {
+                        files.push(path);
+                    }
+                }
                 let err = if !files.is_empty() || output.to_ascii_lowercase().contains("conflict") {
                     StackError::Conflicts {
                         branch,
@@ -990,6 +996,17 @@ fn require_approval(approval: RestackApproval, action: &str) -> Result<(), Stack
     }
 }
 
+fn conflict_paths_from_output(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let rest = line.split_once("Merge conflict in ")?.1;
+            let path = rest.trim();
+            (!path.is_empty()).then(|| path.to_owned())
+        })
+        .collect()
+}
+
 async fn git_output(
     pool: &ProcessPool,
     root: &Path,
@@ -1117,6 +1134,15 @@ mod tests {
             build_local_stack_graph(&cyclic),
             Err(StackError::Cycle(_))
         ));
+    }
+
+    #[test]
+    fn conflict_paths_are_parsed_from_rebase_output() {
+        let output = "Auto-merging shared.txt\nCONFLICT (content): Merge conflict in shared.txt\nerror: could not apply abc123\n";
+        assert_eq!(
+            conflict_paths_from_output(output),
+            vec!["shared.txt".to_owned()]
+        );
     }
 
     #[test]
