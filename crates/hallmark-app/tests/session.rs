@@ -106,12 +106,12 @@ fn git_sessions_from_branches_pr_checkout_and_worktrees_never_discard_work() {
         .expect("push main");
 
     // A second branch pushed to origin becomes the PR head.
-    repo.create_branch("feature/pr").expect("create branch");
-    repo.checkout("feature/pr").expect("checkout branch");
+    repo.create_branch("feature-pr").expect("create branch");
+    repo.checkout("feature-pr").expect("checkout branch");
     repo.write_text("src/lib.rs", "pub fn feature() {}\n")
         .expect("write feature");
     repo.commit_all("feature").expect("commit feature");
-    repo.git(["push", "-q", "-u", "origin", "feature/pr"])
+    repo.git(["push", "-q", "-u", "origin", "feature-pr"])
         .expect("push feature");
     repo.checkout("main").expect("back to main");
 
@@ -121,10 +121,10 @@ fn git_sessions_from_branches_pr_checkout_and_worktrees_never_discard_work() {
     let manager = PrCheckoutManager::new(backend.pool().clone());
     let pr_worktree = fixture.root().join("pr-worktree");
     let spec = PrCheckoutSpec::new(7, pr_worktree.as_path())
-        .head(PrHeadSource::remote_branch("feature/pr"))
+        .head(PrHeadSource::remote_branch("feature-pr"))
         .editable(false);
     let checkout = block_on(manager.checkout(repo.path(), &spec)).expect("PR checkout");
-    let detail = pr_detail(7, "feature/pr", checkout.head.as_str());
+    let detail = pr_detail(7, "feature-pr", checkout.head.as_str());
 
     // Dirty isolated worktree for an agent task, and unassigned changes in the main tree.
     let agent_worktree = fixture.root().join("agent-worktree");
@@ -165,7 +165,7 @@ fn git_sessions_from_branches_pr_checkout_and_worktrees_never_discard_work() {
             repo_id.clone(),
             branches
                 .iter()
-                .find(|b| b.name == "feature/pr")
+                .find(|b| b.name == "feature-pr")
                 .expect("feature branch"),
             NOW,
         ))
@@ -251,12 +251,12 @@ fn git_sessions_from_branches_pr_checkout_and_worktrees_never_discard_work() {
         .expect("worktree list")
         .stdout;
     assert!(
-        worktree_list.contains("feature/pr"),
+        worktree_list.contains("feature-pr"),
         "PR branch worktree lost"
     );
     assert!(worktree_list.contains("agent/fix"), "agent worktree lost");
     assert_eq!(
-        repo.git(["rev-parse", "--verify", "refs/heads/feature/pr"])
+        repo.git(["rev-parse", "--verify", "refs/heads/feature-pr"])
             .expect("branch ref")
             .stdout_trimmed(),
         checkout.head.as_str()
