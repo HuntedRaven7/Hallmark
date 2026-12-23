@@ -73,7 +73,7 @@ fn changes_view_renders_statuses_binary_and_large_files_in_headless_png() {
         "untracked",
         "binary",
         "large",
-        "renamed from old_name.txt",
+        "← old_name.txt",
     ] {
         tree.assert_any_text(text).expect("status text present");
     }
@@ -124,25 +124,37 @@ fn changes_keyboard_stage_unstage_discard_and_undo_against_real_git() {
     // alt+s stages the selected file (a.txt).
     let mut stage = InputScript::new();
     stage.step(json!({"t": 0.1, "type": "key", "name": "s", "alt": true}));
-    repo_env(app(), &repo)
+    let staged_run = repo_env(app(), &repo)
         .run_script(&stage, &root.join("stage"))
         .expect("stage capture");
     assert!(
         repo.status().expect("status").contains("M  a.txt"),
-        "alt+s did not stage a.txt: {:?}",
-        repo.status().expect("status")
+        "alt+s did not stage a.txt: {:?} (status: {:?})",
+        repo.status().expect("status"),
+        staged_run
+            .tree()
+            .expect("stage tree")
+            .text_for_key("view-status")
     );
 
     // alt+u unstages it again.
     let mut unstage = InputScript::new();
     unstage.step(json!({"t": 0.1, "type": "key", "name": "u", "alt": true}));
-    repo_env(app(), &repo)
+    let unstaged_run = repo_env(app(), &repo)
         .run_script(&unstage, &root.join("unstage"))
         .expect("unstage capture");
     assert!(
         repo.status().expect("status").contains(" M a.txt"),
-        "alt+u did not unstage a.txt: {:?}",
-        repo.status().expect("status")
+        "alt+u did not unstage a.txt: {:?} (status: {:?}, notice: {:?})",
+        repo.status().expect("status"),
+        unstaged_run
+            .tree()
+            .expect("unstage tree")
+            .text_for_key("view-status"),
+        unstaged_run
+            .tree()
+            .expect("unstage tree")
+            .text_for_key("changes-notice-text")
     );
 
     // alt+d asks for confirmation; alt+y confirms and creates an undo snapshot.
