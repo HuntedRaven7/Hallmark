@@ -16,6 +16,10 @@ finish-args:
   - --talk-name=org.freedesktop.secrets
   - --socket=session-bus
 build-options:
+  # Nightly builds fetch rustup + crates.io + the pinned Rune dev rev during
+  # the build; Flathub submission should vendor sources instead (no network).
+  build-args:
+    - --share=network
   env:
     CARGO_HOME: /run/build/hallmark/cargo
     RUSTUP_HOME: /run/build/hallmark/rustup
