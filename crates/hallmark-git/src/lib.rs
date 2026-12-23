@@ -14,6 +14,7 @@
 //! | [`partial_stage`] | Hunk- and line-level staging via `git apply --cached` on synthesized patches |
 //! | [`paths`] | Cross-platform path normalization and repository ids |
 //! | [`process`] | Bounded `git` CLI process pool, cancellation and progress streaming |
+//! | [`rebase_ops`] | Scripted rebase todo reorder/squash, ordered cherry-pick, conflicts and undo |
 //! | [`repos`] | Open/init/clone, add many, recent list, quick switcher, worktrees |
 //! | [`staging`] | Whole-file stage/unstage/stage all, confirmed discard, undo snapshots |
 //! | [`stash`] | Branch-tied automatic stashing, conflict surfacing and safety backups |
@@ -37,6 +38,7 @@ pub mod history;
 pub mod partial_stage;
 pub mod paths;
 pub mod process;
+pub mod rebase_ops;
 pub mod repos;
 pub mod stacked;
 pub mod staging;
@@ -63,6 +65,10 @@ pub use error::{GitError, Result};
 pub use partial_stage::{PartialStaging, diff_args};
 pub use process::{
     CancelToken, CommandOutput, CommandSpec, ProcessPool, ProcessPoolConfig, ProcessTicket,
+};
+pub use rebase_ops::{
+    CherryPickOutcome, CherryPickPreview, CommitInfo, EmptyCommitPolicy, HistoryRewriteError,
+    PublishedApproval, RewriteKind, RewriteOutcome, RewritePreview, UndoRecord,
 };
 pub use repos::{
     AddOutcome, CloneOptions, CloneProgress, CloneStage, MatchField, RecentRepo, RepoMatch,
