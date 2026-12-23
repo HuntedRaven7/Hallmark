@@ -1676,6 +1676,7 @@ dependencies = [
  "gix",
  "hallmark-core",
  "hallmark-git",
+ "hallmark-jj",
  "hallmark-review",
  "hallmark-test",
  "proptest",

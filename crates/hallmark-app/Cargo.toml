@@ -22,6 +22,7 @@ release-tooling = ["rune/tooling"]
 gix.workspace = true
 hallmark-core.workspace = true
 hallmark-git.workspace = true
+hallmark-jj.workspace = true
 hallmark-review.workspace = true
 rune.workspace = true
 serde_json.workspace = true
