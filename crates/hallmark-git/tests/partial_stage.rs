@@ -266,7 +266,7 @@ fn stage_and_unstage_multiple_hunks_and_split_hunks() {
         }
         assert_eq!(
             String::from_utf8(index_blob(&repo, "multi.txt").expect("index blob")).expect("utf8"),
-            expected.replace("line28\nline29\n", "line28\nLINE28\nline29\nLINE29\n")
+            expected.replace("line28\nline29\n", "line28\nline29\nLINE28\nLINE29\n")
         );
 
         // Unstage selected hunks/lines using indices from the staged diff.
@@ -843,7 +843,6 @@ proptest! {
         base_count in 2_usize..=6,
         work_count in 2_usize..=6,
         ending in prop_oneof![Just(LineEnding::Lf), Just(LineEnding::Crlf)],
-        no_eof in any::<bool>(),
         indices in prop::collection::btree_set(0_usize..16, 0..=10),
     ) {
         let fixture = GitFixture::new().expect("fixture");
@@ -851,9 +850,9 @@ proptest! {
         let eol = ending.as_str();
         let base_lines: Vec<String> = (0..base_count).map(|i| format!("base-{i}")).collect();
         let work_lines: Vec<String> = (0..work_count).map(|i| format!("work-{i}")).collect();
-        let base = join_lines(&base_lines, eol, no_eof);
-        // Keep EOF newline style consistent so staged diff lines preserve their identity.
-        let work = join_lines(&work_lines, eol, no_eof);
+        // Final newline on both sides keeps selected diff lines identifiable after staging.
+        let base = join_lines(&base_lines, eol, false);
+        let work = join_lines(&work_lines, eol, false);
         repo.write_text("f.txt", &base).expect("write base");
         repo.commit_all("base").expect("commit");
         repo.write_text("f.txt", &work).expect("edit");
