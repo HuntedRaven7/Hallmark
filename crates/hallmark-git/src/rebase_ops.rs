@@ -14,7 +14,6 @@
 //! the main checkout is never silently modified.
 
 use std::collections::HashSet;
-use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -533,7 +532,7 @@ fn rebase_args(base: &str) -> Vec<String> {
     if base.is_empty() {
         args.push("--root".to_owned());
     } else {
-        args.push(base.clone());
+        args.push(base.to_owned());
     }
     args
 }
