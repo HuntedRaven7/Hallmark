@@ -41,12 +41,12 @@ jobs:
       - name: Run milestone E2E suite
         shell: bash
         env:
-          HALLMARK_E2E_OUT: e2e-artifacts
+          HALLMARK_E2E_OUT: ${{ github.workspace }}/e2e-artifacts
         run: cargo test -p hallmark-app --test e2e --locked -- --nocapture
       - name: Validate captured PNGs and element trees
         shell: bash
         env:
-          HALLMARK_E2E_OUT: e2e-artifacts
+          HALLMARK_E2E_OUT: ${{ github.workspace }}/e2e-artifacts
         run: python3 scripts/e2e/check_snapshots.py "$HALLMARK_E2E_OUT"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -76,7 +76,7 @@ jobs:
         shell: bash
         env:
           HALLMARK_UPDATE_SNAPSHOTS: "1"
-          HALLMARK_E2E_OUT: e2e-artifacts
+          HALLMARK_E2E_OUT: ${{ github.workspace }}/e2e-artifacts
         run: cargo test -p hallmark-app --test e2e --locked -- --nocapture
       - uses: actions/upload-artifact@v4
         with:
