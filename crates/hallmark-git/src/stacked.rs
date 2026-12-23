@@ -308,6 +308,18 @@ pub fn build_local_stack_graph(input: &StackTopology) -> Result<LocalStackGraph,
         }
     }
 
+    // Reject cycles introduced by explicit links, even when one endpoint is the trunk.
+    for start in explicit.keys() {
+        let mut seen = BTreeSet::new();
+        let mut current = start.clone();
+        while let Some(parent) = explicit.get(&current) {
+            if !seen.insert(current.clone()) {
+                return Err(StackError::Cycle(current));
+            }
+            current = parent.clone();
+        }
+    }
+
     // Closest ancestor by commit distance, deterministic tie-breaking.
     let mut candidates: BTreeMap<String, Vec<AncestryEdge>> = BTreeMap::new();
     for edge in &input.ancestry {
@@ -1098,7 +1110,7 @@ mod tests {
             vec!["main", "stack/0", "stack/1", "stack/2"]
         );
         assert_eq!(stack.branches[2].depth, 2);
-        assert_eq!(stack.branches[2].base.as_deref(), Some("stack/1"));
+        assert_eq!(stack.branches[3].base.as_deref(), Some("stack/1"));
         assert_eq!(graph.links.len(), 3);
         assert_eq!(graph.render().lines().count(), 4);
         assert!(graph.render().contains("└─ stack/2"));
@@ -1172,10 +1184,10 @@ mod tests {
             let mut explicit_links = Vec::new();
             let mut expected_parent: BTreeMap<String, String> = BTreeMap::new();
             for (index, pick) in parent_indices.iter().enumerate() {
-                let parent = if *pick == 0 {
+                let parent = if *pick == 0 || index == 0 {
                     "main".to_owned()
                 } else {
-                    format!("b{}", (*pick - 1).min(index))
+                    format!("b{}", (*pick - 1) % index)
                 };
                 let name = format!("b{index}");
                 let mut ancestor = parent.clone();
