@@ -7,7 +7,6 @@
 use std::path::Path;
 
 use hallmark_app::diff_view::{DiffRow, DiffViewerState};
-use hallmark_core::VcsBackend;
 use hallmark_git::{GitBackend, process::block_on, stash::AutoStashOptions};
 use hallmark_test::git::{GitFixture, GitRepo, MergeOutcome};
 use hallmark_test::headless::{InputScript, assert_png_diff, assert_png_eq};
@@ -242,8 +241,7 @@ fn m1_file_hunk_line_staging() {
     // Use the app's exact DiffViewerState row layout to find the added line's virtual row key.
     repo.unstage_all().expect("reset index for line scenario");
     let backend = GitBackend::new();
-    let repo_id = block_on(backend.open(repo.path())).expect("open repo").id;
-    let diff = block_on(backend.partial_staging().unstaged_diff(&repo_id))
+    let diff = block_on(backend.partial_staging().unstaged_diff(repo.path()))
         .expect("normalized unstaged diff");
     let viewer = DiffViewerState::new(diff);
     let added_row = (0..viewer.row_count()).find(|&i| {
