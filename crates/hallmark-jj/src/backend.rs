@@ -10,18 +10,20 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use hallmark_core::{
     Author, Bookmark, Branch, CapabilitySet, Change, ChangeId, ChangeKind, ChangeStatus, CommitId,
-    Conflict, ConflictResolution, CoreError, Diff, HunkSelection, Operation, OperationId,
-    OperationKind, RefName, Repo, RepoId, Result, VcsBackend, VcsCapabilities, VcsCapability,
-    VcsKind, Worktree, WorktreeId, WorktreeStatus, require_vcs,
+    Conflict, ConflictResolution, CoreError, Diff, HunkSelection, Operation, OperationId, RefName,
+    Repo, RepoId, Result, VcsBackend, VcsCapabilities, VcsCapability, VcsKind, Worktree,
+    WorktreeId, WorktreeStatus, require_vcs,
 };
 use serde::Deserialize;
 
+use crate::bookmarks::{bookmark_from_ref, check_bookmark_name, check_remote_name};
 use crate::cli::JjCli;
 use crate::conflict;
 use crate::detect::{self, ColocationApproval, DetectionReport};
 use crate::diff::{DiffEntry, parse_git_diff};
 use crate::gix_reads;
 use crate::template;
+use crate::undo::{OperationRow, map_operation};
 use crate::version::VersionCheck;
 
 /// Opt-in Jujutsu backend.
@@ -73,7 +75,7 @@ impl JjBackend {
     }
 
     /// Resolve a [`RepoId`] to an existing jj workspace root.
-    fn root_of(&self, repo: &RepoId) -> Result<PathBuf> {
+    pub(crate) fn root_of(&self, repo: &RepoId) -> Result<PathBuf> {
         let path = Path::new(repo.as_str());
         let root = detect::find_jj_root(path).ok_or_else(|| CoreError::NotFound {
             kind: "repository",
@@ -104,7 +106,7 @@ impl JjBackend {
         })
     }
 
-    fn check_rev(rev: &str) -> Result<&str> {
+    pub(crate) fn check_rev(rev: &str) -> Result<&str> {
         let rev = if rev.is_empty() { "@" } else { rev };
         if rev.starts_with('-') || rev.contains('\0') || rev.contains('\n') {
             return Err(CoreError::Backend(format!(
@@ -183,61 +185,6 @@ impl JjBackend {
         self.cli.write(&root, &["git", "export"])?;
         Ok(())
     }
-
-    /// Create a bookmark at `rev` (defaults to `@`).
-    pub async fn create_bookmark(
-        &self,
-        repo: &RepoId,
-        name: &str,
-        rev: Option<&str>,
-    ) -> Result<Bookmark> {
-        self.require_version()?;
-        check_bookmark_name(name)?;
-        let root = self.root_of(repo)?;
-        let mut args = vec!["bookmark", "create", name];
-        let rev_arg;
-        if let Some(rev) = rev {
-            rev_arg = Self::check_rev(rev)?.to_owned();
-            args.push("-r");
-            args.push(&rev_arg);
-        }
-        self.cli.write(&root, &args)?;
-        self.bookmarks(repo)
-            .await?
-            .into_iter()
-            .find(|b| b.name == name && b.remote.is_none())
-            .ok_or_else(|| CoreError::NotFound {
-                kind: "bookmark",
-                id: name.to_owned(),
-            })
-    }
-
-    /// Move an existing local bookmark to `rev`.
-    pub async fn move_bookmark(&self, repo: &RepoId, name: &str, rev: &str) -> Result<()> {
-        self.require_version()?;
-        check_bookmark_name(name)?;
-        let root = self.root_of(repo)?;
-        let rev = Self::check_rev(rev)?.to_owned();
-        self.cli
-            .write(&root, &["bookmark", "move", name, "-r", &rev])?;
-        Ok(())
-    }
-
-    /// Delete a local bookmark.
-    pub async fn delete_bookmark(&self, repo: &RepoId, name: &str) -> Result<()> {
-        self.require_version()?;
-        check_bookmark_name(name)?;
-        let root = self.root_of(repo)?;
-        self.cli.write(&root, &["bookmark", "delete", name])?;
-        Ok(())
-    }
-}
-
-fn check_bookmark_name(name: &str) -> Result<()> {
-    if name.is_empty() || name.starts_with('-') || name.contains(char::is_whitespace) {
-        return Err(CoreError::Backend(format!("invalid bookmark name: {name}")));
-    }
-    Ok(())
 }
 
 #[async_trait]
@@ -497,22 +444,10 @@ impl VcsBackend for JjBackend {
     }
 
     async fn undo(&self, repo: &RepoId, op: Option<&OperationId>) -> Result<Operation> {
-        self.require_version()?;
-        let root = self.root_of(repo)?;
         match op {
-            Some(id) => {
-                let id = Self::check_rev(id.as_str())?.to_owned();
-                self.cli.write(&root, &["op", "restore", &id])?;
-            }
-            None => {
-                self.cli.write(&root, &["undo"])?;
-            }
+            Some(id) => self.restore_to_operation(repo, id).await,
+            None => self.undo_last(repo).await,
         }
-        self.operations(repo, 1)
-            .await?
-            .into_iter()
-            .next()
-            .ok_or_else(|| CoreError::Backend("jj undo did not create an operation".to_owned()))
     }
 
     async fn resolve_conflict(
@@ -574,16 +509,9 @@ impl VcsBackend for JjBackend {
     }
 
     async fn push(&self, repo: &RepoId, target: &RefName, remote: &str) -> Result<()> {
-        self.require_version()?;
-        check_bookmark_name(remote)?;
-        let root = self.root_of(repo)?;
-        let bookmark = target.short_name().to_owned();
-        check_bookmark_name(&bookmark)?;
-        self.cli.write(
-            &root,
-            &["git", "push", "--remote", remote, "--bookmark", &bookmark],
-        )?;
-        Ok(())
+        check_remote_name(remote)?;
+        let bookmark = bookmark_from_ref(target)?;
+        self.push_bookmark(repo, &bookmark, Some(remote)).await
     }
 
     async fn fetch(&self, repo: &RepoId, remote: &str) -> Result<()> {
@@ -636,22 +564,6 @@ struct BookmarkRow {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-struct OperationRow {
-    id: String,
-    description: String,
-    #[serde(default)]
-    attributes: String,
-    #[serde(default)]
-    user: String,
-    #[serde(default)]
-    timestamp: String,
-    #[serde(default)]
-    parents: Vec<String>,
-    #[serde(default)]
-    snapshot: bool,
-}
-
-#[derive(Clone, Debug, Deserialize)]
 struct WorkspaceRow {
     name: String,
     #[serde(default)]
@@ -660,65 +572,4 @@ struct WorkspaceRow {
     change_id: String,
     #[serde(default)]
     root: String,
-}
-
-/// Map an `jj op log` entry onto the shared [`Operation`] type, including op-log
-/// DAG parents and a plain-language `OperationKind`.
-fn map_operation(row: OperationRow) -> Operation {
-    let text = format!(
-        "{} {}",
-        row.description.to_ascii_lowercase(),
-        row.attributes.to_ascii_lowercase()
-    );
-    let kind = if row.snapshot {
-        OperationKind::Commit
-    } else if text.contains("undo") {
-        OperationKind::Undo
-    } else if text.contains("redo") {
-        OperationKind::Redo
-    } else if text.contains("op restore") || text.contains("restore to") {
-        OperationKind::Restore
-    } else if text.contains("rebase") {
-        OperationKind::Rebase
-    } else if text.contains("squash") {
-        OperationKind::Squash
-    } else if text.contains("split") {
-        OperationKind::Split
-    } else if text.contains("absorb") {
-        OperationKind::Absorb
-    } else if text.contains("bookmark") {
-        OperationKind::BookmarkMove
-    } else if text.contains("git push") {
-        OperationKind::Push
-    } else if text.contains("git fetch") || text.contains("git import") {
-        OperationKind::Fetch
-    } else if text.contains("conflict") {
-        OperationKind::ConflictResolve
-    } else if text.contains("workspace") {
-        OperationKind::WorktreeAdd
-    } else {
-        OperationKind::Commit
-    };
-    let author = if row.user.is_empty() {
-        None
-    } else if let Some((name, email)) = row.user.split_once('<') {
-        Some(Author {
-            name: name.trim().to_owned(),
-            email: email.trim_end_matches('>').trim().to_owned(),
-        })
-    } else {
-        Some(Author {
-            name: row.user.clone(),
-            email: String::new(),
-        })
-    };
-    Operation {
-        id: OperationId::new(row.id),
-        kind,
-        description: row.description,
-        timestamp: row.timestamp.parse::<i64>().unwrap_or(0),
-        author,
-        affected: Vec::new(),
-        parents: row.parents.into_iter().map(OperationId::new).collect(),
-    }
 }

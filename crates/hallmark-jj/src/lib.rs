@@ -10,6 +10,9 @@
 //! | [`detect`] | Read-only `.jj/` detection, opt-in colocation prompt and approval |
 //! | [`diff`] | `jj diff --git` → shared `Diff` parser |
 //! | [`gix_reads`] | `gix` reads of colocated Git remotes/HEAD, `jj` CLI fallback |
+//! | [`bookmarks`] | Bookmark create/move/delete/track/push and UI command model |
+//! | [`history_edit`] | Split (file/hunk/line), squash and absorb |
+//! | [`undo`] | Plain-language operation-log undo and restore-to |
 //! | [`template`] | jj 0.48.0 JSON templates for all read paths |
 //! | [`version`] | `jj` binary version detection and minimum version enforcement |
 //!
@@ -18,20 +21,26 @@
 #![forbid(unsafe_code)]
 
 pub mod backend;
+pub mod bookmarks;
 pub mod cli;
 pub mod conflict;
 pub mod conformance;
 pub mod detect;
 pub mod diff;
 pub mod gix_reads;
+pub mod history_edit;
 pub mod template;
+pub mod undo;
 pub mod version;
 
 pub use backend::JjBackend;
+pub use bookmarks::{BookmarkCommand, BookmarkCommandResult, BookmarkView};
 pub use cli::JjCli;
 pub use detect::{
     ColocationApproval, ColocationPrompt, DetectionReport, find_git_root, find_jj_root,
 };
+pub use history_edit::{AbsorbRequest, SplitRequest, SplitResult, SplitSelection, SquashRequest};
+pub use undo::UndoEntry;
 pub use version::{JjVersion, MIN_JJ_VERSION, VersionCheck};
 
 /// Name of this crate, useful for diagnostics and capability reporting.
