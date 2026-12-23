@@ -1214,7 +1214,7 @@ fn render_row(s: &State, i: usize) -> El {
             // Non-color cues: explicit sign glyph and High Contrast hatching in the gutter
             // (#140), plus opaque fill + outline ring for changed words.
             let gutter =
-                crate::contrast::diff_gutter(sign, old_line, new_line, marker, high_contrast);
+                crate::contrast::diff_gutter(*sign, *old_line, *new_line, marker, high_contrast);
             let mut text_el = text(display.as_str())
                 .font(type_::MONO_CAPTION)
                 .color(color);
@@ -1223,7 +1223,7 @@ fn render_row(s: &State, i: usize) -> El {
             }
             for &(start, end) in highlights {
                 if let Some(highlight) =
-                    crate::contrast::word_highlight(&tokens, start as usize..end as usize, sign)
+                    crate::contrast::word_highlight(&tokens, start as usize..end as usize, *sign)
                 {
                     text_el = text_el.text_highlight(highlight);
                 }

@@ -445,7 +445,7 @@ pub fn diff_gutter(
 }
 
 /// Non-color cue for a word-level highlight.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WordCue {
     /// Outline width (points) drawn inside the opaque word fill.
     pub ring_width: f32,
