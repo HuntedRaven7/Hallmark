@@ -349,7 +349,6 @@ impl Session {
         now: i64,
     ) -> Self {
         let mut session = Self::from_pr_detail(repo_id, detail, now);
-        session.approve_pr_checkout();
         if let Some(lane) = session.lanes.first_mut() {
             lane.ref_name = checkout
                 .worktree
@@ -360,6 +359,7 @@ impl Session {
             lane.worktree_id = Some(checkout.worktree.id.clone());
             lane.worktree_path = Some(checkout.worktree.path.clone());
         }
+        session.approve_pr_checkout();
         session
     }
 
