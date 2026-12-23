@@ -347,7 +347,7 @@ pub fn parse_unified_hunks(patch: &str) -> Vec<hallmark_core::Hunk> {
                     current = Some(HunkBuilder {
                         old_start,
                         new_start,
-                        header: format!("@@ {ranges} @@{context}"),
+                        header: format!("@@ {} @@{}", ranges.trim(), context.trim_end()),
                         lines: Vec::new(),
                     });
                 }
