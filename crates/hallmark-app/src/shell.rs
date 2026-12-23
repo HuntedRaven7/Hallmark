@@ -11,7 +11,7 @@ use rune::{
 use crate::State;
 use crate::changes;
 use crate::command::{Command, CommandId, CommandRegistry, SearchHit};
-use crate::{diff_view, history, pre_push};
+use crate::{diff_view, history, huge_diff, pre_push};
 
 /// The active view in the main pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -404,6 +404,9 @@ pub fn state_from_args() -> State {
     let args: Vec<String> = std::env::args().collect();
     let mut repo = std::env::var("HALLMARK_REPO").ok();
     let mut view = std::env::var("HALLMARK_VIEW").ok();
+    let mut huge_diff_lines = std::env::var("HALLMARK_HUGE_DIFF")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok());
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -419,11 +422,23 @@ pub fn state_from_args() -> State {
                     i += 1;
                 }
             }
+            "--hallmark-huge-diff" => {
+                if let Some(value) = args.get(i + 1) {
+                    huge_diff_lines = value.parse::<usize>().ok();
+                    i += 1;
+                }
+            }
             other if other.starts_with("--hallmark-repo=") => {
                 repo = Some(other.trim_start_matches("--hallmark-repo=").to_owned());
             }
             other if other.starts_with("--hallmark-view=") => {
                 view = Some(other.trim_start_matches("--hallmark-view=").to_owned());
+            }
+            other if other.starts_with("--hallmark-huge-diff=") => {
+                huge_diff_lines = other
+                    .trim_start_matches("--hallmark-huge-diff=")
+                    .parse::<usize>()
+                    .ok();
             }
             _ => {}
         }
@@ -436,6 +451,10 @@ pub fn state_from_args() -> State {
         }),
         None => State::default(),
     };
+    if let Some(lines) = huge_diff_lines {
+        state.huge_diff = Some(huge_diff::generated(lines));
+        state.title = format!("Hallmark — Huge diff ({lines} rows)");
+    }
     if let Some(view_name) = view.as_deref() {
         state.view = match view_name {
             "review" => ViewId::Review,
@@ -642,6 +661,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let main_body = match s.view {
         ViewId::Keymap => keymap_view(s, &t, accent),
         ViewId::History => history::view(s, cx),
+        ViewId::Changes if s.huge_diff.is_some() => huge_diff::view(s, cx),
         ViewId::Changes => changes::view(s, cx),
         ViewId::Review => pre_push::view(s, cx),
     };
