@@ -421,7 +421,7 @@ pub async fn run_all<B: VcsBackend + ?Sized>(
     let wc_diff = match backend.diff(&repo.id, &wc_id).await {
         Ok(diff) => diff,
         Err(err) => {
-            record(&mut report, "working_copy_diff", Err(err));
+            record_check(&mut report, "working_copy_diff", false, err.to_string());
             return report;
         }
     };
@@ -490,7 +490,7 @@ pub async fn run_all<B: VcsBackend + ?Sized>(
     let committed = match backend.commit(&repo.id, "conformance commit").await {
         Ok(change) => change,
         Err(err) => {
-            record(&mut report, "commit", Err(err));
+            record_check(&mut report, "commit", false, err.to_string());
             return report;
         }
     };
