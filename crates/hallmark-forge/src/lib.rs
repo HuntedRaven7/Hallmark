@@ -17,6 +17,8 @@ pub mod credentials;
 pub mod github;
 pub mod http;
 
+mod rest_common;
+
 /// Name of this crate, useful for diagnostics and capability reporting.
 pub const NAME: &str = "hallmark-forge";
 
