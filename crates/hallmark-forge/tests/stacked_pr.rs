@@ -29,7 +29,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 const EXAMPLE_TOKEN: &str = "ghu_stacked_example_not_a_secret";
 const ACCOUNT: &str = "github/github.com/alice";
 
-fn fixture(name: &str) -> ResponseTemplate {
+fn json_fixture(name: &str) -> ResponseTemplate {
     let file = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/github/stacked")
         .join(name);
@@ -125,7 +125,7 @@ async fn e2e_local_restack_and_pr_base_update() {
     let server = MockServer::start().await;
     mount_lists(
         &server,
-        fixture("pulls_open.json"),
+        json_fixture("pulls_open.json"),
         ResponseTemplate::new(200).set_body_json(json!([])),
     )
     .await;
@@ -133,7 +133,7 @@ async fn e2e_local_restack_and_pr_base_update() {
         .and(path("/repos/acme/widget/pulls/12"))
         .and(body_json(json!({ "base": "main" })))
         .and(header("authorization", format!("Bearer {EXAMPLE_TOKEN}")))
-        .respond_with(fixture("pull_updated_base.json"))
+        .respond_with(json_fixture("pull_updated_base.json"))
         .expect(1)
         .mount(&server)
         .await;
@@ -326,7 +326,7 @@ async fn e2e_fork_stack_detection_and_child_pr() {
     let server = MockServer::start().await;
     mount_lists(
         &server,
-        fixture("pulls_fork.json"),
+        json_fixture("pulls_fork.json"),
         ResponseTemplate::new(200).set_body_json(json!([])),
     )
     .await;
@@ -340,14 +340,14 @@ async fn e2e_fork_stack_detection_and_child_pr() {
             "draft": false
         })))
         .and(header("authorization", format!("Bearer {EXAMPLE_TOKEN}")))
-        .respond_with(fixture("created_child_pr.json"))
+        .respond_with(json_fixture("created_child_pr.json"))
         .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("PATCH"))
         .and(path("/repos/acme/widget/pulls/42"))
         .and(body_json(json!({ "base": "main" })))
-        .respond_with(fixture("created_child_pr.json").set_body_json(json!({
+        .respond_with(json_fixture("created_child_pr.json").set_body_json(json!({
             "id": 4206,
             "number": 42,
             "title": "Child of upstream feature",
@@ -413,15 +413,15 @@ async fn e2e_checks_and_merged_parent_surface_in_stack_view() {
     let server = MockServer::start().await;
     mount_lists(
         &server,
-        fixture("pulls_open.json"),
-        fixture("pulls_merged.json"),
+        json_fixture("pulls_open.json"),
+        json_fixture("pulls_merged.json"),
     )
     .await;
     let auth = format!("Bearer {EXAMPLE_TOKEN}");
     Mock::given(method("GET"))
         .and(path("/repos/acme/widget/pulls/12"))
         .and(header("authorization", auth.clone()))
-        .respond_with(fixture("pulls_open.json").set_body_json(json!({
+        .respond_with(json_fixture("pulls_open.json").set_body_json(json!({
             "id": 1202,
             "number": 12,
             "title": "Add stack middle",
@@ -434,13 +434,13 @@ async fn e2e_checks_and_merged_parent_surface_in_stack_view() {
     Mock::given(method("GET"))
         .and(path("/repos/acme/widget/commits/sha_stack_b/check-runs"))
         .and(header("authorization", auth.clone()))
-        .respond_with(fixture("check_runs_failing.json"))
+        .respond_with(json_fixture("check_runs_failing.json"))
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path("/repos/acme/widget/commits/sha_stack_b/status"))
         .and(header("authorization", auth))
-        .respond_with(fixture("combined_status_empty.json"))
+        .respond_with(json_fixture("combined_status_empty.json"))
         .mount(&server)
         .await;
 
