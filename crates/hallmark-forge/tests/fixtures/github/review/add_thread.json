@@ -1,0 +1,26 @@
+{
+  "data": {
+    "addPullRequestReviewThread": {
+      "thread": {
+        "id": "PRRT_new1",
+        "isResolved": false,
+        "isOutdated": false,
+        "path": "src/lib.rs",
+        "comments": {
+          "nodes": [
+            {
+              "id": "PRRC_new1",
+              "body": "Use a range comment.\n\n```suggestion\nlet total = 0;\n```",
+              "createdAt": "2026-12-22T09:30:00Z",
+              "line": 8,
+              "startLine": 7,
+              "side": "RIGHT",
+              "startSide": "RIGHT",
+              "author": { "login": "alice", "name": "Alice", "email": null }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

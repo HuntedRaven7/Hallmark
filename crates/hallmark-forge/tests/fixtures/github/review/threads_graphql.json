@@ -1,0 +1,67 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "reviewThreads": {
+          "pageInfo": { "hasNextPage": false, "endCursor": "cursor_page1" },
+          "nodes": [
+            {
+              "id": "PRRT_1",
+              "isResolved": false,
+              "isOutdated": false,
+              "path": "src/http/cache.rs",
+              "comments": {
+                "nodes": [
+                  {
+                    "id": "PRRC_1",
+                    "body": "Consider returning early here.\n\n```suggestion\nreturn cached;\n```",
+                    "createdAt": "2026-12-22T08:10:00Z",
+                    "url": "https://github.com/acme/widget/pull/7#discussion_r1",
+                    "isOutdated": false,
+                    "line": 4,
+                    "originalLine": 4,
+                    "side": "RIGHT",
+                    "author": { "login": "carol", "name": "Carol", "email": "carol@example.com" }
+                  },
+                  {
+                    "id": "PRRC_2",
+                    "body": "Agreed, will fix.",
+                    "createdAt": "2026-12-22T08:12:00Z",
+                    "isOutdated": false,
+                    "line": 4,
+                    "originalLine": 4,
+                    "side": "RIGHT",
+                    "author": { "login": "alice", "name": "Alice", "email": null }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "PRRT_2",
+              "isResolved": true,
+              "isOutdated": false,
+              "path": "src/lib.rs",
+              "comments": {
+                "nodes": [
+                  {
+                    "id": "PRRC_3",
+                    "body": "Range looks fine now.",
+                    "createdAt": "2026-12-22T07:55:00Z",
+                    "isOutdated": false,
+                    "startLine": 10,
+                    "originalStartLine": 10,
+                    "line": 12,
+                    "originalLine": 12,
+                    "side": "RIGHT",
+                    "startSide": "RIGHT",
+                    "author": { "login": "bob", "name": "Bob", "email": null }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

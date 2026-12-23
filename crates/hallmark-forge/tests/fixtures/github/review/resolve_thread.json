@@ -1,0 +1,24 @@
+{
+  "data": {
+    "resolveReviewThread": {
+      "thread": {
+        "id": "PRRT_1",
+        "isResolved": true,
+        "isOutdated": false,
+        "path": "src/http/cache.rs",
+        "comments": {
+          "nodes": [
+            {
+              "id": "PRRC_1",
+              "body": "Consider returning early here.",
+              "createdAt": "2026-12-22T08:10:00Z",
+              "line": 4,
+              "side": "RIGHT",
+              "author": { "login": "carol", "name": "Carol", "email": null }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

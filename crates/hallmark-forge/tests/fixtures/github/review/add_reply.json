@@ -1,0 +1,14 @@
+{
+  "data": {
+    "addPullRequestReviewThreadReply": {
+      "comment": {
+        "id": "PRRC_reply1",
+        "body": "Fixed in the latest push.",
+        "createdAt": "2026-12-22T09:40:00Z",
+        "line": 4,
+        "side": "RIGHT",
+        "author": { "login": "alice", "name": "Alice", "email": null }
+      }
+    }
+  }
+}

@@ -1730,6 +1730,7 @@ dependencies = [
  "hallmark-git",
  "hallmark-test",
  "httpdate",
+ "proptest",
  "rand",
  "reqwest",
  "rune",

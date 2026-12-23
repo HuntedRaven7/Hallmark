@@ -26,7 +26,9 @@ use crate::http::HttpError;
 pub mod inbox;
 pub mod provider;
 pub mod rest;
+pub mod review;
 pub mod stacked;
+pub mod suggestions;
 pub mod timeline;
 
 pub use inbox::{
