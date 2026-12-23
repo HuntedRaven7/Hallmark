@@ -768,7 +768,7 @@ mod tests {
             "subdir",
             "../main",
             "../../work/main",
-            "../work",
+            "..",
             "/tmp/opencode/work",
             "/tmp/opencode/work/main/nested",
             "/tmp/opencode",
