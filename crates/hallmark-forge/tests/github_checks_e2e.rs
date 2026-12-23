@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use hallmark_core::{CheckStatus, Remote};
+use hallmark_core::{CheckStatus, ForgeProvider, Remote};
 use hallmark_forge::accounts::{AccountId, AccountSource, AccountStore, RemoteIdentity};
 use hallmark_forge::credentials::{
     ForgeCredentials, MemoryCredentialStore, NoopCredentialObserver, SecretToken,
