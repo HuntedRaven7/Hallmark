@@ -238,38 +238,31 @@ fn m1_file_hunk_line_staging() {
         .expect("hunk stage status");
 
     // Stage a single line inside the second hunk (cmd+Down, tap its added line, alt+l).
-    // Find the mounted diff row for the added line from the app's own element tree so the
-    // script stays robust against context-line counts.
+    // Derive the virtual row index from git's unified diff (file header + hunk headers + lines)
+    // so the script stays robust against context-line counts.
     repo.unstage_all().expect("reset index for line scenario");
-    let mut probe_script = InputScript::new();
-    probe_script.wheel(0.10, "diff-viewport", 0.0, -800.0);
-    let probe = capture_with_script(
-        &builder,
-        "m1-staging",
-        "stage-line-probe",
-        &probe_script,
-        36,
-        6,
+    let diff = repo
+        .git(["diff", "--unified=3", "--", "src/hunks.txt"])
+        .expect("unstaged diff");
+    let mut row = 1_usize; // FileHeader row precedes the hunks.
+    let mut added_row = None;
+    for line in diff.stdout.lines() {
+        if line.starts_with("@@") {
+            row += 1; // HunkHeader row.
+        } else if line.starts_with('+') && !line.starts_with("+++") {
+            if line.contains("line 25 edited") {
+                added_row = Some(row);
+                break;
+            }
+            row += 1;
+        } else if line.starts_with('-') || line.starts_with(' ') {
+            row += 1;
+        }
+    }
+    let row_key = format!(
+        "diff-line-{}",
+        added_row.expect("added line row in git diff")
     );
-    let added_line = probe
-        .tree()
-        .expect("probe tree")
-        .elements
-        .iter()
-        .find(|e| {
-            e.key
-                .as_deref()
-                .is_some_and(|k| k.starts_with("diff-code-"))
-                && e.text
-                    .as_deref()
-                    .is_some_and(|t| t.contains("line 25 edited"))
-        })
-        .expect("added line row in element tree");
-    let row_key = added_line
-        .key
-        .as_deref()
-        .expect("diff code key")
-        .replace("diff-code-", "diff-line-");
     let mut line_script = InputScript::new();
     line_script
         .wheel(0.10, "diff-viewport", 0.0, -800.0)
