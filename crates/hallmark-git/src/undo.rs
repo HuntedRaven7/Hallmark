@@ -589,6 +589,35 @@ impl UndoManager {
         Ok(entries)
     }
 
+    /// Historical operations for `VcsBackend::operations`: includes consumed
+    /// discard snapshots alongside reflog operations, newest first.
+    pub async fn history(
+        &self,
+        root: &Path,
+        git_dir: &Path,
+        repo: &RepoId,
+        limit: usize,
+    ) -> Result<Vec<Operation>> {
+        let mut ops: Vec<Operation> = self
+            .staging
+            .snapshots(git_dir)
+            .into_iter()
+            .map(|snapshot| snapshot.to_operation())
+            .collect();
+        let entries = self.entries(root, git_dir, repo, 0).await?;
+        ops.extend(
+            entries
+                .into_iter()
+                .filter(|entry| entry.kind == UndoEntryKind::Reflog)
+                .map(|entry| entry.to_operation()),
+        );
+        ops.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+        if limit > 0 {
+            ops.truncate(limit);
+        }
+        Ok(ops)
+    }
+
     /// Preview one undo entry: exact steps and any warnings before mutating state.
     pub async fn plan(
         &self,

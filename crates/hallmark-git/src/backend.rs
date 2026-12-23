@@ -296,16 +296,27 @@ impl VcsBackend for GitBackend {
 
     async fn operations(&self, repo: &RepoId, limit: usize) -> Result<Vec<Operation>> {
         let (root, git_dir) = self.repo_paths(repo)?;
-        let entries = crate::undo::UndoManager::new(Arc::clone(&self.pool))
-            .entries(&root, &git_dir, repo, limit)
+        crate::undo::UndoManager::new(Arc::clone(&self.pool))
+            .history(&root, &git_dir, repo, limit)
             .await
-            .map_err(CoreError::from)?;
-        Ok(entries.into_iter().map(|e| e.to_operation()).collect())
+            .map_err(CoreError::from)
     }
 
-    async fn conflicts(&self, repo: &RepoId, _id: &ChangeId) -> Result<Vec<Conflict>> {
+    async fn conflicts(&self, repo: &RepoId, id: &ChangeId) -> Result<Vec<Conflict>> {
         let session = self.conflict_session(repo).await.map_err(CoreError::from)?;
-        Ok(session.conflicts.into_iter().map(|c| c.to_core()).collect())
+        let mut views = session.conflicts;
+        let (root, _) = self.repo_paths(repo)?;
+        let resolver = crate::conflict_resolve::ConflictResolver::new(Arc::clone(&self.pool));
+        for view in resolver
+            .marker_conflicts(&root, Some(&id.0))
+            .await
+            .map_err(CoreError::from)?
+        {
+            if !views.iter().any(|v| v.path == view.path) {
+                views.push(view);
+            }
+        }
+        Ok(views.into_iter().map(|c| c.to_core()).collect())
     }
 
     async fn stage_hunks(&self, repo: &RepoId, hunks: &[HunkSelection]) -> Result<()> {

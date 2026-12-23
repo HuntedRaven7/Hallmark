@@ -70,7 +70,7 @@ pub use conflict_resolve::{
     ConflictResolver, ConflictSession, ConflictView, RerereStatus, StashConflictSession,
     StashPopOutcome, classify_conflict, count_conflict_blocks, detect_operation,
     has_conflict_markers, is_binary_blob, is_marker_line, parse_cat_file_batch,
-    parse_unmerged_index, resolve_stage_bytes,
+    parse_marker_sections, parse_unmerged_index, resolve_stage_bytes,
 };
 pub use detect::{
     BinaryStatus, VcsDetection, detect_git, detect_vcs, ensure_git, ensure_vcs_binary, find_binary,

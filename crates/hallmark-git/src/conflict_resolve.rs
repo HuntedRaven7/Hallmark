@@ -382,6 +382,42 @@ fn ensure_marker_free(kind: ConflictKind, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Extract the `ours`, `base` and `theirs` sections of the first marker block in `text`.
+#[must_use]
+pub fn parse_marker_sections(
+    text: &str,
+) -> Option<(Option<String>, Option<String>, Option<String>)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.iter().position(|line| line.starts_with("<<<<<<<"))?;
+    let mut base_sep = None;
+    let mut sep = None;
+    let mut end = None;
+    for (index, line) in lines.iter().enumerate().skip(start + 1) {
+        if line.starts_with("|||||||") && base_sep.is_none() {
+            base_sep = Some(index);
+        } else if (line == "=======" || line.starts_with("=======\r")) && sep.is_none() {
+            sep = Some(index);
+        } else if line.starts_with(">>>>>>>") {
+            end = Some(index);
+            break;
+        }
+    }
+    let sep = sep?;
+    let end = end?;
+    let join = |slice: &[&str]| -> Option<String> {
+        if slice.is_empty() {
+            None
+        } else {
+            Some(format!("{}\n", slice.join("\n")))
+        }
+    };
+    Some((
+        join(&lines[start + 1..base_sep.unwrap_or(sep)]),
+        base_sep.and_then(|b| join(&lines[b + 1..sep])),
+        join(&lines[sep + 1..end]),
+    ))
+}
+
 /// Parse `git ls-files -u -z` output into `(path, stage, oid)` triples.
 #[must_use]
 pub fn parse_unmerged_index(data: &[u8]) -> Vec<(String, u8, String)> {
@@ -645,6 +681,72 @@ impl ConflictResolver {
             abort_hint,
             warnings,
         })
+    }
+
+    /// Parse literal conflict markers in a revision (or the working tree). Used by
+    /// `VcsBackend::conflicts` for changes whose committed content has markers.
+    pub async fn marker_conflicts(
+        &self,
+        root: &Path,
+        rev: Option<&str>,
+    ) -> Result<Vec<ConflictView>> {
+        let tree_rev = rev.filter(|r| *r != "WORKTREE" && *r != "working-copy");
+        let mut args = vec![
+            "grep".to_owned(),
+            "-l".to_owned(),
+            "-z".to_owned(),
+            "-e".to_owned(),
+            "<<<<<<<".to_owned(),
+        ];
+        if let Some(rev) = tree_rev {
+            crate::branch::safe_rev(rev)?;
+            args.push(rev.to_owned());
+        }
+        let paths = match self.pool.git(args, root).await {
+            Ok(out) => lines_nul(&out.stdout),
+            Err(GitError::CommandFailed {
+                status: Some(1), ..
+            }) => return Ok(Vec::new()),
+            Err(err) => return Err(err),
+        };
+        let mut conflicts = Vec::new();
+        for path in paths {
+            let text = if let Some(rev) = tree_rev {
+                let spec = format!("{rev}:{path}");
+                match self.pool.git(["show", &spec], root).await {
+                    Ok(out) => out.stdout_utf8(),
+                    Err(_) => continue,
+                }
+            } else {
+                fs::read_to_string(root.join(&path)).unwrap_or_default()
+            };
+            let Some(bounds) = parse_conflict_markers(&text) else {
+                continue;
+            };
+            let (ours, base, theirs) = parse_marker_sections(&text).unwrap_or_default();
+            conflicts.push(ConflictView {
+                id: format!("conflict:{path}"),
+                path: path.clone(),
+                change_id: ChangeId(rev.unwrap_or("working-copy").to_owned()),
+                status: ConflictStatus::Unresolved,
+                kind: ConflictKind::Content,
+                explanation: ConflictKind::Content.explanation(&path, "ours", "theirs"),
+                marker_start: Some(bounds.0),
+                marker_end: Some(bounds.1),
+                marker_count: count_conflict_blocks(&text),
+                ours,
+                theirs,
+                base,
+                resolved_text: None,
+                preferred_side: None,
+                is_binary: false,
+                ours_label: "ours".to_owned(),
+                theirs_label: "theirs".to_owned(),
+                rerere_reused: false,
+                chosen: None,
+            });
+        }
+        Ok(conflicts)
     }
 
     /// Apply one `ConflictResolution` to a conflicted path and stage the result.
@@ -1399,6 +1501,25 @@ mod tests {
         assert_eq!(parse_conflict_markers(text), Some((1, 5)));
         assert!(!has_conflict_markers("clean\n====\n"));
         assert!(is_marker_line("||||||| base"));
+    }
+
+    #[test]
+    fn marker_sections_extract_three_sides() {
+        let text = "<<<<<<< HEAD\nmain\n=======\ntheirs\n>>>>>>> other\n";
+        assert_eq!(
+            parse_marker_sections(text),
+            Some((Some("main\n".to_owned()), None, Some("theirs\n".to_owned())))
+        );
+        let diff3 = "<<<<<<< HEAD\nours\n||||||| base\noriginal\n=======\ntheirs\n>>>>>>> other\n";
+        assert_eq!(
+            parse_marker_sections(diff3),
+            Some((
+                Some("ours\n".to_owned()),
+                Some("original\n".to_owned()),
+                Some("theirs\n".to_owned())
+            ))
+        );
+        assert_eq!(parse_marker_sections("clean\n"), None);
     }
 
     #[test]
