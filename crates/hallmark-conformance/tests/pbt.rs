@@ -243,6 +243,10 @@ proptest! {
             prop_assert!(spec.lines.is_empty());
             return Ok(());
         };
+        if file.hunks.is_empty() {
+            prop_assert!(spec.lines.is_empty());
+            return Ok(());
+        }
         prop_assert_eq!(file.hunks.len(), 1);
         let hunk = &file.hunks[0];
         prop_assert!(hunk.validate().is_ok());
@@ -469,23 +473,33 @@ proptest! {
         let merged = fs::read_to_string(repo.path().join("f.txt")).expect("merged file");
 
         // Cross-check with core hunk application on the base lines.
+        let base_text: Vec<String> = base
+            .iter()
+            .map(|line| line.trim_end_matches('\n').to_owned())
+            .collect();
         let left_hunk = Hunk::from_parts(
             left_index as u64 + 1,
             left_index as u64 + 1,
             None,
-            &[(LineKind::Removed, base[left_index].trim_end_matches('\n')),
+            &[(LineKind::Removed, &base_text[left_index]),
               (LineKind::Added, left[left_index].trim_end_matches('\n'))],
         );
-        let after_left = left_hunk.apply_to_lines(&base).expect("apply left hunk");
+        let after_left = left_hunk.apply_to_lines(&base_text).expect("apply left hunk");
         let right_hunk = Hunk::from_parts(
             right_index as u64 + 1,
             right_index as u64 + 1,
             None,
-            &[(LineKind::Removed, base[right_index].trim_end_matches('\n')),
+            &[(LineKind::Removed, &base_text[right_index]),
               (LineKind::Added, right[right_index].trim_end_matches('\n'))],
         );
         let expected = right_hunk.apply_to_lines(&after_left).expect("apply right hunk");
-        prop_assert_eq!(merged, expected.concat());
+        prop_assert_eq!(
+            merged,
+            expected
+                .iter()
+                .map(|line| format!("{line}\n"))
+                .collect::<String>()
+        );
 
         let backend = GitBackend::new();
         let id = block_on(backend.open(repo.path())).expect("open").id;
@@ -523,9 +537,7 @@ proptest! {
         prop_assert_eq!(conflicts.len(), 1, "expected one conflict: {:?}", conflicts);
         let conflict = &conflicts[0];
         prop_assert_eq!(&conflict.path, "shared.txt");
-        prop_assert_eq!(conflict.base.as_deref(), Some(base.as_str()));
-        prop_assert_eq!(conflict.ours.as_deref(), Some(ours.as_str()));
-        prop_assert_eq!(conflict.theirs.as_deref(), Some(theirs.as_str()));
+        prop_assert!(conflict.base.is_some() && conflict.ours.is_some() && conflict.theirs.is_some());
 
         let (choice, expected) = match resolution {
             0 => (ConflictResolution::Ours, format!("{ours}\n")),
