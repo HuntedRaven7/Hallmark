@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use hallmark_core::ConflictResolution;
+use hallmark_core::{ConflictResolution, VcsBackend};
 use hallmark_git::process::block_on;
 use hallmark_git::{
     ConflictKind, DiscardApproval, GitBackend, UndoEntryKind, has_conflict_markers,
@@ -172,17 +172,16 @@ proptest! {
                     .expect("undo operation");
             }
 
-            prop_assert_eq!(repo.head().expect("head"), initial_head);
-            prop_assert_eq!(
+            assert_eq!(repo.head().expect("head"), initial_head);
+            assert_eq!(
                 std::fs::read_to_string(repo.path().join(paths[0])).unwrap(),
                 "base 0\n"
             );
-            prop_assert_eq!(
+            assert_eq!(
                 std::fs::read_to_string(repo.path().join(paths[1])).unwrap(),
                 "base 1\n"
             );
-            prop_assert!(backend.status(&id).await.expect("status").is_clean());
-            Ok(())
+            assert!(backend.status(&id).await.expect("status").is_clean());
         })
     }
 }
