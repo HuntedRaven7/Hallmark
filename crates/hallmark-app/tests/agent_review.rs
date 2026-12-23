@@ -226,7 +226,7 @@ fn findings_annotations_provenance_intents_and_real_verification() {
 fn suggestion_application_requires_explicit_confirmation_in_changes_view() {
     let fixture = GitFixture::new().expect("fixture");
     let repo = fixture.init("agent-suggestion-e2e").expect("repo");
-    let _ = setup(&repo, true);
+    setup(&repo, true);
     let root = std::env::temp_dir().join(format!("hallmark-agent-suggest-{}", std::process::id()));
 
     let mut request = InputScript::new();
@@ -276,7 +276,7 @@ fn suggestion_application_requires_explicit_confirmation_in_changes_view() {
 fn approval_grant_updates_the_ui_and_persists() {
     let fixture = GitFixture::new().expect("fixture");
     let repo = fixture.init("agent-approval-e2e").expect("repo");
-    let _ = setup(&repo, false);
+    setup(&repo, false);
     let root = std::env::temp_dir().join(format!("hallmark-agent-approval-{}", std::process::id()));
 
     let mut grant = InputScript::new();
