@@ -91,7 +91,10 @@ fn pull_ref_checkout_creates_tracked_worktree_and_cleans_up() {
             "refs/heads/pr/7"
         );
         assert!(!checkout.worktree.is_main);
-        assert_eq!(checkout.main_root, main.path());
+        assert_eq!(
+            hallmark_git::paths::canonical(&checkout.main_root),
+            hallmark_git::paths::canonical(main.path())
+        );
         assert_eq!(main_state(&main), before, "main working tree was modified");
 
         let pr_file = target.join("src/cache.rs");
