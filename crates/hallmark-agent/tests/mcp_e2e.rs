@@ -7,6 +7,7 @@ mod common;
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -82,12 +83,23 @@ fn stdio_mcp_e2e_over_real_pipes() {
     // shutdown triggers graceful exit; drop stdin to also cover EOF shutdown.
     drop(stdin);
 
-    let mut responses = Vec::new();
-    let mut buf = String::new();
-    while reader.read_line(&mut buf).unwrap() > 0 {
-        responses.push(serde_json::from_str::<Value>(buf.trim()).unwrap());
-        buf.clear();
-    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut responses = Vec::new();
+        let mut buf = String::new();
+        while reader.read_line(&mut buf).unwrap() > 0 {
+            responses.push(serde_json::from_str::<Value>(buf.trim()).unwrap());
+            buf.clear();
+        }
+        let _ = tx.send(responses);
+    });
+    let responses = match rx.recv_timeout(Duration::from_secs(15)) {
+        Ok(responses) => responses,
+        Err(_) => {
+            let _ = child.kill();
+            panic!("stdio MCP server did not finish within 15s");
+        }
+    };
     let status = child.wait().unwrap();
     assert!(status.success(), "MCP server exited with {status}");
 

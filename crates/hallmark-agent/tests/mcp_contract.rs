@@ -36,11 +36,23 @@ async fn exchange_raw(server: AgentServer, lines: &[String]) -> Vec<Value> {
     let mut reader = BufReader::new(client_read);
     let mut responses = Vec::new();
     let mut response_line = String::new();
-    while reader.read_line(&mut response_line).await.unwrap() > 0 {
+    while tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        reader.read_line(&mut response_line),
+    )
+    .await
+    .expect("contract response read exceeded 10s")
+    .unwrap()
+        > 0
+    {
         responses.push(serde_json::from_str(response_line.trim()).unwrap());
         response_line.clear();
     }
-    task.await.unwrap().unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), task)
+        .await
+        .expect("contract server task exceeded 10s")
+        .unwrap()
+        .unwrap();
     responses
 }
 

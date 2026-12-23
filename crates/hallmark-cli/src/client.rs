@@ -63,8 +63,20 @@ fn validate_token_hex(hex: &str) -> Result<()> {
     Ok(())
 }
 
+/// Upper bound on a single CLI request/response exchange.
+const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// Call one JSON-RPC method on the loopback listener using an authenticated session.
 pub async fn call(config: &ClientConfig, method: &str, params: Value) -> Result<Value> {
+    match tokio::time::timeout(CALL_TIMEOUT, call_inner(config, method, params)).await {
+        Ok(result) => result,
+        Err(_) => Err(AgentError::Transport(
+            "loopback request timed out".to_owned(),
+        )),
+    }
+}
+
+async fn call_inner(config: &ClientConfig, method: &str, params: Value) -> Result<Value> {
     let stream = connect(&config.endpoint).await?;
     let (read, write) = tokio::io::split(stream);
     let mut reader = BufReader::new(read);
@@ -138,9 +150,15 @@ async fn connect(endpoint: &LoopbackEndpoint) -> Result<Box<dyn SocketStream>> {
         LoopbackEndpoint::NamedPipe(name) => {
             #[cfg(windows)]
             {
-                let client = tokio::net::windows::named_pipe::ClientOptions::new()
-                    .open(name)
-                    .map_err(|e| AgentError::Transport(format!("cannot connect to pipe: {e}")))?;
+                // `ClientOptions::open` is a blocking Win32 call; run it off the
+                // async runtime so it cannot starve local server tasks.
+                let name = name.clone();
+                let client = tokio::task::spawn_blocking(move || {
+                    tokio::net::windows::named_pipe::ClientOptions::new().open(name)
+                })
+                .await
+                .map_err(|e| AgentError::Transport(format!("pipe connect task failed: {e}")))?
+                .map_err(|e| AgentError::Transport(format!("cannot connect to pipe: {e}")))?;
                 Ok(Box::new(client))
             }
             #[cfg(not(windows))]

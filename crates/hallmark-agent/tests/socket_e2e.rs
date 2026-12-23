@@ -6,6 +6,7 @@
 mod common;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use hallmark_agent::approval::ApprovalStore;
 use hallmark_agent::schema::MCP_PROTOCOL_VERSION;
@@ -17,9 +18,19 @@ use hallmark_forge::credentials::{CredentialStore, MemoryCredentialStore};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
+/// Bounded RPC exchange so a stalled socket or named pipe fails fast in CI.
 async fn rpc<S>(stream: S, messages: &[Value]) -> Vec<Value>
 where
-    S: AsyncRead + AsyncWrite + Unpin,
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    tokio::time::timeout(Duration::from_secs(10), rpc_inner(stream, messages))
+        .await
+        .expect("socket RPC exceeded 10s")
+}
+
+async fn rpc_inner<S>(stream: S, messages: &[Value]) -> Vec<Value>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let (read, mut write) = tokio::io::split(stream);
     let mut reader = BufReader::new(read);
@@ -31,7 +42,14 @@ where
     write.shutdown().await.unwrap();
     let mut responses = Vec::new();
     let mut line = String::new();
-    while reader.read_line(&mut line).await.unwrap() > 0 {
+    loop {
+        let n = tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut line))
+            .await
+            .expect("socket read exceeded 5s")
+            .unwrap();
+        if n == 0 {
+            break;
+        }
         responses.push(serde_json::from_str(line.trim()).unwrap());
         line.clear();
     }
@@ -55,7 +73,7 @@ fn server(store: Arc<TokenStore>) -> AgentServer {
         .with_auth(store)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn loopback_tcp_requires_auth_and_tokens_rotate() {
     let inner = Arc::new(MemoryCredentialStore::new());
     let store = Arc::new(TokenStore::from_store(inner.clone()));
@@ -128,11 +146,14 @@ async fn loopback_tcp_requires_auth_and_tokens_rotate() {
         MCP_PROTOCOL_VERSION
     );
 
-    listener.shutdown().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), listener.shutdown())
+        .await
+        .expect("listener shutdown exceeded 10s")
+        .unwrap();
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unix_socket_uses_0600_permissions_and_authenticates() {
     use std::os::unix::fs::PermissionsExt;
 
@@ -178,12 +199,15 @@ async fn unix_socket_uses_0600_permissions_and_authenticates() {
     .await;
     assert_eq!(responses.len(), 2);
     assert_eq!(responses[1]["result"]["isError"], false);
-    listener.shutdown().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), listener.shutdown())
+        .await
+        .expect("listener shutdown exceeded 10s")
+        .unwrap();
     assert!(!path.exists(), "socket file removed on shutdown");
 }
 
 #[cfg(windows)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn windows_named_pipe_authenticates() {
     let name = format!(
         r"\\.\pipe\hallmark-agent-test-{}",
@@ -200,8 +224,16 @@ async fn windows_named_pipe_authenticates() {
     .await
     .unwrap();
     let token = listener.token().expose().to_owned();
-    let client = tokio::net::windows::named_pipe::ClientOptions::new()
-        .open(&name)
+    // Blocking CreateFile/WaitNamedPipe must run off the async runtime, otherwise
+    // it can starve the server's ConnectNamedPipe task on a current-thread runtime.
+    let pipe_name = name.clone();
+    let client = tokio::task::spawn_blocking(move || {
+        tokio::net::windows::named_pipe::ClientOptions::new().open(pipe_name)
+    });
+    let client = tokio::time::timeout(Duration::from_secs(10), client)
+        .await
+        .expect("named pipe open exceeded 10s")
+        .expect("named pipe open task panicked")
         .unwrap();
     let responses = rpc(
         client,
@@ -214,10 +246,13 @@ async fn windows_named_pipe_authenticates() {
     .await;
     assert_eq!(responses.len(), 2);
     assert_eq!(responses[1]["result"]["isError"], false);
-    listener.shutdown().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), listener.shutdown())
+        .await
+        .expect("listener shutdown exceeded 10s")
+        .unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn never_binds_non_loopback_or_unauthenticated() {
     let store = Arc::new(TokenStore::from_store(Arc::new(
         MemoryCredentialStore::new(),
@@ -245,7 +280,7 @@ async fn never_binds_non_loopback_or_unauthenticated() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn system_keyring_token_rotates() {
     let store = TokenStore::system();
     let first = store.rotate().unwrap();

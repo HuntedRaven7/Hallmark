@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use hallmark_forge::credentials::SecretToken;
 use tokio::io::BufReader;
@@ -14,6 +15,14 @@ use crate::mcp::AgentServer;
 #[cfg(unix)]
 use crate::token::validate_socket_path;
 use crate::token::{LoopbackConfig, LoopbackEndpoint, TokenStore};
+
+/// Bounded wait for one accept/connect cycle so shutdown always makes progress.
+const ACCEPT_POLL: Duration = Duration::from_secs(2);
+/// Longer bound for Windows `ConnectNamedPipe` to avoid frequent cancellation of
+/// overlapped connects while still guaranteeing eventual termination.
+const PIPE_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Bounded wait for the accept task to exit during `LoopbackServer::shutdown`.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A running loopback listener with a rotated, keyring-stored auth token.
 #[derive(Debug)]
@@ -147,9 +156,15 @@ impl LoopbackServer {
     /// Stop accepting connections and clean up the Unix socket file.
     pub async fn shutdown(mut self) -> Result<()> {
         self.shutdown.store(true, Ordering::SeqCst);
-        self.notify.notify_waiters();
-        if let Some(task) = self.task.take() {
-            let _ = task.await;
+        // `notify_one` stores a permit even if the accept loop has not polled
+        // `notified()` yet; `notify_waiters` would lose that wakeup.
+        self.notify.notify_one();
+        if let Some(task) = self.task.take()
+            && tokio::time::timeout(SHUTDOWN_TIMEOUT, task).await.is_err()
+        {
+            return Err(AgentError::Transport(
+                "loopback listener did not stop within the shutdown timeout".to_owned(),
+            ));
         }
         cleanup_unix_socket(&self.socket_path);
         Ok(())
@@ -159,7 +174,7 @@ impl LoopbackServer {
 impl Drop for LoopbackServer {
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::SeqCst);
-        self.notify.notify_waiters();
+        self.notify.notify_one();
         cleanup_unix_socket(&self.socket_path);
     }
 }
@@ -220,12 +235,15 @@ async fn accept_unix(
     notify: Arc<Notify>,
 ) {
     loop {
+        if shutdown.load(Ordering::SeqCst) {
+            break;
+        }
         tokio::select! {
-            accepted = listener.accept() => {
+            accepted = tokio::time::timeout(ACCEPT_POLL, listener.accept()) => {
                 match accepted {
-                    Ok((stream, _)) => serve_client(stream, server.clone()),
-                    Err(_) if shutdown.load(Ordering::SeqCst) => break,
-                    Err(_) => continue,
+                    Ok(Ok((stream, _))) => serve_client(stream, server.clone()),
+                    Ok(Err(_)) if shutdown.load(Ordering::SeqCst) => break,
+                    Ok(Err(_)) | Err(_) => continue,
                 }
             }
             _ = notify.notified() => break,
@@ -240,17 +258,20 @@ async fn accept_tcp(
     notify: Arc<Notify>,
 ) {
     loop {
+        if shutdown.load(Ordering::SeqCst) {
+            break;
+        }
         tokio::select! {
-            accepted = listener.accept() => {
+            accepted = tokio::time::timeout(ACCEPT_POLL, listener.accept()) => {
                 match accepted {
-                    Ok((stream, addr)) => {
+                    Ok(Ok((stream, addr))) => {
                         if !addr.ip().is_loopback() {
                             continue;
                         }
                         serve_client(stream, server.clone());
                     }
-                    Err(_) if shutdown.load(Ordering::SeqCst) => break,
-                    Err(_) => continue,
+                    Ok(Err(_)) if shutdown.load(Ordering::SeqCst) => break,
+                    Ok(Err(_)) | Err(_) => continue,
                 }
             }
             _ = notify.notified() => break,
@@ -264,7 +285,9 @@ where
 {
     tokio::spawn(async move {
         let (read, write) = tokio::io::split(stream);
-        let _ = server.serve_connection(BufReader::new(read), write).await;
+        let _ = server
+            .serve_socket_connection(BufReader::new(read), write)
+            .await;
     });
 }
 
@@ -284,17 +307,26 @@ fn accept_named_pipe(
         .map_err(|e| AgentError::Transport(format!("could not create named pipe: {e}")))?;
     Ok(tokio::spawn(async move {
         loop {
+            if shutdown.load(Ordering::SeqCst) {
+                break;
+            }
             tokio::select! {
-                connected = current.connect() => {
-                    if connected.is_err() {
-                        if shutdown.load(Ordering::SeqCst) { break; }
-                        continue;
+                connected = tokio::time::timeout(PIPE_CONNECT_TIMEOUT, current.connect()) => {
+                    match connected {
+                        Ok(Ok(())) => {}
+                        Ok(Err(_)) if shutdown.load(Ordering::SeqCst) => break,
+                        Ok(Err(_)) | Err(_) => continue,
                     }
-                    serve_client(current, server.clone());
+                    // Create the next pipe instance *before* handing this one to a
+                    // client task so a connecting client never sees ERROR_PIPE_BUSY
+                    // while the current-thread async runtime is blocked opening it.
                     let mut next = ServerOptions::new();
                     next.first_pipe_instance(false);
                     match next.create(&name) {
-                        Ok(pipe) => current = pipe,
+                        Ok(pipe) => {
+                            serve_client(current, server.clone());
+                            current = pipe;
+                        }
                         Err(_) => break,
                     }
                 }

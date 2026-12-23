@@ -35,6 +35,8 @@ pub const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
 pub const INTERNAL_ERROR: i64 = -32603;
 pub const UNAUTHORIZED: i64 = -32001;
+/// Idle timeout for authenticated loopback socket connections.
+pub const SOCKET_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Structured MCP tool result plus Hallmark metadata.
 #[derive(Clone, Debug)]
@@ -488,36 +490,76 @@ impl AgentServer {
         Ok(ToolInvocation::ok(result))
     }
 
-    /// Serve NDJSON JSON-RPC on an already-connected stream (stdio or socket).
-    pub async fn serve_connection<R, W>(&self, reader: R, mut writer: W) -> Result<()>
+    /// Serve NDJSON JSON-RPC on stdio (no idle timeout: an agent may think for a while).
+    pub async fn serve_connection<R, W>(&self, reader: R, writer: W) -> Result<()>
     where
         R: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
     {
-        let mut reader = reader;
+        self.serve_connection_with_idle_timeout(reader, writer, None)
+            .await
+    }
+
+    /// Serve NDJSON JSON-RPC on a loopback socket with a bounded idle timeout so
+    /// a stalled peer cannot hold a connection (or a named pipe instance) open.
+    pub async fn serve_socket_connection<R, W>(&self, reader: R, writer: W) -> Result<()>
+    where
+        R: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        self.serve_connection_with_idle_timeout(reader, writer, Some(SOCKET_IDLE_TIMEOUT))
+            .await
+    }
+
+    async fn serve_connection_with_idle_timeout<R, W>(
+        &self,
+        mut reader: R,
+        mut writer: W,
+        idle_timeout: Option<std::time::Duration>,
+    ) -> Result<()>
+    where
+        R: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
         let mut line = Vec::new();
         let mut authenticated = self.auth.is_none();
         loop {
             line.clear();
-            let n = reader.read_until(b'\n', &mut line).await?;
+            let read = reader.read_until(b'\n', &mut line);
+            let n = match idle_timeout {
+                Some(duration) => match tokio::time::timeout(duration, read).await {
+                    Ok(result) => result?,
+                    Err(_) => break,
+                },
+                None => read.await?,
+            };
             if n == 0 {
                 break;
             }
             if line.len() > MAX_LINE_BYTES {
-                let response = error_response(None, PARSE_ERROR, "message exceeds size limit");
-                write_message(&mut writer, &response.to_string()).await?;
+                self.write_bounded(
+                    &mut writer,
+                    &error_response(None, PARSE_ERROR, "message exceeds size limit").to_string(),
+                    idle_timeout,
+                )
+                .await?;
                 break;
             }
             let Ok(text) = std::str::from_utf8(&line) else {
-                let response = error_response(None, PARSE_ERROR, "message is not valid UTF-8");
-                write_message(&mut writer, &response.to_string()).await?;
+                self.write_bounded(
+                    &mut writer,
+                    &error_response(None, PARSE_ERROR, "message is not valid UTF-8").to_string(),
+                    idle_timeout,
+                )
+                .await?;
                 break;
             };
             match self.handle_message(text, &mut authenticated).await {
                 RawOutcome::Exit => break,
                 RawOutcome::Response(Some(response)) => {
                     let unauthorized = response.contains(&format!("\"code\":{UNAUTHORIZED}"));
-                    write_message(&mut writer, &response).await?;
+                    self.write_bounded(&mut writer, &response, idle_timeout)
+                        .await?;
                     if unauthorized {
                         break;
                     }
@@ -529,6 +571,22 @@ impl AgentServer {
             }
         }
         Ok(())
+    }
+
+    async fn write_bounded<W: AsyncWrite + Unpin>(
+        &self,
+        writer: &mut W,
+        response: &str,
+        idle_timeout: Option<std::time::Duration>,
+    ) -> Result<()> {
+        let write = write_message(writer, response);
+        match idle_timeout {
+            Some(duration) => match tokio::time::timeout(duration, write).await {
+                Ok(result) => result,
+                Err(_) => Err(AgentError::Transport("socket write timed out".to_owned())),
+            },
+            None => write.await,
+        }
     }
 
     /// Serve MCP JSON-RPC over process stdin/stdout until EOF or shutdown.

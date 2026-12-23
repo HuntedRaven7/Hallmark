@@ -132,12 +132,23 @@ fn mcp_subcommand_serves_json_rpc_over_stdin_stdout() {
         stdin.flush().unwrap();
     }
     drop(stdin);
-    let mut responses = Vec::new();
-    let mut line = String::new();
-    while reader.read_line(&mut line).unwrap() > 0 {
-        responses.push(serde_json::from_str::<Value>(line.trim()).unwrap());
-        line.clear();
-    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut responses = Vec::new();
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap() > 0 {
+            responses.push(serde_json::from_str::<Value>(line.trim()).unwrap());
+            line.clear();
+        }
+        let _ = tx.send(responses);
+    });
+    let responses = match rx.recv_timeout(Duration::from_secs(15)) {
+        Ok(responses) => responses,
+        Err(_) => {
+            let _ = child.kill();
+            panic!("hallmark mcp did not finish within 15s");
+        }
+    };
     assert!(child.wait().unwrap().success());
     assert_eq!(responses.len(), 4);
     assert_eq!(responses[0]["result"]["protocolVersion"], "2025-06-18");
@@ -449,5 +460,11 @@ fn approved_mutation_completes_through_cli_and_is_single_use() {
         id,
     ]);
     assert!(!ok, "approval id must be single-use");
-    runtime.block_on(listener.shutdown()).unwrap();
+    runtime
+        .block_on(tokio::time::timeout(
+            Duration::from_secs(10),
+            listener.shutdown(),
+        ))
+        .expect("listener shutdown exceeded 10s")
+        .unwrap();
 }
