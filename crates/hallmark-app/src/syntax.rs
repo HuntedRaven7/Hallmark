@@ -511,11 +511,15 @@ mod tests {
 #[cfg(test)]
 fn render(value: u32) -> String { let s = "hi"; 42 }
 "#;
-        let spans = highlight_line(line, "rust", &theme);
-        let painted: Vec<(&str, Color)> = spans
-            .iter()
-            .map(|s| (&line[s.start as usize..s.end as usize], s.color))
-            .collect();
+        let mut painted: Vec<(&str, Color)> = Vec::new();
+        for line in line.lines() {
+            let spans = highlight_line(line, "rust", &theme);
+            painted.extend(
+                spans
+                    .iter()
+                    .map(|s| (&line[s.start as usize..s.end as usize], s.color)),
+            );
+        }
         for (name, color) in theme.syntax_tokens() {
             assert!(
                 painted.iter().any(|&(_, c)| c == color),
