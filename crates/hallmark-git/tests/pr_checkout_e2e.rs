@@ -47,11 +47,11 @@ fn setup_base(fixture: &GitFixture) -> (PathBuf, GitRepo, String) {
     main.commit_all("initial commit").expect("initial commit");
     main.push("origin", "main").expect("push main");
 
-    main.checkout_new("fix/cache").expect("pr branch");
+    main.checkout_new("fix-cache").expect("pr branch");
     main.write_text("src/cache.rs", "pub fn cached() -> bool { true }\n")
         .expect("write PR file");
     let head = main.commit_all("add cache").expect("PR commit");
-    main.push("origin", "fix/cache").expect("push PR branch");
+    main.push("origin", "fix-cache").expect("push PR branch");
     update_ref(fixture, &bare, "refs/pull/7/head", &head);
 
     main.checkout("main").expect("back to main");
@@ -135,7 +135,7 @@ fn maintainer_edit_checkout_tracks_source_branch() {
         let target = fixture.root().join("review-editable");
         let spec = PrCheckoutSpec::new(8, &target)
             .branch("review/fix-cache")
-            .head(PrHeadSource::remote_branch("fix/cache"))
+            .head(PrHeadSource::remote_branch("fix-cache"))
             .editable(true);
         let checkout = manager
             .checkout(main.path(), &spec)
@@ -148,12 +148,12 @@ fn maintainer_edit_checkout_tracks_source_branch() {
             checkout.tracking,
             PrCheckoutTracking::Upstream {
                 remote: "origin".to_owned(),
-                branch: "fix/cache".to_owned(),
+                branch: "fix-cache".to_owned(),
             }
         );
         assert_eq!(
             checkout.upstream().unwrap().0,
-            "refs/remotes/origin/fix/cache"
+            "refs/remotes/origin/fix-cache"
         );
         let worktree_dir = format!("-C={}", target.display());
         assert_eq!(
@@ -167,7 +167,7 @@ fn maintainer_edit_checkout_tracks_source_branch() {
                 ])
                 .expect("upstream")
                 .stdout_trimmed(),
-            "origin/fix/cache"
+            "origin/fix-cache"
         );
         assert_eq!(main_state(&main), before);
 
