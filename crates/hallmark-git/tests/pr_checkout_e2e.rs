@@ -155,10 +155,11 @@ fn maintainer_edit_checkout_tracks_source_branch() {
             checkout.upstream().unwrap().0,
             "refs/remotes/origin/fix-cache"
         );
-        let worktree_dir = format!("-C={}", target.display());
+        let worktree_dir = target.to_string_lossy().into_owned();
         assert_eq!(
             fixture
                 .git([
+                    "-C",
                     &worktree_dir,
                     "rev-parse",
                     "--abbrev-ref",
@@ -199,6 +200,9 @@ fn fork_checkout_works_with_and_without_edit_permission() {
         ])
         .expect("push fork branch");
         main.checkout("main").expect("back to main");
+        // The branch switch carried the uncommitted main edits into the commit above;
+        // restore the original dirty state before testing PR checkouts.
+        make_dirty(&main);
         assert_eq!(main_state(&main), before, "fork setup dirtied main");
 
         let manager = PrCheckoutManager::new(Arc::new(ProcessPool::default()));
