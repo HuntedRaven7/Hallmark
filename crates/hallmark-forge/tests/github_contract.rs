@@ -213,7 +213,11 @@ async fn inbox_classifies_waiting_on_you_and_refresh_is_incremental_via_etag() {
     assert!(second.incremental);
     assert_eq!(second.fetched, 0);
     assert_eq!(second.not_modified, 10);
-    assert_eq!(second.items, first.items);
+    let mut cached_items = second.items.clone();
+    for item in &mut cached_items {
+        item.from_cache = false;
+    }
+    assert_eq!(cached_items, first.items);
     assert!(second.items.iter().all(|i| i.from_cache));
     assert_eq!(provider.http().cache_stats().not_modified, 10);
     assert_eq!(server.received_requests().await.unwrap().len(), 20);

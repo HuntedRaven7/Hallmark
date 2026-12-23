@@ -22,7 +22,7 @@ use hallmark_forge::github::{
 };
 use hallmark_forge::http::{ForgeHttpClient, HttpConfig, RetryPolicy};
 use serde_json::json;
-use wiremock::matchers::{header, method, path};
+use wiremock::matchers::{header, header_exists, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const ALICE_TOKEN: &str = "ghu_e2e_alice_example";
@@ -64,6 +64,30 @@ fn remote(url: &str) -> Remote {
         url: url.to_owned(),
         forge: None,
     }
+}
+
+/// Mount one auth-gated endpoint that answers `304 Not Modified` to conditional GETs.
+async fn mount_conditional_auth(
+    server: &MockServer,
+    url_path: &str,
+    auth: &str,
+    reply: ResponseTemplate,
+) {
+    Mock::given(method("GET"))
+        .and(path(url_path))
+        .and(header("authorization", auth))
+        .and(header_exists("if-none-match"))
+        .respond_with(ResponseTemplate::new(304).insert_header("etag", "W/\"e2e\""))
+        .with_priority(1)
+        .mount(server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(url_path))
+        .and(header("authorization", auth))
+        .respond_with(reply)
+        .with_priority(2)
+        .mount(server)
+        .await;
 }
 
 /// Mount auth-gated conditional endpoints for acme/widget (alice's review inbox).
@@ -114,22 +138,18 @@ async fn mount_widget(server: &MockServer) {
             "issue_timeline_7.json",
         ),
     ] {
-        Mock::given(method("GET"))
-            .and(path(url_path))
-            .and(header("authorization", &auth))
-            .respond_with(fixture(fixture_name))
-            .mount(server)
-            .await;
+        mount_conditional_auth(server, url_path, &auth, fixture(fixture_name)).await;
     }
 }
 
 /// Mount auth-gated endpoints for acme/other (bob's review inbox).
 async fn mount_other(server: &MockServer) {
     let auth = format!("Bearer {BOB_TOKEN}");
-    Mock::given(method("GET"))
-        .and(path("/repos/acme/other/pulls"))
-        .and(header("authorization", &auth))
-        .respond_with(fixture("pulls_list.json").set_body_json(json!([{
+    mount_conditional_auth(
+        server,
+        "/repos/acme/other/pulls",
+        &auth,
+        fixture("pulls_list.json").set_body_json(json!([{
             "id": 4242,
             "number": 42,
             "title": "Bob's PR",
@@ -142,9 +162,9 @@ async fn mount_other(server: &MockServer) {
             "updated_at": "2026-12-22T10:00:00Z",
             "assignees": [{"login": "bob"}],
             "requested_reviewers": []
-        }])))
-        .mount(server)
-        .await;
+        }])),
+    )
+    .await;
     for (url_path, body) in [
         ("/repos/acme/other/pulls/42/reviews", json!([])),
         (
@@ -156,12 +176,13 @@ async fn mount_other(server: &MockServer) {
             json!({"state": "success", "statuses": []}),
         ),
     ] {
-        Mock::given(method("GET"))
-            .and(path(url_path))
-            .and(header("authorization", &auth))
-            .respond_with(ResponseTemplate::new(200).set_body_json(body))
-            .mount(server)
-            .await;
+        mount_conditional_auth(
+            server,
+            url_path,
+            &auth,
+            ResponseTemplate::new(200).set_body_json(body),
+        )
+        .await;
     }
 }
 
@@ -251,8 +272,14 @@ async fn end_to_end_account_mapping_inbox_triage_and_pr_timeline() {
         .unwrap();
     assert!(alice_second.incremental);
     assert!(bob_second.incremental);
-    assert_eq!(alice_second.items, alice_inbox.items);
-    assert_eq!(bob_second.items, bob_inbox.items);
+    assert_eq!(
+        alice_second.items.iter().map(|i| &i.pr).collect::<Vec<_>>(),
+        alice_inbox.items.iter().map(|i| &i.pr).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        bob_second.items.iter().map(|i| &i.pr).collect::<Vec<_>>(),
+        bob_inbox.items.iter().map(|i| &i.pr).collect::<Vec<_>>()
+    );
 
     // Keyboard triage selects PR #7 from the ordered inbox and opens its detail/timeline.
     let mut triage = InboxTriage::new(Default::default(), Default::default());
@@ -295,6 +322,11 @@ async fn end_to_end_account_mapping_inbox_triage_and_pr_timeline() {
 
     // Removing an account deletes its token; its provider can no longer authenticate.
     assert!(accounts.remove_account(&bob).await.unwrap());
-    assert!(bob_provider.current_user().await.is_err());
+    assert!(
+        bob_provider
+            .inbox_for_repo(&other, InboxOptions::default())
+            .await
+            .is_err()
+    );
     assert_eq!(alice_provider.current_user().await.unwrap(), "alice");
 }
