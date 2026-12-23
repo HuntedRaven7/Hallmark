@@ -35,7 +35,7 @@ use hallmark_forge::github::{GitHubConfig, GitHubProvider};
 use hallmark_forge::gitlab::{GitLabAuthScheme, GitLabConfig, GitLabProvider};
 use hallmark_forge::http::{ForgeHttpClient, HttpConfig, RetryPolicy};
 use serde_json::{Value, json};
-use wiremock::matchers::{header, header_exists, method, path, path_regex};
+use wiremock::matchers::{header_exists, method, path, path_regex};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 const PR_NUMBER: u64 = 7;
@@ -379,6 +379,7 @@ async fn gitlab_case() -> ContractCase {
 }
 
 /// Common fixture mounting for the shared Forgejo / Gitea REST surface.
+#[allow(clippy::too_many_arguments)]
 async fn gitea_family_case(
     name: &'static str,
     kind: ForgeKind,
