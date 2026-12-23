@@ -219,7 +219,9 @@ seed_instance() {
 
   http_json GET "$api/repos/$ORG/$REPO/pulls/$pr_number/reviews" "$alice_token" \
     || die "could not list PR reviews: $RESPONSE_BODY"
-  if [[ "$(printf '%s' "$RESPONSE_BODY" | jq 'length')" == "0" ]]; then
+  # Requested-reviewer entries may appear as pending reviews; ensure an actual
+  # APPROVED decision exists rather than just checking for a non-empty list.
+  if ! printf '%s' "$RESPONSE_BODY" | jq -e 'any(.[]; .state == "APPROVED")' >/dev/null; then
     http_json POST "$api/repos/$ORG/$REPO/pulls/$pr_number/reviews" "$alice_token" \
       '{"event":"APPROVED","body":"Looks good to me"}' \
       || die "could not seed PR review: $RESPONSE_BODY"
