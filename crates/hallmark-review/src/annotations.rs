@@ -9,7 +9,7 @@
 //! Findings are dismissible and persisted per diff; applying a suggested change is a
 //! host-side decision that goes through the Changes view with explicit user confirmation.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::Path;
 
@@ -502,7 +502,7 @@ impl TaskUsage {
 ///
 /// Every field is optional: Hallmark renders whatever metadata was supplied beside the
 /// diff without offering a prompt or chat input.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Provenance {
     pub agent: String,
@@ -886,7 +886,7 @@ impl AgentReviewMetadata {
 
     /// Provenance for an intent, falling back to a single supplied task's provenance.
     #[must_use]
-    pub fn provenance_for(&self, intent: &IntentRecord) -> Option<&Provenance> {
+    pub fn provenance_for<'a>(&'a self, intent: &'a IntentRecord) -> Option<&'a Provenance> {
         intent
             .provenance
             .as_ref()
