@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::State;
 use crate::changes;
 use crate::command::Command;
-use crate::diff_view::{self, Annotation, AnnotationKind, DiffViewerState, LineAnchor};
+use crate::diff_view::{self, Annotation, AnnotationKind, DiffSide, DiffViewerState, LineAnchor};
 use crate::pre_push;
 
 /// Two-step confirmation before a suggested patch touches the working tree.
@@ -686,7 +686,7 @@ pub fn compare_agents(agent: &AgentReviewState, task: &str) -> Option<String> {
         let cps: Vec<&CheckpointSummary> = agent
             .checkpoints
             .iter()
-            .filter(|cp| cp.task_id == task && cp.agent == agent)
+            .filter(|cp| cp.task_id == task && cp.agent == who)
             .collect();
         let verify = cps
             .iter()
@@ -780,7 +780,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .child(groups_section(agent, s, &t, accent))
                 .child(findings_section(s, &t, accent, red))
                 .child(checkpoints_section(agent, &t, accent, green))
-                .child(approvals_section(agent, s, &t, accent, red)),
+                .child(approvals_section(agent, &t, accent, red)),
         );
 
     if let Some(pending) = &agent.pending_suggestion {
@@ -1101,6 +1101,7 @@ fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::C
                         }),
                 );
             }
+            let dismiss_id = finding_id.clone();
             actions = actions.child(
                 row()
                     .key(format!("agent-dismiss-{i}"))
@@ -1114,7 +1115,7 @@ fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::C
                     .border(1.0, t.card_border)
                     .child(text("Dismiss").font(type_::MONO_CAPTION).color(red))
                     .on_press(move |st: &mut State, _: &mut Tx| {
-                        dismiss_finding(st, &finding_id);
+                        dismiss_finding(st, &dismiss_id);
                     }),
             );
             col = col.child(actions);
@@ -1215,7 +1216,6 @@ fn checkpoints_section(
 
 fn approvals_section(
     agent: &AgentReviewState,
-    s: &State,
     t: &tok::Theme,
     accent: rune::Color,
     red: rune::Color,

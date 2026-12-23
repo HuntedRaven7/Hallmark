@@ -998,7 +998,7 @@ mod tests {
         let json = serde_json::to_string(&finding).unwrap();
         let decoded: Finding = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded, finding);
-        assert_eq!(decoded.verification.unwrap().exit_code, Some(101));
+        assert_eq!(decoded.verification.as_ref().unwrap().exit_code, Some(101));
         assert!(decoded.annotation_label().contains("[HIGH] codex"));
         assert!(
             decoded
@@ -1102,7 +1102,7 @@ mod tests {
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].title, "fix parser");
         assert_eq!(groups[0].paths, vec!["src/lib.rs"]);
-        assert_eq!(groups[0].verification.unwrap().exit_code, Some(0));
+        assert_eq!(groups[0].verification.as_ref().unwrap().exit_code, Some(0));
         assert_eq!(groups[0].open_findings, 1);
         assert_eq!(metadata.intent_for("src/lib.rs").unwrap().id, "i-1");
         assert!(metadata.provenance_for(&metadata.intents[0]).is_none());
