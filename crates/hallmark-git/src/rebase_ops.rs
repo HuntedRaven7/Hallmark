@@ -677,9 +677,8 @@ async fn index_stage(
     let spec = format!(":{stage}:{path}");
     Ok(match pool.git(["show", &spec], root).await {
         Ok(out) => Some(String::from_utf8_lossy(&out.stdout).into_owned()),
-        Err(GitError::CommandFailed {
-            status: Some(1), ..
-        }) => None,
+        // A stage absent from the index (including add/add conflicts with no stage 1).
+        Err(GitError::CommandFailed { .. }) => None,
         Err(err) => return Err(err.into()),
     })
 }
