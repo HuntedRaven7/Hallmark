@@ -1,0 +1,340 @@
+name: Release
+
+# Tag pushes produce signed (when secrets are configured) installers and a GitHub
+# Release with a Conventional Commits changelog, CycloneDX SBOM and SHA256SUMS.
+# workflow_dispatch runs the same pipeline as a dry run without publishing a Release.
+on:
+  push:
+    tags: ['v*']
+  # Dry-run validation of the release pipeline itself (no GitHub Release is
+  # published on PRs; signing/notarisation steps skip cleanly without secrets).
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version tag label for artifacts/changelog (optional; no Release is published)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_RELEASE_DEBUG: '0'
+  APPIMAGETOOL_SHA256: b90f4a8b18967545fda78a445b27680a1642f1ef9488ced28b65398f2be7add2
+
+jobs:
+  linux:
+    name: Linux — deb + AppImage + Flatpak manifest
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG_INPUT: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-linux
+      - name: Linux runtime libraries for Rune
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon0 libwayland-client0 libxkbcommon-x11-0 mesa-vulkan-drivers
+      - name: Deterministic build environment
+        shell: bash
+        run: |
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=--remap-path-prefix=${GITHUB_WORKSPACE}=/src -C debuginfo=0" >> "$GITHUB_ENV"
+          echo "TZ=UTC" >> "$GITHUB_ENV"
+          echo "LC_ALL=C" >> "$GITHUB_ENV"
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          elif [[ -n "${RELEASE_TAG_INPUT}" ]]; then
+            VERSION="${RELEASE_TAG_INPUT}"
+          else
+            VERSION="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+          fi
+          echo "RELEASE_VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "PACKAGE_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')" >> "$GITHUB_ENV"
+      - name: Download pinned appimagetool
+        shell: bash
+        run: |
+          curl -fsSL -o "${RUNNER_TEMP}/appimagetool.AppImage" \
+            https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+          echo "${APPIMAGETOOL_SHA256}  ${RUNNER_TEMP}/appimagetool.AppImage" | sha256sum -c -
+          chmod +x "${RUNNER_TEMP}/appimagetool.AppImage"
+          echo "APPIMAGETOOL=${RUNNER_TEMP}/appimagetool.AppImage" >> "$GITHUB_ENV"
+      - name: Build lean release binaries
+        run: cargo build --release --locked -p hallmark-app -p hallmark-cli
+      - name: Stage binaries
+        shell: bash
+        run: |
+          mkdir -p dist/bin dist/smoke-bin
+          cp target/release/hallmark-app target/release/hallmark dist/bin/
+      - name: Build debug smoke binaries (Rune headless tooling)
+        shell: bash
+        run: |
+          cargo build --locked -p hallmark-app -p hallmark-cli
+          cp target/debug/hallmark-app target/debug/hallmark dist/smoke-bin/
+      - name: Package .deb and AppImage
+        shell: bash
+        run: |
+          python3 scripts/package_linux.py \
+            --bin-dir dist/bin --out-dir dist --version "${PACKAGE_VERSION}" \
+            --appimagetool "${APPIMAGETOOL}"
+          python3 scripts/package_linux.py \
+            --bin-dir dist/smoke-bin --out-dir dist/smoke \
+            --version "${RELEASE_VERSION}-smoke" --appimagetool "${APPIMAGETOOL}"
+      - name: Check packaging metadata and Flatpak manifest
+        run: python3 scripts/check_packaging.py
+      - name: E2E install smoke — .deb and AppImage
+        shell: bash
+        run: |
+          ver="${RELEASE_VERSION#v}"
+          sudo apt-get install -y "./dist/hallmark_${ver}_amd64.deb"
+          python3 scripts/verify_package.py --binary /usr/bin/hallmark-app --version "${PACKAGE_VERSION}"
+          "./dist/Hallmark-${ver}-x86_64.AppImage" --appimage-extract-and-run --version
+          # Headless PNG/element-tree check from the unsigned debug smoke AppImage.
+          (cd dist/smoke && "./Hallmark-${ver}-smoke-x86_64.AppImage" --appimage-extract)
+          python3 scripts/verify_package.py \
+            --binary dist/smoke/squashfs-root/usr/bin/hallmark-app \
+            --version "${PACKAGE_VERSION}" --headless --work-dir dist/smoke/e2e
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+          if-no-files-found: error
+
+  macos:
+    name: macOS — .app + .dmg (signed/notarised when secrets present)
+    runs-on: macos-15-intel
+    env:
+      RELEASE_TAG_INPUT: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-macos
+      - name: Deterministic build environment
+        shell: bash
+        run: |
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=--remap-path-prefix=${GITHUB_WORKSPACE}=/src -C debuginfo=0" >> "$GITHUB_ENV"
+          echo "TZ=UTC" >> "$GITHUB_ENV"
+          echo "LC_ALL=C" >> "$GITHUB_ENV"
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          elif [[ -n "${RELEASE_TAG_INPUT}" ]]; then
+            VERSION="${RELEASE_TAG_INPUT}"
+          else
+            VERSION="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+          fi
+          echo "RELEASE_VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "PACKAGE_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')" >> "$GITHUB_ENV"
+      - name: Build lean release binaries
+        run: cargo build --release --locked -p hallmark-app -p hallmark-cli
+      - name: Stage binaries
+        shell: bash
+        run: |
+          mkdir -p dist/bin dist/smoke-bin
+          cp target/release/hallmark-app target/release/hallmark dist/bin/
+      - name: Build debug smoke binaries (Rune headless tooling)
+        shell: bash
+        run: |
+          cargo build --locked -p hallmark-app -p hallmark-cli
+          cp target/debug/hallmark-app target/debug/hallmark dist/smoke-bin/
+      - name: Package .app and .dmg with signing/notarisation gate
+        shell: bash
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          MACOS_NOTARIZATION_USERNAME: ${{ secrets.MACOS_NOTARIZATION_USERNAME }}
+          MACOS_NOTARIZATION_PASSWORD: ${{ secrets.MACOS_NOTARIZATION_PASSWORD }}
+          MACOS_NOTARIZATION_TEAM_ID: ${{ secrets.MACOS_NOTARIZATION_TEAM_ID }}
+        run: |
+          python3 scripts/package_macos.py \
+            --bin-dir dist/bin --out-dir dist --version "${PACKAGE_VERSION}" --sign --notarize
+          python3 scripts/package_macos.py \
+            --bin-dir dist/smoke-bin --out-dir dist/smoke \
+            --version "${RELEASE_VERSION}-smoke"
+      - name: E2E install smoke — mount .dmg and execute bundled app
+        shell: bash
+        run: |
+          ver="${RELEASE_VERSION#v}"
+          mkdir -p "${RUNNER_TEMP}/hallmark-shipped" "${RUNNER_TEMP}/hallmark-smoke"
+          hdiutil attach -nobrowse -mountpoint "${RUNNER_TEMP}/hallmark-shipped" "dist/Hallmark-${ver}.dmg"
+          python3 scripts/verify_package.py \
+            --binary "${RUNNER_TEMP}/hallmark-shipped/Hallmark.app/Contents/MacOS/hallmark-app" \
+            --version "${PACKAGE_VERSION}"
+          hdiutil detach "${RUNNER_TEMP}/hallmark-shipped"
+          hdiutil attach -nobrowse -mountpoint "${RUNNER_TEMP}/hallmark-smoke" \
+            "dist/smoke/Hallmark-${ver}-smoke.dmg"
+          python3 scripts/verify_package.py \
+            --binary "${RUNNER_TEMP}/hallmark-smoke/Hallmark.app/Contents/MacOS/hallmark-app" \
+            --version "${PACKAGE_VERSION}" --headless --work-dir dist/smoke/e2e
+          hdiutil detach "${RUNNER_TEMP}/hallmark-smoke"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            dist/*.dmg
+          if-no-files-found: error
+
+  windows:
+    name: Windows — MSIX (signed when secrets present)
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG_INPUT: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-windows
+      - name: Deterministic build environment
+        shell: bash
+        run: |
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          workspace="${GITHUB_WORKSPACE//\\//}"
+          echo "RUSTFLAGS=--remap-path-prefix=${workspace}=/src -C debuginfo=0" >> "$GITHUB_ENV"
+          echo "TZ=UTC" >> "$GITHUB_ENV"
+          echo "LC_ALL=C" >> "$GITHUB_ENV"
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          elif [[ -n "${RELEASE_TAG_INPUT}" ]]; then
+            VERSION="${RELEASE_TAG_INPUT}"
+          else
+            VERSION="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+          fi
+          echo "RELEASE_VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "PACKAGE_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')" >> "$GITHUB_ENV"
+      - name: Build lean release binaries
+        run: cargo build --release --locked -p hallmark-app -p hallmark-cli
+      - name: Stage binaries
+        shell: bash
+        run: |
+          mkdir -p dist/bin dist/smoke-bin
+          cp target/release/hallmark-app.exe target/release/hallmark.exe dist/bin/
+      - name: Build debug smoke binaries (Rune headless tooling)
+        shell: bash
+        run: |
+          cargo build --locked -p hallmark-app -p hallmark-cli
+          cp target/debug/hallmark-app.exe target/debug/hallmark.exe dist/smoke-bin/
+      - name: Package MSIX with signing gate
+        shell: bash
+        env:
+          WINDOWS_SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          WINDOWS_SIGNING_THUMBPRINT: ${{ secrets.WINDOWS_SIGNING_THUMBPRINT }}
+          WINDOWS_PUBLISHER: ${{ secrets.WINDOWS_PUBLISHER }}
+        run: |
+          python3 scripts/package_windows.py \
+            --bin-dir dist/bin --out-dir dist --version "${PACKAGE_VERSION}" --sign
+          python3 scripts/package_windows.py \
+            --bin-dir dist/smoke-bin --out-dir dist/smoke \
+            --version "${RELEASE_VERSION}-smoke" --smoke-self-sign
+      - name: E2E install smoke — unpack shipped MSIX and install self-signed smoke MSIX
+        shell: pwsh
+        run: |
+          $ver = $env:RELEASE_VERSION.TrimStart('v')
+          $sdk = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe' |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          $env:PATH = "$($sdk.DirectoryName);$env:PATH"
+          makeappx unpack /p "dist/Hallmark-$ver-x64.msix" /d "dist/_unpacked" /o
+          python scripts/verify_package.py --binary "dist/_unpacked/hallmark-app.exe" --version $env:PACKAGE_VERSION
+          $smoke = (Resolve-Path "dist/smoke/Hallmark-$ver-smoke-x64.msix").Path
+          Add-AppxPackage -Path $smoke
+          $pkg = Get-AppxPackage -Name "HuntedRaven7.Hallmark"
+          $exe = Join-Path $pkg.InstallLocation "hallmark-app.exe"
+          python scripts/verify_package.py --binary $exe --version $env:PACKAGE_VERSION --headless --work-dir "dist/smoke/e2e"
+          Remove-AppxPackage -Package $pkg.PackageFullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            dist/*.msix
+          if-no-files-found: error
+
+  release:
+    name: Changelog, SBOM, SHA256SUMS and GitHub Release
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG_INPUT: ${{ inputs.tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: release-*
+      - name: Assemble release bundle
+        shell: bash
+        run: |
+          mkdir -p dist
+          find artifacts -maxdepth 2 -type f \( -name '*.deb' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.msix' \) \
+            -exec cp -v {} dist/ \;
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${RELEASE_TAG_INPUT}" ]]; then
+            TAG="${RELEASE_TAG_INPUT}"
+          else
+            TAG="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+          fi
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+          python3 scripts/generate_changelog.py --tag "${TAG}" --out dist/CHANGELOG.md
+          python3 scripts/generate_sbom.py --out dist/Hallmark-sbom.json --version "${TAG}"
+          python3 -c "
+          import sys; sys.path.insert(0, 'scripts')
+          import packaging_common as c
+          from pathlib import Path
+          d = Path('dist')
+          c.write_sha256sums([p for p in d.iterdir() if p.is_file() and p.name != 'SHA256SUMS'], d / 'SHA256SUMS', d, c.epoch())
+          "
+          (cd dist && sha256sum -c SHA256SUMS)
+          cat dist/CHANGELOG.md
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          gh release create "${RELEASE_TAG}" dist/* \
+            --title "${RELEASE_TAG}" --notes-file dist/CHANGELOG.md --verify-tag
+      - name: Dry run — no GitHub Release published
+        if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          echo "::notice::Release dry run (${{ github.event_name }}): artifacts, changelog, SBOM and SHA256SUMS were built but no GitHub Release was published."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle
+          path: dist/*
+          if-no-files-found: error

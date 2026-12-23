@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Hallmark</title>
+  <rect width="256" height="256" rx="48" fill="#1b1c23"/>
+  <circle cx="128" cy="128" r="88" fill="none" stroke="#e4b657" stroke-width="16"/>
+  <circle cx="128" cy="128" r="64" fill="#262733" stroke="#e4b657" stroke-width="6"/>
+  <path d="M92 130 L118 156 L166 102" fill="none" stroke="#e4b657" stroke-width="16"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

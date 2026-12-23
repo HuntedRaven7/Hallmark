@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Hallmark
+GenericName=Git and Forge Review Client
+Comment=Review changes, pull requests and agent work with Rune
+Exec=hallmark-app %U
+Icon=hallmark
+Terminal=false
+Categories=Development;RevisionControl;
+Keywords=git;forge;diff;review;pull request;
+StartupNotify=true
