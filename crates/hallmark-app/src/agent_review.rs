@@ -1328,11 +1328,13 @@ mod tests {
     use hallmark_review::annotations::{Finding, FindingLocation, FindingSeverity, SuggestedPatch};
 
     fn sample_state() -> State {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let mut state = State::default();
         let path = PathBuf::from(format!(
-            "{}/hallmark-agent-review-unit-{}",
+            "{}/hallmark-agent-review-unit-{}-{}",
             std::env::temp_dir().display(),
-            std::process::id()
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         state.agent_review.repo_root = Some(path.clone());
         state.agent_review.loaded = true;
