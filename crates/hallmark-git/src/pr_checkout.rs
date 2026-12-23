@@ -86,7 +86,7 @@ impl PrHeadSource {
 
     /// Repository URL or remote name to fetch from.
     #[must_use]
-    pub fn fetch_from<'a>(&self, remote: &'a str) -> &'a str {
+    pub fn fetch_from<'a>(&'a self, remote: &'a str) -> &'a str {
         match self {
             Self::Fork { url, .. } => url,
             _ => remote,

@@ -7,7 +7,7 @@
 //! diff. [`CiLogView`] renders job logs with ANSI colours, collapsible steps, search and
 //! viewport slicing; every byte is redacted before it becomes a domain value.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
@@ -1325,33 +1325,34 @@ impl ChecksClient {
     ) -> Result<ChecksReport> {
         let gh_repo = parse_repo(repo)?;
         let token = self.token().await?;
-        let (head_sha, target_branch) = match (options.head_sha, options.target_branch) {
-            (Some(sha), Some(branch)) => (sha, branch),
-            _ => {
-                let pr: HttpResponse<super::rest::PrWire> = self
-                    .get_json(
-                        &gh_repo.api_path(&format!("pulls/{number}")),
-                        &token,
-                        CacheMode::Conditional,
-                    )
-                    .await?;
-                let sha = options.head_sha.unwrap_or_else(|| {
-                    pr.body
-                        .head
-                        .as_ref()
-                        .map(|h| h.sha.clone())
-                        .unwrap_or_default()
-                });
-                let branch = options.target_branch.unwrap_or_else(|| {
-                    pr.body
-                        .base
-                        .as_ref()
-                        .map(|b| b.name.clone())
-                        .unwrap_or_default()
-                });
-                (sha, branch)
-            }
-        };
+        let (head_sha, target_branch) =
+            match (options.head_sha.clone(), options.target_branch.clone()) {
+                (Some(sha), Some(branch)) => (sha, branch),
+                _ => {
+                    let pr: HttpResponse<super::rest::PrWire> = self
+                        .get_json(
+                            &gh_repo.api_path(&format!("pulls/{number}")),
+                            &token,
+                            CacheMode::Conditional,
+                        )
+                        .await?;
+                    let sha = options.head_sha.unwrap_or_else(|| {
+                        pr.body
+                            .head
+                            .as_ref()
+                            .map(|h| h.sha.clone())
+                            .unwrap_or_default()
+                    });
+                    let branch = options.target_branch.unwrap_or_else(|| {
+                        pr.body
+                            .base
+                            .as_ref()
+                            .map(|b| b.name.clone())
+                            .unwrap_or_default()
+                    });
+                    (sha, branch)
+                }
+            };
         if head_sha.is_empty() {
             return Err(CoreError::Backend(
                 "GitHub PR has no head commit SHA for CI checks".to_owned(),
