@@ -73,7 +73,10 @@ proptest! {
         .expect("checkout PR");
 
         prop_assert_eq!(checkout.head.0.as_str(), head.as_str());
-        prop_assert_eq!(&checkout.main_root, main.path());
+        prop_assert_eq!(
+            hallmark_git::paths::canonical(&checkout.main_root),
+            hallmark_git::paths::canonical(main.path())
+        );
         prop_assert_eq!(main.head().expect("main HEAD"), base);
         prop_assert_eq!(main_state(&main), before.clone(), "main changed during checkout");
         prop_assert_eq!(
