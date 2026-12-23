@@ -9,8 +9,8 @@ use std::sync::mpsc;
 use hallmark_core::{RefName, VcsBackend};
 use hallmark_git::process::block_on;
 use hallmark_git::{
-    AutoStashOptions, CommitOptions, ForcePushApproval, GitBackend, GitError, PullStrategy,
-    PushOptions, SigningMode, strip_template_comments,
+    CommitOptions, ForcePushApproval, GitBackend, GitError, PullStrategy, PushOptions, SigningMode,
+    strip_template_comments,
 };
 use hallmark_test::git::GitFixture;
 
@@ -358,7 +358,11 @@ fn fetch_pull_strategies_ahead_behind_and_force_with_lease() {
             )
             .await
             .expect("push topic");
-        let original_topic = b.git(["rev-parse", "HEAD"]).expect("oid").stdout_trimmed();
+        let original_topic = b
+            .git(["rev-parse", "HEAD"])
+            .expect("oid")
+            .stdout_trimmed()
+            .to_owned();
         b.write_text("b.txt", "rewritten\n").expect("edit");
         b.commit_all("B: rewrite").expect("commit");
         let err = backend
@@ -388,7 +392,11 @@ fn fetch_pull_strategies_ahead_behind_and_force_with_lease() {
             )
             .await
             .expect("confirmed force push");
-        let rewritten_topic = b.git(["rev-parse", "HEAD"]).expect("oid").stdout_trimmed();
+        let rewritten_topic = b
+            .git(["rev-parse", "HEAD"])
+            .expect("oid")
+            .stdout_trimmed()
+            .to_owned();
         assert_eq!(
             a.git(["rev-parse", "refs/remotes/origin/topic"])
                 .expect("remote topic")

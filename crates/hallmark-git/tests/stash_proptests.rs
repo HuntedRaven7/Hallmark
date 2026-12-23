@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use hallmark_core::VcsBackend;
 use hallmark_git::process::block_on;
@@ -79,7 +79,7 @@ fn working_tree_files(root: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
-fn index_entries(repo: &GitRepo) -> Vec<u8> {
+fn index_entries(repo: &GitRepo) -> String {
     repo.git(["ls-files", "-s"]).expect("ls-files").stdout
 }
 
