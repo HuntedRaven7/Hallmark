@@ -1,0 +1,12 @@
+[
+  {
+    "id": 601,
+    "user": { "id": 24, "login": "erin", "full_name": "Erin" },
+    "body": "This old line was dropped",
+    "created_at": "2026-12-21T14:04:15Z",
+    "path": "src/http.rs",
+    "line_num": 0,
+    "old_line_num": 11,
+    "pull_request_review_id": 31
+  }
+]

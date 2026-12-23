@@ -1,0 +1,4 @@
+Running with gitlab-runner 17.0.0
+$ cargo test --workspace
+test result: ok. 42 passed; 0 failed
+Job succeeded

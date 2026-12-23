@@ -14,8 +14,14 @@
 pub mod accounts;
 pub mod auth;
 pub mod credentials;
+pub mod forgejo;
+pub mod gitea;
 pub mod github;
+pub mod gitlab;
 pub mod http;
+
+mod gitea_family;
+mod rest_common;
 
 /// Name of this crate, useful for diagnostics and capability reporting.
 pub const NAME: &str = "hallmark-forge";

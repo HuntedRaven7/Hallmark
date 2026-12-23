@@ -1,0 +1,16 @@
+[
+  {
+    "id": 11,
+    "user": { "id": 14, "login": "dave", "full_name": "Dave" },
+    "body": "One inline note",
+    "state": "COMMENT",
+    "submitted_at": "2026-12-21T14:04:30Z"
+  },
+  {
+    "id": 12,
+    "user": { "id": 13, "login": "carol", "full_name": "Carol" },
+    "body": "LGTM",
+    "state": "APPROVED",
+    "submitted_at": "2026-12-21T14:05:00Z"
+  }
+]

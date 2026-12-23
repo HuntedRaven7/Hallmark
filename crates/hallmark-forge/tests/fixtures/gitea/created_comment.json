@@ -1,0 +1,6 @@
+{
+  "id": 950,
+  "user": { "id": 21, "login": "alice", "full_name": "Alice Example" },
+  "body": "Thanks!",
+  "created_at": "2026-12-21T15:00:00Z"
+}

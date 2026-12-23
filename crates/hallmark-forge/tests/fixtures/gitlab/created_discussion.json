@@ -1,0 +1,24 @@
+{
+  "id": "disc-7-created",
+  "individual_note": false,
+  "notes": [
+    {
+      "id": 901,
+      "body": "Nit: rename this",
+      "author": { "id": 11, "username": "alice", "name": "Alice Example" },
+      "created_at": "2026-12-21T15:01:00Z",
+      "position": {
+        "base_sha": "base7",
+        "start_sha": "base7",
+        "head_sha": "head7",
+        "old_path": "src/lib.rs",
+        "new_path": "src/lib.rs",
+        "new_line": 2,
+        "position_type": "text"
+      },
+      "resolvable": true,
+      "resolved": false,
+      "system": false
+    }
+  ]
+}

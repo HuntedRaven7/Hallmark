@@ -1,0 +1,23 @@
+[
+  {
+    "id": 500,
+    "name": "unit",
+    "stage": "test",
+    "status": "success",
+    "web_url": "https://gitlab.acme.example.com/acme/widget/-/jobs/500",
+    "created_at": "2026-12-21T14:00:00Z",
+    "started_at": "2026-12-21T14:01:00Z",
+    "finished_at": "2026-12-21T14:02:00Z"
+  },
+  {
+    "id": 501,
+    "name": "lint",
+    "stage": "test",
+    "status": "failed",
+    "failure_reason": "script_failure",
+    "web_url": "https://gitlab.acme.example.com/acme/widget/-/jobs/501",
+    "created_at": "2026-12-21T14:00:00Z",
+    "started_at": "2026-12-21T14:01:00Z",
+    "finished_at": "2026-12-21T14:02:10Z"
+  }
+]
