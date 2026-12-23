@@ -303,23 +303,36 @@ pub fn diff_from_changed_files(files: &[ChangedFile]) -> Diff {
 pub fn parse_unified_hunks(patch: &str) -> Vec<hallmark_core::Hunk> {
     use hallmark_core::{Hunk, LineKind};
 
-    let mut hunks = Vec::new();
-    let mut current: Option<(u64, u64, String, Vec<(LineKind, String)>)> = None;
+    struct HunkBuilder {
+        old_start: u64,
+        new_start: u64,
+        header: String,
+        lines: Vec<(LineKind, String)>,
+    }
 
-    let flush = |current: &mut Option<(u64, u64, String, Vec<(LineKind, String)>)>,
-                 hunks: &mut Vec<Hunk>| {
-        if let Some((old_start, new_start, header, raw)) = current.take() {
-            if raw.is_empty() {
-                return;
-            }
-            let refs: Vec<(LineKind, &str)> = raw
-                .iter()
-                .map(|(kind, text)| (*kind, text.as_str()))
-                .collect();
-            let hunk = Hunk::from_parts(old_start, new_start, Some(header), &refs);
-            if hunk.validate().is_ok() {
-                hunks.push(hunk);
-            }
+    let mut hunks = Vec::new();
+    let mut current: Option<HunkBuilder> = None;
+
+    let flush = |current: &mut Option<HunkBuilder>, hunks: &mut Vec<Hunk>| {
+        let Some(builder) = current.take() else {
+            return;
+        };
+        if builder.lines.is_empty() {
+            return;
+        }
+        let refs: Vec<(LineKind, &str)> = builder
+            .lines
+            .iter()
+            .map(|(kind, text)| (*kind, text.as_str()))
+            .collect();
+        let hunk = Hunk::from_parts(
+            builder.old_start,
+            builder.new_start,
+            Some(builder.header),
+            &refs,
+        );
+        if hunk.validate().is_ok() {
+            hunks.push(hunk);
         }
     };
 
@@ -331,17 +344,17 @@ pub fn parse_unified_hunks(patch: &str) -> Vec<hallmark_core::Hunk> {
                 let old = parts.next().and_then(parse_hunk_range);
                 let new = parts.next().and_then(parse_hunk_range);
                 if let (Some((old_start, _)), Some((new_start, _))) = (old, new) {
-                    current = Some((
+                    current = Some(HunkBuilder {
                         old_start,
                         new_start,
-                        format!("@@ {ranges} @@{context}"),
-                        Vec::new(),
-                    ));
+                        header: format!("@@ {ranges} @@{context}"),
+                        lines: Vec::new(),
+                    });
                 }
             }
             continue;
         }
-        let Some(state) = current.as_mut().map(|(_, _, _, lines)| lines) else {
+        let Some(state) = current.as_mut().map(|builder| &mut builder.lines) else {
             continue;
         };
         let Some(prefix) = line.chars().next() else {
@@ -526,30 +539,28 @@ pub fn normalize_timeline(
             _ => continue,
         };
         let mut kind = kind;
-        if let TimelineEventKind::Review { state, body } = &mut kind {
-            if let Some(review) = author
+        if let TimelineEventKind::Review { state, body } = &mut kind
+            && let Some(review) = author
                 .as_ref()
                 .and_then(|a| reviews_by_login.get(a.name.as_str()))
-            {
-                *state = review
-                    .state
-                    .as_deref()
-                    .map(super::rest::map_review_state)
-                    .unwrap_or(*state);
-                *body = review.body.clone().unwrap_or_default();
-            }
+        {
+            *state = review
+                .state
+                .as_deref()
+                .map(super::rest::map_review_state)
+                .unwrap_or(*state);
+            *body = review.body.clone().unwrap_or_default();
         }
-        if let Some(sha) = &event_head {
-            if matches!(kind, TimelineEventKind::Review { .. }) && head.0.is_empty() {
-                head = sha.clone();
-            } else if matches!(
-                kind,
-                TimelineEventKind::Commit { .. }
-                    | TimelineEventKind::Push { .. }
-                    | TimelineEventKind::ForcePush { .. }
-            ) {
-                head = sha.clone();
-            }
+        if let Some(sha) = &event_head
+            && ((matches!(kind, TimelineEventKind::Review { .. }) && head.0.is_empty())
+                || matches!(
+                    kind,
+                    TimelineEventKind::Commit { .. }
+                        | TimelineEventKind::Push { .. }
+                        | TimelineEventKind::ForcePush { .. }
+                ))
+        {
+            head = sha.clone();
         }
         out.push(TimelineEvent {
             id,
