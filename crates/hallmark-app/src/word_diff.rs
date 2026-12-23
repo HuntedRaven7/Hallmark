@@ -7,6 +7,10 @@
 
 use std::ops::Range;
 
+use rune::{Color, TextHighlight};
+
+use crate::syntax::{SyntaxVariant, contrast_ratio, hex_color};
+
 const MAX_TOKENS: usize = 400;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,6 +198,170 @@ fn lcs_ops(old: &[Token<'_>], new: &[Token<'_>]) -> (usize, Vec<Op>) {
     (dp[0] as usize, ops)
 }
 
+/// Semantic word-diff and hunk-header palette derived from ADR 0007 `ThemeTokens::diff_*`.
+///
+/// Word highlights are opaque, contrast-checked fills paired with explicit semantic text colors
+/// (via [`TextHighlight::color`]) so added and removed spans stay distinguishable without relying
+/// on hue alone: the row sign (`+` / `-`), the side of the diff, and a distinct fill step from the
+/// row background remain in every variant, including High Contrast and colorblind-safe modes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WordDiffPalette {
+    pub diff_add_bg: Color,
+    pub diff_add_text: Color,
+    pub diff_add_word_bg: Color,
+    pub diff_remove_bg: Color,
+    pub diff_remove_text: Color,
+    pub diff_remove_word_bg: Color,
+    pub diff_context_bg: Color,
+    pub diff_context_text: Color,
+    pub diff_hunk_header_bg: Color,
+    pub diff_hunk_header_text: Color,
+}
+
+impl WordDiffPalette {
+    /// Yaru Light diff tokens (ADR 0007 representative values plus contrast-checked word fills).
+    pub fn yaru_light() -> Self {
+        Self {
+            diff_add_bg: hex_color(0xE6F4EA),
+            diff_add_text: hex_color(0x1B5E20),
+            diff_add_word_bg: hex_color(0xA8DDB5),
+            diff_remove_bg: hex_color(0xFCE8E6),
+            diff_remove_text: hex_color(0xA50E0E),
+            diff_remove_word_bg: hex_color(0xF3B8B4),
+            diff_context_bg: hex_color(0xFAFAFA),
+            diff_context_text: hex_color(0x333333),
+            diff_hunk_header_bg: hex_color(0xF3E8F1),
+            diff_hunk_header_text: hex_color(0x5E2750),
+        }
+    }
+
+    /// Yaru Dark diff tokens.
+    pub fn yaru_dark() -> Self {
+        Self {
+            diff_add_bg: hex_color(0x1E3A24),
+            diff_add_text: hex_color(0xA8E6B8),
+            diff_add_word_bg: hex_color(0x275A34),
+            diff_remove_bg: hex_color(0x452022),
+            diff_remove_text: hex_color(0xF5B7B1),
+            diff_remove_word_bg: hex_color(0x7A3438),
+            diff_context_bg: hex_color(0x303030),
+            diff_context_text: hex_color(0xFAFAFA),
+            diff_hunk_header_bg: hex_color(0x3E243A),
+            diff_hunk_header_text: hex_color(0xE8C7E3),
+        }
+    }
+
+    /// Yaru Mixed diff tokens: light content tokens with an Aubergine hunk header echoing the
+    /// `#2C001E` Mixed headerbar.
+    pub fn yaru_mixed() -> Self {
+        Self {
+            diff_hunk_header_bg: hex_color(0x2C001E),
+            diff_hunk_header_text: hex_color(0xFAFAFA),
+            ..Self::yaru_light()
+        }
+    }
+
+    /// Yaru High Contrast diff tokens: opaque fills, strong foregrounds, no alpha tints.
+    pub fn yaru_high_contrast() -> Self {
+        Self {
+            diff_add_bg: hex_color(0xD6F5DD),
+            diff_add_text: hex_color(0x003B12),
+            diff_add_word_bg: hex_color(0x8ADBA1),
+            diff_remove_bg: hex_color(0xFFDCD9),
+            diff_remove_text: hex_color(0x6E0000),
+            diff_remove_word_bg: hex_color(0xFF9F96),
+            diff_context_bg: hex_color(0xFFFFFF),
+            diff_context_text: hex_color(0x000000),
+            diff_hunk_header_bg: hex_color(0x000000),
+            diff_hunk_header_text: hex_color(0xFFFFFF),
+        }
+    }
+
+    pub fn for_variant(variant: SyntaxVariant) -> Self {
+        match variant {
+            SyntaxVariant::YaruLight => Self::yaru_light(),
+            SyntaxVariant::YaruDark => Self::yaru_dark(),
+            SyntaxVariant::YaruMixed => Self::yaru_mixed(),
+            SyntaxVariant::YaruHighContrast => Self::yaru_high_contrast(),
+        }
+    }
+
+    /// Semantic `(foreground, background)` pair for a diff line row.
+    pub fn line_colors(&self, sign: char) -> (Color, Color) {
+        match sign {
+            '+' => (self.diff_add_text, self.diff_add_bg),
+            '-' => (self.diff_remove_text, self.diff_remove_bg),
+            _ => (self.diff_context_text, self.diff_context_bg),
+        }
+    }
+
+    /// Opaque word-diff highlight fill for a diff line sign, or transparent for context lines.
+    pub fn word_highlight_color(&self, sign: char) -> Color {
+        match sign {
+            '+' => self.diff_add_word_bg,
+            '-' => self.diff_remove_word_bg,
+            _ => Color::TRANSPARENT,
+        }
+    }
+
+    /// Semantic `(foreground, background)` pair for hunk headers.
+    pub fn hunk_header_colors(&self) -> (Color, Color) {
+        (self.diff_hunk_header_text, self.diff_hunk_header_bg)
+    }
+
+    /// Builds semantic `TextHighlight`s for changed byte ranges on an added or removed line.
+    ///
+    /// Context lines produce no highlight: [`word_changes`] already reports only changed ranges.
+    pub fn word_highlights(&self, ranges: &[Range<usize>], sign: char) -> Vec<TextHighlight> {
+        let (text, word_bg) = match sign {
+            '+' => (self.diff_add_text, self.diff_add_word_bg),
+            '-' => (self.diff_remove_text, self.diff_remove_word_bg),
+            _ => return Vec::new(),
+        };
+        ranges
+            .iter()
+            .map(|range| TextHighlight::new(range.clone(), word_bg).color(text))
+            .collect()
+    }
+
+    /// Named contrast violations for every foreground/background pair in this palette.
+    pub fn contrast_violations(&self, min_ratio: f32) -> Vec<&'static str> {
+        let mut violations = Vec::new();
+        let mut check = |name: &'static str, fg: Color, bg: Color| {
+            if contrast_ratio(fg, bg) < min_ratio {
+                violations.push(name);
+            }
+        };
+        check("diff_add_text", self.diff_add_text, self.diff_add_bg);
+        check(
+            "diff_add_text_on_word_bg",
+            self.diff_add_text,
+            self.diff_add_word_bg,
+        );
+        check(
+            "diff_remove_text",
+            self.diff_remove_text,
+            self.diff_remove_bg,
+        );
+        check(
+            "diff_remove_text_on_word_bg",
+            self.diff_remove_text,
+            self.diff_remove_word_bg,
+        );
+        check(
+            "diff_context_text",
+            self.diff_context_text,
+            self.diff_context_bg,
+        );
+        check(
+            "diff_hunk_header_text",
+            self.diff_hunk_header_text,
+            self.diff_hunk_header_bg,
+        );
+        violations
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,5 +396,68 @@ mod tests {
         let long_new = format!("{long_old}changed");
         let (_, new_ranges) = word_changes(&long_old, &long_new, false);
         assert_eq!(new_ranges, vec![long_old.len()..long_new.len()]);
+    }
+
+    #[test]
+    fn word_diff_palettes_meet_contrast_targets_in_every_variant() {
+        for (variant, min_ratio) in [
+            (SyntaxVariant::YaruLight, 4.5_f32),
+            (SyntaxVariant::YaruDark, 4.8),
+            (SyntaxVariant::YaruMixed, 4.5),
+            (SyntaxVariant::YaruHighContrast, 5.5),
+        ] {
+            let palette = WordDiffPalette::for_variant(variant);
+            assert!(
+                palette.contrast_violations(min_ratio).is_empty(),
+                "{variant:?} word-diff contrast violations: {:?}",
+                palette.contrast_violations(min_ratio)
+            );
+            // Word fills are opaque and visibly distinct from their row background even in
+            // greyscale / colorblind perception (non-color cue in addition to `+` / `-` signs).
+            for (sign, word_bg, row_bg) in [
+                ('+', palette.diff_add_word_bg, palette.diff_add_bg),
+                ('-', palette.diff_remove_word_bg, palette.diff_remove_bg),
+            ] {
+                assert_eq!(word_bg.a, 1.0, "{variant:?} word fill must be opaque");
+                assert!(
+                    contrast_ratio(word_bg, row_bg) >= 1.3,
+                    "{variant:?} word fill must differ from row background ({sign})"
+                );
+            }
+            assert_ne!(
+                palette.diff_add_word_bg, palette.diff_remove_word_bg,
+                "{variant:?} added/removed word fills must differ"
+            );
+            assert_ne!(
+                palette.line_colors('+'),
+                palette.line_colors('-'),
+                "{variant:?} added/removed row colors must differ"
+            );
+            assert_ne!(
+                palette.diff_hunk_header_bg, palette.diff_context_bg,
+                "{variant:?} hunk header must be distinguishable from context rows"
+            );
+        }
+    }
+
+    #[test]
+    fn word_highlights_use_semantic_token_colors() {
+        let palette = WordDiffPalette::yaru_dark();
+        let ranges = [12..13, 20..21];
+        let add = palette.word_highlights(&ranges, '+');
+        assert_eq!(add.len(), 2);
+        assert_eq!(palette.word_highlight_color('+'), palette.diff_add_word_bg);
+        let remove = palette.word_highlights(&ranges, '-');
+        assert_eq!(remove.len(), 2);
+        assert_eq!(
+            palette.word_highlight_color('-'),
+            palette.diff_remove_word_bg
+        );
+        assert!(palette.word_highlights(&ranges, ' ').is_empty());
+        assert_eq!(palette.word_highlight_color(' '), Color::TRANSPARENT);
+        assert_eq!(
+            palette.hunk_header_colors(),
+            (palette.diff_hunk_header_text, palette.diff_hunk_header_bg)
+        );
     }
 }
