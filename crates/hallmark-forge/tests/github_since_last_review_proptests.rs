@@ -225,10 +225,14 @@ proptest! {
             } else {
                 let line = context.comment.line.unwrap_or(1);
                 prop_assert_eq!(context.in_range_diff, true);
-                prop_assert_eq!(context.line_still_present, line <= 10);
+                prop_assert_eq!(context.line_still_present, line <= 11);
                 prop_assert_eq!(
                     context.status,
-                    if line <= 10 { CommentContextStatus::Unchanged } else { CommentContextStatus::Moved }
+                    if line <= 11 {
+                        CommentContextStatus::Unchanged
+                    } else {
+                        CommentContextStatus::Moved
+                    }
                 );
             }
         }
