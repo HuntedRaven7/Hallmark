@@ -295,12 +295,26 @@ impl DeviceFlowSession {
             .body(body.into_bytes())
             .cache_mode(CacheMode::Bypass);
 
-        // Parse raw bytes regardless of status: RFC 8628 polling errors use HTTP 400
-        // while GitHub uses HTTP 200 with an `error` field.
-        let response = self.http.send_bytes(request).await?;
-        let value: serde_json::Value = serde_json::from_slice(&response.body)
-            .map_err(|e| DeviceFlowError::InvalidResponse(format!("invalid JSON: {e}")))?;
+        // RFC 8628 polling errors use HTTP 400 while GitHub uses HTTP 200 with an
+        // `error` field. Decode the JSON error body from either status.
+        let value: serde_json::Value = match self.http.send_bytes(request).await {
+            Ok(response) => serde_json::from_slice(&response.body)
+                .map_err(|e| DeviceFlowError::InvalidResponse(format!("invalid JSON: {e}")))?,
+            Err(HttpError::Status {
+                status: 400,
+                body_excerpt,
+                ..
+            }) => serde_json::from_str(&body_excerpt)
+                .map_err(|_| DeviceFlowError::InvalidResponse("invalid JSON error".to_owned()))?,
+            Err(error) => return Err(error.into()),
+        };
+        self.interpret_poll_json(&value)
+    }
 
+    fn interpret_poll_json(
+        &mut self,
+        value: &serde_json::Value,
+    ) -> Result<DevicePollOutcome, DeviceFlowError> {
         if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
             return match error {
                 "authorization_pending" => Ok(DevicePollOutcome::Pending),

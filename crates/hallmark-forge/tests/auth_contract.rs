@@ -392,8 +392,10 @@ async fn gh_cli_import_contract_uses_only_read_only_commands() {
         "gho_fixture_cli_token_bob"
     );
     let calls = calls.lock().unwrap();
-    assert_eq!(calls.len(), 3); // one auth status + two auth token
+    // `preview` and `import_async` each discover once: 2 × (one auth status + two auth token).
+    assert_eq!(calls.len(), 6);
     assert_eq!(calls[0], vec!["auth", "status"]);
+    assert_eq!(calls[3], vec!["auth", "status"]);
     assert!(calls.iter().all(|args| args[0] == "auth"));
     assert!(!format!("{preview:?}").contains("gho_fixture_cli_token_alice"));
     assert_eq!(
