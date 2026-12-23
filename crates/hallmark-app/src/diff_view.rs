@@ -1052,7 +1052,17 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             opts.word_highlights,
             on_word_toggle,
         ))
-        .child(el().grow(1.0))
+        .child(el().grow(1.0));
+    // Keep annotation/move counts on their own compact line so the toolbar stays within the
+    // main pane even at 640x480 with the sidebar open.
+    let meta = row()
+        .key("diff-meta")
+        .w_full()
+        .h(18.0)
+        .px(space::S2)
+        .items_center()
+        .fill(t.card)
+        .border(1.0, t.separator)
         .child(
             text(format!(
                 "{} annotations · {} moves",
@@ -1094,6 +1104,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .grow(1.0)
         .min_h(0.0)
         .child(controls)
+        .child(meta)
         .child(viewport)
 }
 

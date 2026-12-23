@@ -331,8 +331,17 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             |st| &mut st.history.message_query,
             &t,
         ))
+        .child(el().grow(1.0));
+    let meta = row()
+        .key("history-meta")
+        .w_full()
+        .h(26.0)
+        .px(space::S2)
+        .gap(space::S2)
+        .items_center()
+        .fill(t.card)
+        .border(1.0, t.separator)
         .child(clear)
-        .child(el().grow(1.0))
         .child(
             text(format!(
                 "{}/{} · L{}",
@@ -343,7 +352,8 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             .key("history-match-count")
             .font(type_::MONO_CAPTION)
             .color(t.text_secondary),
-        );
+        )
+        .child(el().grow(1.0));
 
     let viewport = col()
         .key("history-viewport")
@@ -372,6 +382,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .grow(1.0)
         .min_h(0.0)
         .child(controls)
+        .child(meta)
         .child(viewport)
 }
 
