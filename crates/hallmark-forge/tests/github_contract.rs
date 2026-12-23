@@ -178,7 +178,7 @@ async fn inbox_classifies_waiting_on_you_and_refresh_is_incremental_via_etag() {
     let repo = remote();
 
     let first = provider
-        .inbox(&[repo.clone()], InboxOptions::default())
+        .inbox(std::slice::from_ref(&repo), InboxOptions::default())
         .await
         .unwrap();
     assert_eq!(first.login, "alice");
@@ -207,7 +207,7 @@ async fn inbox_classifies_waiting_on_you_and_refresh_is_incremental_via_etag() {
 
     // Second refresh: every conditional GET gets 304 and reuses the cached body.
     let second = provider
-        .inbox(&[repo.clone()], InboxOptions::default())
+        .inbox(std::slice::from_ref(&repo), InboxOptions::default())
         .await
         .unwrap();
     assert!(second.incremental);
