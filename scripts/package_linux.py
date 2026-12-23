@@ -70,10 +70,11 @@ exec "$HERE/usr/bin/hallmark-app" "$@"
 """
 
 
-def stage_icons(share_icons: Path, ts: int) -> None:
+def stage_icons(share_icons: Path, usr: Path, ts: int) -> None:
     icons = common.ROOT / "packaging" / "icons"
     for size in common.ICON_SIZES:
         common.copy_file(icons / f"hallmark-{size}.png", share_icons / f"{size}x{size}/apps/hallmark.png", ts)
+    common.stage_symbolic_icons(usr / "share" / "hallmark" / "icons" / "symbolic", ts)
 
 
 def build_deb(root: Path, out: Path, version: str, arch: str, ts: int) -> Path:
@@ -82,7 +83,7 @@ def build_deb(root: Path, out: Path, version: str, arch: str, ts: int) -> Path:
     common.copy_file(root / "bin" / common.BINARY_APP, usr / "bin" / common.BINARY_APP, ts)
     common.copy_file(root / "bin" / common.BINARY_CLI, usr / "bin" / common.BINARY_CLI, ts)
     common.copy_file(common.ROOT / "packaging" / "hallmark.desktop", usr / "share" / "applications" / "hallmark.desktop", ts)
-    stage_icons(usr / "share" / "icons" / "hicolor", ts)
+    stage_icons(usr / "share" / "icons" / "hicolor", usr, ts)
     doc = usr / "share" / "doc" / "hallmark"
     common.stage_licenses(doc, ts)
     common.write_text(doc / "copyright", DEBIAN_COPYRIGHT, ts)
@@ -117,7 +118,7 @@ def stage_appdir(root: Path, version: str, ts: int) -> Path:
     common.copy_file(root / "bin" / common.BINARY_CLI, usr / "bin" / common.BINARY_CLI, ts)
     common.copy_file(common.ROOT / "packaging" / "hallmark.desktop", appdir / "hallmark.desktop", ts)
     common.copy_file(common.ROOT / "packaging" / "hallmark.desktop", usr / "share" / "applications" / "hallmark.desktop", ts)
-    stage_icons(usr / "share" / "icons" / "hicolor", ts)
+    stage_icons(usr / "share" / "icons" / "hicolor", usr, ts)
     icon256 = common.ROOT / "packaging" / "icons" / "hallmark-256.png"
     common.copy_file(icon256, appdir / "hallmark.png", ts)
     common.copy_file(icon256, appdir / ".DirIcon", ts)

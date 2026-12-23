@@ -1,0 +1,361 @@
+{
+  "name": "Hallmark symbolic icons",
+  "license": "Apache-2.0",
+  "view_box": "0 0 16 16",
+  "recolor": "currentColor",
+  "inspiration": "Yaru symbolic geometry (ADR 0007); original artwork, no verbatim CC-BY-SA assets",
+  "theme_token_css": "tokens.css",
+  "high_contrast": {
+    "stroke_width": 2,
+    "guidance": "Pair every status icon with a text label; risk, CI and review glyphs have distinct shapes."
+  },
+  "categories": {
+    "rail": "Navigation rail",
+    "session": "Session kinds",
+    "object": "Commits, branches, bookmarks and worktrees",
+    "diff": "Diff and hunk markers",
+    "risk": "Risk flags (non-color glyph cues)",
+    "ci": "CI states (non-color glyph cues)",
+    "review": "Review decisions and approvals",
+    "timeline": "Timeline events",
+    "theme": "Theme settings and variants"
+  },
+  "icons": [
+    {
+      "name": "ci-cancelled",
+      "file": "ci-cancelled.svg",
+      "category": "ci",
+      "token": "ci_cancelled",
+      "label": "CI cancelled (slash)"
+    },
+    {
+      "name": "ci-failure",
+      "file": "ci-failure.svg",
+      "category": "ci",
+      "token": "ci_failure",
+      "label": "CI failed (cross)"
+    },
+    {
+      "name": "ci-neutral",
+      "file": "ci-neutral.svg",
+      "category": "ci",
+      "token": "ci_neutral",
+      "label": "CI neutral (dot)"
+    },
+    {
+      "name": "ci-pending",
+      "file": "ci-pending.svg",
+      "category": "ci",
+      "token": "ci_pending",
+      "label": "CI pending (clock)"
+    },
+    {
+      "name": "ci-running",
+      "file": "ci-running.svg",
+      "category": "ci",
+      "token": "ci_running",
+      "label": "CI running (spinner arc)"
+    },
+    {
+      "name": "ci-success",
+      "file": "ci-success.svg",
+      "category": "ci",
+      "token": "ci_success",
+      "label": "CI passed (check)"
+    },
+    {
+      "name": "diff",
+      "file": "diff.svg",
+      "category": "diff",
+      "token": "text",
+      "label": "Side-by-side diff"
+    },
+    {
+      "name": "diff-added",
+      "file": "diff-added.svg",
+      "category": "diff",
+      "token": "diff_add_text",
+      "label": "Added lines"
+    },
+    {
+      "name": "diff-conflict",
+      "file": "diff-conflict.svg",
+      "category": "diff",
+      "token": "danger",
+      "label": "Merge conflict"
+    },
+    {
+      "name": "diff-hunk",
+      "file": "diff-hunk.svg",
+      "category": "diff",
+      "token": "diff_hunk_header_text",
+      "label": "Diff hunk"
+    },
+    {
+      "name": "diff-modified",
+      "file": "diff-modified.svg",
+      "category": "diff",
+      "token": "warning",
+      "label": "Modified lines"
+    },
+    {
+      "name": "diff-removed",
+      "file": "diff-removed.svg",
+      "category": "diff",
+      "token": "diff_remove_text",
+      "label": "Removed lines"
+    },
+    {
+      "name": "diff-renamed",
+      "file": "diff-renamed.svg",
+      "category": "diff",
+      "token": "info",
+      "label": "Renamed file"
+    },
+    {
+      "name": "git-bookmark",
+      "file": "git-bookmark.svg",
+      "category": "object",
+      "token": "warning",
+      "label": "Bookmark"
+    },
+    {
+      "name": "git-branch",
+      "file": "git-branch.svg",
+      "category": "object",
+      "token": "accent",
+      "label": "Branch"
+    },
+    {
+      "name": "git-commit",
+      "file": "git-commit.svg",
+      "category": "object",
+      "token": "text",
+      "label": "Commit"
+    },
+    {
+      "name": "git-tag",
+      "file": "git-tag.svg",
+      "category": "object",
+      "token": "text_secondary",
+      "label": "Tag"
+    },
+    {
+      "name": "git-worktree",
+      "file": "git-worktree.svg",
+      "category": "object",
+      "token": "text",
+      "label": "Worktree"
+    },
+    {
+      "name": "rail-agent",
+      "file": "rail-agent.svg",
+      "category": "rail",
+      "token": "secondary_accent",
+      "label": "Agent tasks and review"
+    },
+    {
+      "name": "rail-changes",
+      "file": "rail-changes.svg",
+      "category": "rail",
+      "token": "text",
+      "label": "Working copy changes"
+    },
+    {
+      "name": "rail-diff",
+      "file": "rail-diff.svg",
+      "category": "rail",
+      "token": "text",
+      "label": "Diff review"
+    },
+    {
+      "name": "rail-history",
+      "file": "rail-history.svg",
+      "category": "rail",
+      "token": "text",
+      "label": "Commit history"
+    },
+    {
+      "name": "rail-reviews",
+      "file": "rail-reviews.svg",
+      "category": "rail",
+      "token": "text",
+      "label": "Reviews and pull requests"
+    },
+    {
+      "name": "rail-settings",
+      "file": "rail-settings.svg",
+      "category": "rail",
+      "token": "text_secondary",
+      "label": "Theme and application settings"
+    },
+    {
+      "name": "rail-worktrees",
+      "file": "rail-worktrees.svg",
+      "category": "rail",
+      "token": "text",
+      "label": "Worktrees"
+    },
+    {
+      "name": "review-approved",
+      "file": "review-approved.svg",
+      "category": "review",
+      "token": "review_approved",
+      "label": "Change approved (check bubble)"
+    },
+    {
+      "name": "review-changes-requested",
+      "file": "review-changes-requested.svg",
+      "category": "review",
+      "token": "review_changes_requested",
+      "label": "Changes requested (cross bubble)"
+    },
+    {
+      "name": "review-commented",
+      "file": "review-commented.svg",
+      "category": "review",
+      "token": "review_commented",
+      "label": "Review comment (dots bubble)"
+    },
+    {
+      "name": "review-draft",
+      "file": "review-draft.svg",
+      "category": "review",
+      "token": "review_draft",
+      "label": "Draft review (dashed bubble)"
+    },
+    {
+      "name": "risk-critical",
+      "file": "risk-critical.svg",
+      "category": "risk",
+      "token": "risk_critical",
+      "label": "Critical risk flag (cross)"
+    },
+    {
+      "name": "risk-high",
+      "file": "risk-high.svg",
+      "category": "risk",
+      "token": "risk_high",
+      "label": "High risk flag (double bar)"
+    },
+    {
+      "name": "risk-low",
+      "file": "risk-low.svg",
+      "category": "risk",
+      "token": "risk_low",
+      "label": "Low risk flag (dot)"
+    },
+    {
+      "name": "risk-medium",
+      "file": "risk-medium.svg",
+      "category": "risk",
+      "token": "risk_medium",
+      "label": "Medium risk flag (single bar)"
+    },
+    {
+      "name": "session-agent-task",
+      "file": "session-agent-task.svg",
+      "category": "session",
+      "token": "secondary_accent",
+      "label": "Agent task session"
+    },
+    {
+      "name": "session-jj-change",
+      "file": "session-jj-change.svg",
+      "category": "session",
+      "token": "secondary_accent",
+      "label": "Jujutsu change session"
+    },
+    {
+      "name": "session-lane",
+      "file": "session-lane.svg",
+      "category": "session",
+      "token": "accent",
+      "label": "Lane session"
+    },
+    {
+      "name": "session-pr",
+      "file": "session-pr.svg",
+      "category": "session",
+      "token": "accent",
+      "label": "Pull request session"
+    },
+    {
+      "name": "session-stack",
+      "file": "session-stack.svg",
+      "category": "session",
+      "token": "secondary_accent",
+      "label": "Stack session"
+    },
+    {
+      "name": "theme-accent",
+      "file": "theme-accent.svg",
+      "category": "theme",
+      "token": "accent",
+      "label": "Accent color picker"
+    },
+    {
+      "name": "theme-dark",
+      "file": "theme-dark.svg",
+      "category": "theme",
+      "token": "secondary_accent",
+      "label": "Yaru Dark"
+    },
+    {
+      "name": "theme-high-contrast",
+      "file": "theme-high-contrast.svg",
+      "category": "theme",
+      "token": "text",
+      "label": "Yaru High Contrast"
+    },
+    {
+      "name": "theme-light",
+      "file": "theme-light.svg",
+      "category": "theme",
+      "token": "warning",
+      "label": "Yaru Light"
+    },
+    {
+      "name": "theme-mixed",
+      "file": "theme-mixed.svg",
+      "category": "theme",
+      "token": "header_accent",
+      "label": "Yaru Mixed"
+    },
+    {
+      "name": "theme-settings",
+      "file": "theme-settings.svg",
+      "category": "theme",
+      "token": "text",
+      "label": "Theme settings palette"
+    },
+    {
+      "name": "timeline",
+      "file": "timeline.svg",
+      "category": "timeline",
+      "token": "text_secondary",
+      "label": "Timeline"
+    },
+    {
+      "name": "timeline-commit",
+      "file": "timeline-commit.svg",
+      "category": "timeline",
+      "token": "accent",
+      "label": "Commit on timeline"
+    },
+    {
+      "name": "timeline-event",
+      "file": "timeline-event.svg",
+      "category": "timeline",
+      "token": "secondary_accent",
+      "label": "Generic event on timeline"
+    },
+    {
+      "name": "timeline-review",
+      "file": "timeline-review.svg",
+      "category": "timeline",
+      "token": "review_commented",
+      "label": "Review event on timeline"
+    }
+  ]
+}

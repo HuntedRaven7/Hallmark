@@ -175,6 +175,7 @@ def main() -> int:
     common.copy_file(args.bin_dir / (common.BINARY_CLI + ".exe"), staging / (common.BINARY_CLI + ".exe"), ts)
     for asset in sorted((work / "Assets").glob("*.png")):
         common.copy_file(asset, staging / "Assets" / asset.name, ts)
+    common.stage_symbolic_icons(staging / "icons" / "symbolic", ts)
     common.stage_licenses(staging / "licenses", ts)
     common.write_text(staging / "AppxManifest.xml", manifest(version, publisher, ts), ts)
     common.normalize_tree(staging, ts)

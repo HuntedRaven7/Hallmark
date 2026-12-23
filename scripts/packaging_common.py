@@ -90,6 +90,14 @@ def stage_licenses(dest: Path, ts: int) -> None:
             copy_file(src, dest / "licenses" / src.name, ts)
 
 
+def stage_symbolic_icons(dest: Path, ts: int) -> None:
+    """Copy the original Apache-2.0 symbolic icon set into `dest`."""
+    src = ROOT / "packaging" / "icons" / "symbolic"
+    for asset in sorted(src.iterdir()):
+        if asset.is_file():
+            copy_file(asset, dest / asset.name, ts)
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
