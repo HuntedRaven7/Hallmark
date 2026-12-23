@@ -204,7 +204,9 @@ impl ChangesState {
 
     /// Recompute [`Self::entries`] and [`Self::display_rows`] from status and diffs.
     pub fn refresh_entries(&mut self) {
-        let previous = self.selected_entry().map(|e| (e.section, e.path.clone()));
+        // Follow the selected path when it moves between Staged and Unstaged after a stage or
+        // unstage action, so repeated key actions apply to the file the user just acted on.
+        let previous_path = self.selected_entry().map(|e| e.path.clone());
         let mut entries = Vec::new();
         for item in &self.status.entries {
             if item.staged != StageStatus::Unmodified
@@ -230,18 +232,15 @@ impl ChangesState {
                 }
             }
         }
-        self.selected = previous
-            .and_then(|(section, path)| {
-                entries
-                    .iter()
-                    .position(|e| e.section == section && e.path == path)
-            })
-            .unwrap_or_else(|| {
+        self.selected = previous_path
+            .as_deref()
+            .and_then(|path| entries.iter().position(|e| e.path == path))
+            .or_else(|| {
                 entries
                     .iter()
                     .position(|e| e.section == self.active_section)
-                    .unwrap_or(0)
             })
+            .unwrap_or(0)
             .min(entries.len().saturating_sub(1));
         if let Some(entry) = self.selected_entry() {
             self.active_section = entry.section;
@@ -1179,7 +1178,6 @@ fn render_list_row(s: &State, i: usize) -> El {
     };
     match row_spec {
         ChangeListRow::Section(section, count) => row()
-            .key(format!("changes-section-{}", section.key()))
             .role("row")
             .label(format!("{} ({count})", section.label()))
             .h(LIST_ROW_HEIGHT)
@@ -1189,13 +1187,16 @@ fn render_list_row(s: &State, i: usize) -> El {
             .items_center()
             .fill(t.control_off)
             .border(1.0, t.separator)
-            .child(text(section.label()).font(type_::LABEL).color(
-                if s.changes.active_section == section {
-                    t.text
-                } else {
-                    t.text_secondary
-                },
-            ))
+            .child(
+                text(section.label())
+                    .key(format!("changes-section-{}", section.key()))
+                    .font(type_::LABEL)
+                    .color(if s.changes.active_section == section {
+                        t.text
+                    } else {
+                        t.text_secondary
+                    }),
+            )
             .child(
                 text(format!("{count} file(s)"))
                     .font(type_::MONO_CAPTION)
@@ -1214,11 +1215,6 @@ fn render_list_row(s: &State, i: usize) -> El {
             };
             let label = format!("{} {}", entry.status_label(), entry.path);
             let mut r = row()
-                .key(format!(
-                    "changes-file-{}-{}",
-                    entry.section.key(),
-                    entry_index
-                ))
                 .role("option")
                 .label(label)
                 .checked(selected)
@@ -1246,7 +1242,11 @@ fn render_list_row(s: &State, i: usize) -> El {
                 )
                 .child(
                     text(entry.path.as_str())
-                        .key(format!("changes-path-{entry_index}"))
+                        .key(format!(
+                            "changes-file-{}-{}",
+                            entry.section.key(),
+                            entry_index
+                        ))
                         .font(type_::BODY)
                         .color(t.text),
                 );
