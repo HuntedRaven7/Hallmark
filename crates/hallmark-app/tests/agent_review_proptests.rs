@@ -126,10 +126,10 @@ proptest! {
         for (i, id) in ids.iter().enumerate() {
             agent_review::decide_approval(&mut app, id, grants[i % grants.len()]);
             let expected = if grants[i % grants.len()] { "granted" } else { "denied" };
-            prop_assert_eq!(app.agent_review.approvals[i].status, expected);
+            prop_assert_eq!(app.agent_review.approvals[i].status.as_str(), expected);
             // A second decision on the same id does not change the terminal status.
             agent_review::decide_approval(&mut app, id, !grants[i % grants.len()]);
-            prop_assert_eq!(app.agent_review.approvals[i].status, expected);
+            prop_assert_eq!(app.agent_review.approvals[i].status.as_str(), expected);
         }
         prop_assert_eq!(app.agent_review.pending_approvals().len(), 0);
     }
