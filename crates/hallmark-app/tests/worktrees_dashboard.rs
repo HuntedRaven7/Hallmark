@@ -91,11 +91,12 @@ fn dashboard_creates_switches_and_safely_removes_worktrees() {
         .env("HALLMARK_VIEW", "worktrees")
         .run_script(&create, &root)
         .expect("create capture");
-    created
-        .tree()
-        .expect("create tree")
-        .assert_any_text("pr-42")
-        .expect("new worktree listed");
+    let created_tree = created.tree().expect("create tree");
+    assert!(
+        created_tree.assert_any_text("Created worktree").is_ok(),
+        "worktree creation failed: status {:?}",
+        created_tree.text_for_key("view-status")
+    );
     let list = worktree_list(&repo);
     assert!(list.contains("pr-42"), "worktree not created: {list}");
 

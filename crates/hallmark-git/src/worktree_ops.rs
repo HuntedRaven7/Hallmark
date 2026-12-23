@@ -294,6 +294,9 @@ pub async fn create_worktree(
     create_branch: bool,
 ) -> Result<WorktreeRow> {
     require_git_capability(VcsCapability::Worktrees)?;
+    // Pass forward-slash paths to `git` so Windows joins never mix `/` and `\` in an argument.
+    let normalized = path.to_string_lossy().replace('\\', "/");
+    let path = PathBuf::from(&normalized);
     if path.exists() {
         return Err(WorktreeError::InvalidRequest(format!(
             "path {} already exists",
@@ -318,7 +321,7 @@ pub async fn create_worktree(
         args.push("-b".into());
         args.push(branch.into());
     }
-    args.push(path.as_os_str().to_os_string());
+    args.push(normalized.clone().into());
     if create_branch {
         if let Some(start) = start {
             args.push(start.into());
@@ -330,7 +333,6 @@ pub async fn create_worktree(
         .await?;
 
     let (rows, _) = list_worktrees(pool, root).await?;
-    let normalized = path.to_string_lossy().replace('\\', "/");
     rows.into_iter()
         .find(|row| row.worktree.path == normalized || Path::new(&row.worktree.path) == path)
         .ok_or(WorktreeError::NotFound(normalized))
