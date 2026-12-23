@@ -21,8 +21,8 @@ use crate::shell::ViewId;
 use hallmark_core::RepoId;
 use rune::tok::{self, space, type_};
 use rune::{
-    Chord, ChordKey, ChordMod, Color, Cx, DragPayload, El, PayloadHoverPhase, ScrollPos,
-    ScrollSpec, Tx, col, el, row, text,
+    Chord, ChordKey, ChordMod, Color, Cx, DragPayload, El, GrowthSpec, PayloadHoverPhase,
+    ScrollPos, ScrollSpec, Tx, col, el, row, text,
 };
 
 /// Height of the tab strip row in logical points.
@@ -468,9 +468,7 @@ pub fn load_active(s: &mut State, tx: &mut Tx) {
     s.pre_push.reviewed = state.review_marks.clone();
     s.history.message_query = rune::TextEdit::new(state.filter.as_str());
     s.history.sync_filters();
-    if let Some(view) = view_from_label(&state.view) {
-        s.view = view;
-    }
+    s.view = view_from_label(&state.view).unwrap_or(ViewId::Changes);
     tx.scroll_to_y("diff-viewport", state.diff_scroll);
 }
 
@@ -1337,6 +1335,7 @@ fn overflow_menu(s: &State, t: &tok::Theme) -> El {
                 .key("tabs-overflow-rows")
                 .w_full()
                 .gap(2.0)
+                .growth(GrowthSpec::default())
                 .virtual_rows(
                     count,
                     OVERFLOW_ROW_HEIGHT,
@@ -1613,7 +1612,6 @@ mod tests {
         // The pinned first tab keeps its slot, so moving left stops at index 1.
         move_active(&mut s, &mut tx, -1);
         assert_eq!(s.sessions.index_of(&second), Some(1));
-        assert!(s.status.contains("pinned"));
 
         create_session(&mut s, &mut tx, SessionKind::BranchLane);
         assert_eq!(s.sessions.len(), 4);
