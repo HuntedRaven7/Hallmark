@@ -143,7 +143,7 @@ impl AgentServer {
         self.auth.is_some()
     }
 
-    /// Whether a `shutdown` request or `notifications/exit` was received.
+    /// Whether a `shutdown` request was received.
     #[must_use]
     pub fn is_shutting_down(&self) -> bool {
         self.shutdown.load(Ordering::SeqCst)
@@ -153,64 +153,90 @@ impl AgentServer {
     /// `authenticated` is per-connection state; on authenticated transports the
     /// first message must be `initialize` carrying `params.auth.token`.
     pub async fn handle_raw(&self, raw: &str, authenticated: &mut bool) -> Option<String> {
+        match self.handle_message(raw, authenticated).await {
+            RawOutcome::Response(Some(response)) => Some(response),
+            RawOutcome::Response(None) | RawOutcome::Exit => None,
+        }
+    }
+
+    /// Handle one raw NDJSON line, distinguishing session exit from a notification.
+    pub async fn handle_message(&self, raw: &str, authenticated: &mut bool) -> RawOutcome {
         let value: Value = match serde_json::from_str(raw) {
             Ok(value) => value,
             Err(err) => {
-                return Some(
+                return RawOutcome::Response(Some(
                     error_response(None, PARSE_ERROR, format!("parse error: {err}")).to_string(),
-                );
+                ));
             }
         };
         match value {
             Value::Array(batch) => {
                 if batch.is_empty() {
-                    return Some(error_response(None, INVALID_REQUEST, "empty batch").to_string());
+                    return RawOutcome::Response(Some(
+                        error_response(None, INVALID_REQUEST, "empty batch").to_string(),
+                    ));
                 }
                 if self.auth.is_some() && !*authenticated {
-                    return Some(
+                    return RawOutcome::Response(Some(
                         error_response(None, UNAUTHORIZED, "authentication required").to_string(),
-                    );
+                    ));
                 }
                 let mut responses = Vec::new();
                 for item in batch {
-                    if let Some(response) = self.handle_single(item, authenticated).await {
-                        responses.push(response);
+                    match self.handle_single(item, authenticated).await {
+                        SingleOutcome::Response(Some(response)) => responses.push(response),
+                        SingleOutcome::Response(None) => {}
+                        SingleOutcome::Exit => return RawOutcome::Exit,
                     }
                 }
-                if responses.is_empty() {
+                RawOutcome::Response(if responses.is_empty() {
                     None
                 } else {
                     Some(Value::Array(responses).to_string())
-                }
+                })
             }
-            single => self
-                .handle_single(single, authenticated)
-                .await
-                .map(|v| v.to_string()),
+            single => match self.handle_single(single, authenticated).await {
+                SingleOutcome::Response(response) => {
+                    RawOutcome::Response(response.map(|v| v.to_string()))
+                }
+                SingleOutcome::Exit => RawOutcome::Exit,
+            },
         }
     }
 
-    async fn handle_single(&self, value: Value, authenticated: &mut bool) -> Option<Value> {
+    async fn handle_single(&self, value: Value, authenticated: &mut bool) -> SingleOutcome {
         let id = value.get("id").cloned();
         let object = match value.as_object() {
             Some(obj) => obj,
             None => {
-                return Some(error_response(
+                return SingleOutcome::Response(Some(error_response(
                     id,
                     INVALID_REQUEST,
                     "request must be an object",
-                ));
+                )));
             }
         };
         if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
-            return Some(error_response(id, INVALID_REQUEST, "jsonrpc must be '2.0'"));
+            return SingleOutcome::Response(Some(error_response(
+                id,
+                INVALID_REQUEST,
+                "jsonrpc must be '2.0'",
+            )));
         }
         let Some(method) = object.get("method").and_then(Value::as_str) else {
-            return Some(error_response(id, INVALID_REQUEST, "missing method"));
+            return SingleOutcome::Response(Some(error_response(
+                id,
+                INVALID_REQUEST,
+                "missing method",
+            )));
         };
         let params = object.get("params").cloned().unwrap_or(Value::Null);
         if !matches!(params, Value::Null | Value::Object(_) | Value::Array(_)) {
-            return Some(error_response(id, INVALID_REQUEST, "invalid params"));
+            return SingleOutcome::Response(Some(error_response(
+                id,
+                INVALID_REQUEST,
+                "invalid params",
+            )));
         }
 
         // Authenticated loopback connections must start with an authenticated initialize.
@@ -223,17 +249,22 @@ impl AgentServer {
             if valid {
                 *authenticated = true;
             } else {
-                return Some(error_response(id, UNAUTHORIZED, "authentication required"));
+                return SingleOutcome::Response(Some(error_response(
+                    id,
+                    UNAUTHORIZED,
+                    "authentication required",
+                )));
             }
         }
 
         let result = match method {
             "initialize" => Ok(self.initialize_response(params)),
-            "notifications/initialized" | "notifications/cancelled" => return None,
-            "notifications/exit" => {
-                self.shutdown.store(true, Ordering::SeqCst);
-                return None;
+            "notifications/initialized" | "notifications/cancelled" => {
+                return SingleOutcome::Response(None);
             }
+            // `notifications/exit` ends only this session/connection; other socket
+            // clients keep their sessions. For stdio it ends the process cleanly.
+            "notifications/exit" => return SingleOutcome::Exit,
             "ping" => Ok(json!({})),
             "shutdown" => {
                 self.shutdown.store(true, Ordering::SeqCst);
@@ -253,11 +284,10 @@ impl AgentServer {
             _ => Err((METHOD_NOT_FOUND, format!("method not found: {method}"))),
         };
 
-        let id = id?;
-        Some(match result {
+        SingleOutcome::Response(id.map(|id| match result {
             Ok(value) => success_response(id, value),
             Err((code, message)) => error_response(Some(id), code, message),
-        })
+        }))
     }
 
     fn initialize_response(&self, params: Value) -> Value {
@@ -483,13 +513,16 @@ impl AgentServer {
                 write_message(&mut writer, &response.to_string()).await?;
                 break;
             };
-            let response = self.handle_raw(text, &mut authenticated).await;
-            if let Some(response) = response {
-                let unauthorized = response.contains(&format!("\"code\":{UNAUTHORIZED}"));
-                write_message(&mut writer, &response).await?;
-                if unauthorized {
-                    break;
+            match self.handle_message(text, &mut authenticated).await {
+                RawOutcome::Exit => break,
+                RawOutcome::Response(Some(response)) => {
+                    let unauthorized = response.contains(&format!("\"code\":{UNAUTHORIZED}"));
+                    write_message(&mut writer, &response).await?;
+                    if unauthorized {
+                        break;
+                    }
                 }
+                RawOutcome::Response(None) => {}
             }
             if self.is_shutting_down() {
                 break;
@@ -504,6 +537,21 @@ impl AgentServer {
         let writer = tokio::io::stdout();
         self.serve_connection(reader, writer).await
     }
+}
+
+/// Outcome of dispatching one JSON-RPC message on a connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RawOutcome {
+    /// A response to send (or `None` for a notification).
+    Response(Option<String>),
+    /// The client requested `notifications/exit`; close this session only.
+    Exit,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SingleOutcome {
+    Response(Option<Value>),
+    Exit,
 }
 
 #[derive(Deserialize)]
