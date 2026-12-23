@@ -46,7 +46,7 @@ fn diff_viewer_renders_unified_and_side_by_side_png_snapshots() {
         .expect("unified mode label");
 
     let mut script = InputScript::new();
-    script.step(serde_json::json!({"t": 0.1, "type": "shortcut", "chord": "mod+d"}));
+    script.step(serde_json::json!({"t": 0.1, "type": "key", "name": "d", "cmd": true}));
     let side = app
         .clone()
         .size(900, 640)
@@ -63,9 +63,11 @@ fn diff_viewer_renders_unified_and_side_by_side_png_snapshots() {
     // Whitespace, CRLF and syntax toggles each change the rendered pixels.
     let mut toggles = InputScript::new();
     toggles
-        .step(serde_json::json!({"t": 0.1, "type": "shortcut", "chord": "mod+shift+w"}))
-        .step(serde_json::json!({"t": 0.2, "type": "shortcut", "chord": "mod+shift+m"}))
-        .step(serde_json::json!({"t": 0.3, "type": "shortcut", "chord": "mod+shift+s"}));
+        .step(serde_json::json!({"t": 0.1, "type": "key", "name": "w", "cmd": true, "shift": true}))
+        .step(serde_json::json!({"t": 0.2, "type": "key", "name": "m", "cmd": true, "shift": true}))
+        .step(
+            serde_json::json!({"t": 0.3, "type": "key", "name": "s", "cmd": true, "shift": true}),
+        );
     let styled = app
         .run_script(&toggles, &root.join("toggles"))
         .expect("toggles capture");
@@ -88,7 +90,7 @@ fn history_graph_renders_png_and_live_filters() {
     assert_png_size(&base.png().expect("base PNG").path, 1800, 1280).expect("size");
 
     let mut open = InputScript::new();
-    open.step(serde_json::json!({"t": 0.1, "type": "shortcut", "chord": "mod+3"}));
+    open.step(serde_json::json!({"t": 0.1, "type": "key", "name": "3", "cmd": true}));
     let history = app
         .clone()
         .size(900, 640)
@@ -118,8 +120,8 @@ fn history_graph_renders_png_and_live_filters() {
     // Focus message search (mod+f), type a substring and check the filter narrows rows.
     let mut filter = InputScript::new();
     filter
-        .step(serde_json::json!({"t": 0.1, "type": "shortcut", "chord": "mod+3"}))
-        .step(serde_json::json!({"t": 0.2, "type": "shortcut", "chord": "mod+f"}))
+        .step(serde_json::json!({"t": 0.1, "type": "key", "name": "3", "cmd": true}))
+        .step(serde_json::json!({"t": 0.2, "type": "key", "name": "f", "cmd": true}))
         .text(0.3, "refactor");
     let filtered = app
         .run_script(&filter, &root.join("filtered"))

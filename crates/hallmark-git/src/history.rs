@@ -491,28 +491,35 @@ impl HistoryGraph {
     }
 }
 
-/// Compares two trees entry by entry, returning paths whose blob OID (or existence) changed.
+/// Compares a commit's tree with every parent's tree, returning paths that differ from all
+/// parents (matching `git log -- <path>`'s TREESAME simplification for merges).
 fn paths_changed_by(
     repo: &gix::Repository,
     commit: &gix::Commit<'_>,
 ) -> Result<Vec<String>, HistoryError> {
-    let old_tree = commit
+    let parent_trees: Vec<HashMap<String, gix::ObjectId>> = commit
         .parent_ids()
-        .next()
-        .map(|parent| repo.find_commit(parent).and_then(|c| c.tree()))
-        .transpose()?;
-    let new_tree = commit.tree()?;
-    let old = old_tree
-        .as_ref()
-        .map(|tree| tree_entries(repo, tree, ""))
-        .transpose()?
-        .unwrap_or_default();
-    let new = tree_entries(repo, &new_tree, "")?;
-    let mut paths: Vec<String> = old
-        .iter()
-        .filter(|(path, oid)| new.get(*path) != Some(*oid))
-        .map(|(path, _)| path.clone())
-        .chain(new.keys().filter(|path| !old.contains_key(*path)).cloned())
+        .map(|parent| {
+            repo.find_commit(parent)
+                .and_then(|c| c.tree())
+                .and_then(|tree| tree_entries(repo, &tree, ""))
+                .map_err(HistoryError::from)
+        })
+        .collect::<Result<_, _>>()?;
+    let new = tree_entries(repo, &commit.tree()?, "")?;
+    let mut all_paths: HashSet<&str> = new.keys().map(String::as_str).collect();
+    for parent in &parent_trees {
+        all_paths.extend(parent.keys().map(String::as_str));
+    }
+    let mut paths: Vec<String> = all_paths
+        .into_iter()
+        .filter(|path| {
+            let new_oid = new.get(*path);
+            parent_trees
+                .iter()
+                .all(|parent| parent.get(*path) != new_oid)
+        })
+        .map(str::to_owned)
         .collect();
     paths.sort();
     paths.dedup();
