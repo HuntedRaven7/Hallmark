@@ -439,7 +439,7 @@ mod tests {
 
     #[test]
     fn parse_commit_meta_handles_multiline_body_and_signatures() {
-        let raw = "abc123\ndef456 ghi789\nAda\nada@example.com\n1700000000\nG\nfeat: title\nfeat: title\n\nbody line\n";
+        let raw = "abc123\x00def456 ghi789\x00Ada\x00ada@example.com\x001700000000\x00G\x00feat: title\x00feat: title\n\nbody line\n";
         let (change, signature) = parse_commit_meta(raw, "fallback").expect("parse");
         assert_eq!(change.id.0, "abc123");
         assert_eq!(change.commit_id.as_ref().unwrap().0, "abc123");
