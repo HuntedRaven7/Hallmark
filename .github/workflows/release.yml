@@ -6,6 +6,11 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # Dry-run validation of the release pipeline itself (no GitHub Release is
+  # published on PRs; signing/notarisation steps skip cleanly without secrets).
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
   workflow_dispatch:
     inputs:
       tag:
@@ -327,7 +332,7 @@ jobs:
         if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          echo "::notice::workflow_dispatch dry run: artifacts, changelog, SBOM and SHA256SUMS were built but no GitHub Release was published."
+          echo "::notice::Release dry run (${{ github.event_name }}): artifacts, changelog, SBOM and SHA256SUMS were built but no GitHub Release was published."
       - uses: actions/upload-artifact@v4
         with:
           name: release-bundle
