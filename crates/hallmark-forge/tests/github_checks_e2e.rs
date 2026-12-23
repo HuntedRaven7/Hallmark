@@ -163,11 +163,11 @@ async fn end_to_end_status_and_incremental_log_streaming_with_redaction() {
 
     // Live incremental log stream with ANSI colours, steps, search and token redaction.
     let (tx, rx) = mpsc::channel::<hallmark_forge::github::checks::LogChunk>();
-    let view = client
+    let mut view = client
         .stream_logs(
             &remote,
             "7001",
-            tx,
+            tx.clone(),
             LogStreamOptions {
                 poll_interval: Duration::from_millis(1),
                 max_polls: 4,
@@ -291,7 +291,7 @@ async fn streaming_pr_job_logs_stops_when_check_is_terminal() {
             &remote,
             7,
             "7001",
-            tx,
+            tx.clone(),
             LogStreamOptions {
                 poll_interval: Duration::from_millis(1),
                 max_polls: 5,
