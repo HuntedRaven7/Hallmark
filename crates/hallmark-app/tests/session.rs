@@ -184,7 +184,11 @@ fn git_sessions_from_branches_pr_checkout_and_worktrees_never_discard_work() {
         .expect("add PR session");
     let agent_wt = worktrees
         .iter()
-        .find(|w| w.path == agent_worktree.to_string_lossy().replace('\\', "/"))
+        .find(|w| {
+            w.head
+                .as_ref()
+                .is_some_and(|head| head.short_name() == "agent/fix")
+        })
         .expect("agent worktree row");
     let agent = registry
         .add(Session::from_agent_task(
@@ -255,8 +259,8 @@ fn git_sessions_from_branches_pr_checkout_and_worktrees_never_discard_work() {
         .expect("worktree list")
         .stdout;
     assert!(
-        worktree_list.contains("feature-pr"),
-        "PR branch worktree lost"
+        worktree_list.contains(&checkout.branch),
+        "PR checkout worktree lost"
     );
     assert!(worktree_list.contains("agent/fix"), "agent worktree lost");
     assert_eq!(
