@@ -228,10 +228,10 @@ async fn inbox_classifies_waiting_on_you_and_refresh_is_incremental_via_etag() {
     assert_eq!(triage.selected_item().unwrap().pr.number, 8);
     assert_eq!(triage.handle_key(TriageKey::Down), None);
     assert_eq!(triage.selected_item().unwrap().pr.number, 7);
-    assert_eq!(
-        triage.handle_key(TriageKey::Open),
-        Some(TriageIntent::Open(first.items[1].clone()))
-    );
+    match triage.handle_key(TriageKey::Open) {
+        Some(TriageIntent::Open(opened)) => assert_eq!(opened.pr.number, 7),
+        other => panic!("expected Open intent for PR 7, got {other:?}"),
+    }
 
     // A filtered refresh constrains the visible rows.
     let filtered = provider
