@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 
 use gix::diff::blob::unified_diff::{ConsumeHunk, ContextSize, DiffLineKind, HunkHeader};
 use rune::tok::{self, space, type_};
-use rune::{Color, ColorSpan, Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
+use rune::{ColorSpan, Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
 
 use crate::State;
 use crate::syntax::{self, SyntaxTheme};
@@ -429,16 +429,18 @@ pub fn generated(line_count: usize) -> HugeDiffModel {
             });
             file_index += 1;
         }
-        let file = &mut files[files.len() - 1];
+        let file_index = files.len() - 1;
+        let file = &mut files[file_index];
         file.row_count += 1;
         if i % GENERATED_HUNK_STRIDE == 0 {
             hunks.push(HugeDiffHunk {
-                file: files.len() - 1,
+                file: file_index,
                 header: generated_row(i).trim_end().to_owned(),
                 first_row: i,
                 row_count: 0,
             });
-            let hunk = &mut hunks[hunks.len() - 1];
+            let hunk_index = hunks.len() - 1;
+            let hunk = &mut hunks[hunk_index];
             let file_index = hunk.file;
             let file = &mut files[file_index];
             file.hunks += 1;

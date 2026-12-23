@@ -47,7 +47,6 @@ const HISTORY_COMMITS: usize = 120_000;
 const ROW_HEIGHT: f32 = 20.0;
 const VIEWPORT_HEIGHT: f32 = 640.0;
 const OVERSCAN: usize = 8;
-const WINDOW_ROWS: usize = 256;
 const MAX_INDEX_BYTES_PER_ROW: usize = 24;
 /// Rows mounted in one virtual viewport plus overscan.
 const MOUNTED_ROWS: usize = (VIEWPORT_HEIGHT / ROW_HEIGHT).ceil() as usize + 2 * OVERSCAN;
@@ -251,6 +250,7 @@ fn case_huge_diff_parse_gix(iterations: usize, dir: &Path) -> CaseReport {
         last.insert("row_count".into(), summary.rows);
         last.insert("hunks".into(), summary.hunks);
         last.insert("additions".into(), summary.additions);
+        last.insert("deletions".into(), summary.deletions);
         last.insert("spool_bytes".into(), summary.len);
         last.insert("index_bytes".into(), index_bytes as u64);
         last.insert("window_rows".into(), MOUNTED_ROWS as u64);
@@ -519,6 +519,8 @@ fn main() {
                 );
                 return;
             }
+            // `cargo bench` passes `--bench` to custom-harness bench binaries.
+            "--bench" => {}
             other => panic!("unknown argument {other:?}"),
         }
     }
