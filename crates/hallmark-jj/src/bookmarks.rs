@@ -192,7 +192,7 @@ impl JjBackend {
         let root = self.root_of(repo)?;
         let rev = Self::check_rev(rev)?.to_owned();
         self.cli
-            .write(&root, &["bookmark", "move", name, "-r", &rev])?;
+            .write(&root, &["bookmark", "move", name, "-t", &rev])?;
         self.find_bookmark(repo, name, None).await
     }
 

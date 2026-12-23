@@ -235,7 +235,10 @@ fn selections_for_path(
     file: &hallmark_core::FileDiff,
     selection: &SplitSelection,
 ) -> Result<Vec<Option<Vec<usize>>>> {
-    let mut per_hunk = vec![None; file.hunks.len()];
+    // `None` selects the whole hunk; `Some(indices)` selects specific lines
+    // (an empty vector selects none). Unselected hunks therefore start with
+    // `Some(Vec::new())`.
+    let mut per_hunk = vec![Some(Vec::new()); file.hunks.len()];
     if !selection.is_hunk_based() {
         return Ok(per_hunk);
     }
@@ -249,15 +252,17 @@ fn selections_for_path(
                 entry.hunk_index
             ))
         })?;
-        if let Some(indices) = &entry.line_indices
-            && let Some(&bad) = indices.iter().find(|&&i| i >= hunk.lines.len())
-        {
-            return Err(CoreError::Backend(format!(
-                "line index {bad} out of range in hunk {} of {path}",
-                entry.hunk_index
-            )));
+        if let Some(indices) = &entry.line_indices {
+            if let Some(&bad) = indices.iter().find(|&&i| i >= hunk.lines.len()) {
+                return Err(CoreError::Backend(format!(
+                    "line index {bad} out of range in hunk {} of {path}",
+                    entry.hunk_index
+                )));
+            }
+            per_hunk[entry.hunk_index] = Some(indices.clone());
+        } else {
+            per_hunk[entry.hunk_index] = None;
         }
-        per_hunk[entry.hunk_index] = entry.line_indices.clone();
     }
     Ok(per_hunk)
 }
@@ -728,6 +733,25 @@ mod tests {
             line_indices: Some(vec![9]),
         }]);
         assert!(selections_for_path("f.txt", diff.file("f.txt").unwrap(), &selection).is_err());
+
+        let whole = SplitSelection::Hunks(vec![HunkSelection {
+            path: "f.txt".to_owned(),
+            hunk_index: 0,
+            line_indices: None,
+        }]);
+        assert_eq!(
+            selections_for_path("f.txt", diff.file("f.txt").unwrap(), &whole).unwrap(),
+            vec![None]
+        );
+        let lines = SplitSelection::Lines(vec![HunkSelection {
+            path: "f.txt".to_owned(),
+            hunk_index: 0,
+            line_indices: Some(vec![1]),
+        }]);
+        assert_eq!(
+            selections_for_path("f.txt", diff.file("f.txt").unwrap(), &lines).unwrap(),
+            vec![Some(vec![1])]
+        );
     }
 
     fn line_strategy() -> impl Strategy<Value = String> {
