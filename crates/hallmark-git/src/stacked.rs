@@ -1208,7 +1208,7 @@ mod tests {
             } else {
                 format!("b{}", (changed_index - 1).min(parent_indices.len().saturating_sub(1)))
             };
-            mark_needs_restack(&mut marked, &[candidate.clone()]);
+            mark_needs_restack(&mut marked, std::slice::from_ref(&candidate));
             for branch in &marked.branches {
                 let mut current = branch.name.as_str();
                 let mut expected = current == candidate;
