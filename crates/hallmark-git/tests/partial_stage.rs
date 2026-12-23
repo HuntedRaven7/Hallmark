@@ -23,14 +23,14 @@ fn index_blob(repo: &GitRepo, path: &str) -> Option<Vec<u8>> {
     let out = repo
         .git_raw(["show", &format!(":{path}")])
         .expect("git show :path");
-    out.success().then_some(out.stdout)
+    out.success().then_some(out.stdout.into_bytes())
 }
 
 fn head_blob(repo: &GitRepo, path: &str) -> Option<Vec<u8>> {
     let out = repo
         .git_raw(["show", &format!("HEAD:{path}")])
         .expect("git show HEAD:path");
-    out.success().then_some(out.stdout)
+    out.success().then_some(out.stdout.into_bytes())
 }
 
 fn split_eol(data: &[u8]) -> Vec<Vec<u8>> {
@@ -462,7 +462,7 @@ fn new_deleted_empty_and_mode_changes() {
         let mode = repo
             .git(["ls-files", "-s", "--", "script.sh"])
             .expect("ls-files")
-            .stdout_utf8();
+            .stdout;
         assert!(mode.starts_with("100644 "), "mode not restored: {mode}");
 
         // Worktree executable bit change on Unix exercises staging a mode change.
@@ -481,7 +481,7 @@ fn new_deleted_empty_and_mode_changes() {
             let mode = repo
                 .git(["ls-files", "-s", "--", "script.sh"])
                 .expect("ls-files")
-                .stdout_utf8();
+                .stdout;
             assert!(mode.starts_with("100755 "), "mode not staged: {mode}");
             backend
                 .unstage_hunks(&id, &[sel("script.sh", 0, None)])
@@ -490,7 +490,7 @@ fn new_deleted_empty_and_mode_changes() {
             let mode = repo
                 .git(["ls-files", "-s", "--", "script.sh"])
                 .expect("ls-files")
-                .stdout_utf8();
+                .stdout;
             assert!(mode.starts_with("100644 "), "mode not restored: {mode}");
         }
     });
@@ -538,11 +538,22 @@ fn selected_lines_match_git_add_p_edit_semantics() {
         let reference_patch = format!(
             "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1,5 +1,4 @@\n{reference_patch}"
         );
-        reference_repo
-            .git_raw(["apply", "--cached", "--recount", "--unidiff-zero", "-"])
-            .expect("run apply")
-            .check()
-            .expect("apply reference patch");
+        let patch_path = reference_repo
+            .path()
+            .parent()
+            .expect("parent")
+            .join("add-p.patch");
+        std::fs::write(&patch_path, &reference_patch).expect("write patch");
+        let apply_out = reference_repo
+            .git([
+                "apply",
+                "--cached",
+                "--recount",
+                "--unidiff-zero",
+                patch_path.to_str().expect("utf8 path"),
+            ])
+            .expect("run apply");
+        assert!(apply_out.success(), "apply failed: {}", apply_out.stderr);
         assert_eq!(
             ours,
             index_blob(&reference_repo, "f.txt").expect("reference index"),
@@ -775,7 +786,7 @@ proptest! {
             }
         }
         let backend = GitBackend::new();
-        let id = block_on(backend.open(repo.path())).expect("open");
+        let id = block_on(backend.open(repo.path())).expect("open").id;
         let diff = block_on(backend.unstaged_diff(&id)).expect("unstaged diff");
         diff.validate().expect("valid diff");
         if let Some(file) = diff.file(path) {
@@ -828,7 +839,7 @@ proptest! {
         repo.write_text("f.txt", &work).expect("edit");
 
         let backend = GitBackend::new();
-        let id = block_on(backend.open(repo.path())).expect("open");
+        let id = block_on(backend.open(repo.path())).expect("open").id;
         let diff = block_on(backend.unstaged_diff(&id)).expect("unstaged diff");
         diff.validate().expect("valid diff");
         let hunk = &diff.file("f.txt").expect("file diff").hunks[0];
