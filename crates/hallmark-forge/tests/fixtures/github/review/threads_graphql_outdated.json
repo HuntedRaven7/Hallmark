@@ -1,0 +1,52 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "reviewThreads": {
+          "pageInfo": { "hasNextPage": false, "endCursor": "cursor_outdated" },
+          "nodes": [
+            {
+              "id": "PRRT_1",
+              "isResolved": false,
+              "isOutdated": true,
+              "path": "src/http/cache.rs",
+              "comments": {
+                "nodes": [
+                  {
+                    "id": "PRRC_1",
+                    "body": "Consider returning early here.\n\n```suggestion\nreturn cached;\n```",
+                    "createdAt": "2026-12-22T08:10:00Z",
+                    "isOutdated": true,
+                    "line": null,
+                    "originalLine": 4,
+                    "side": "RIGHT",
+                    "author": { "login": "carol", "name": "Carol", "email": null }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "PRRT_2",
+              "isResolved": true,
+              "isOutdated": false,
+              "path": "src/lib.rs",
+              "comments": {
+                "nodes": [
+                  {
+                    "id": "PRRC_3",
+                    "body": "Range looks fine now.",
+                    "createdAt": "2026-12-22T07:55:00Z",
+                    "isOutdated": false,
+                    "line": 12,
+                    "side": "RIGHT",
+                    "author": { "login": "bob", "name": "Bob", "email": null }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

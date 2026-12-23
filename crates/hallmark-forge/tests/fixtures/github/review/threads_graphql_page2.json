@@ -1,0 +1,31 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "reviewThreads": {
+          "pageInfo": { "hasNextPage": false, "endCursor": "cursor_page2" },
+          "nodes": [
+            {
+              "id": "PRRT_9",
+              "isResolved": false,
+              "isOutdated": false,
+              "path": "docs/PLAN.md",
+              "comments": {
+                "nodes": [
+                  {
+                    "id": "PRRC_9",
+                    "body": "Document this.",
+                    "createdAt": "2026-12-22T09:00:00Z",
+                    "line": 21,
+                    "side": "RIGHT",
+                    "author": { "login": "dave", "name": "Dave", "email": null }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
