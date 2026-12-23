@@ -198,7 +198,7 @@ pub async fn list_worktrees(
     root: &Path,
 ) -> Result<(Vec<WorktreeRow>, PathBuf)> {
     require_git_capability(VcsCapability::Worktrees)?;
-    let git_dir = git_dir(pool, root).await?;
+    let git_dir = git_dir(pool, root).await.map_err(GitError::from)?;
     let out = pool
         .submit(CommandSpec::git(["worktree", "list", "--porcelain"], root)?)?
         .await?;
@@ -327,7 +327,7 @@ pub async fn create_worktree(
     } else {
         args.push(branch.into());
     }
-    pool.submit(CommandSpec::new(crate::detect::ensure_git()?, args, root)?)?
+    pool.submit(CommandSpec::new(crate::detect::ensure_git()?, args, root))?
         .await?;
 
     let (rows, _) = list_worktrees(pool, root).await?;
