@@ -2,6 +2,9 @@
 /target
 **/*.rs.bk
 
+# Local Hallmark session store (gitignored, no secrets)
+.hallmark/
+
 # Headless smoke artifacts
 /*.png
 /*.jsonl

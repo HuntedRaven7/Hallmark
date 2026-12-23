@@ -957,6 +957,50 @@ impl SessionRegistry {
         &self.sessions
     }
 
+    /// Mutable sessions in tab-strip order, for path rebasing and store migration (#116).
+    #[must_use]
+    pub fn sessions_mut(&mut self) -> &mut [Session] {
+        &mut self.sessions
+    }
+
+    /// Validates a deserialized registry, dropping duplicate/empty ids and repairing
+    /// `active` and `selected_lane` references. Returns repair descriptions (#116).
+    pub fn sanitize_in_place(&mut self) -> Vec<String> {
+        let mut repairs = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let before = self.sessions.len();
+        self.sessions.retain(|session| {
+            if session.id.as_str().is_empty() || !seen.insert(session.id.clone()) {
+                repairs.push("dropped duplicate or empty session id".to_owned());
+                false
+            } else {
+                true
+            }
+        });
+        if self.sessions.len() != before {
+            repairs.push(format!(
+                "registry had {} invalid entries",
+                before - self.sessions.len()
+            ));
+        }
+        for session in &mut self.sessions {
+            if session.selected_lane >= session.lanes.len() {
+                session.selected_lane = session.lanes.len().saturating_sub(1);
+                repairs.push(format!("clamped selected lane for {}", session.id));
+            }
+        }
+        if let Some(active) = &self.active
+            && self.find(active).is_none()
+        {
+            self.active = self.sessions.first().map(|session| session.id.clone());
+            repairs.push("repaired active session id".to_owned());
+        }
+        if self.active.is_none() {
+            self.active = self.sessions.first().map(|session| session.id.clone());
+        }
+        repairs
+    }
+
     /// Currently active session, if any.
     #[must_use]
     pub fn active(&self) -> Option<&Session> {
