@@ -475,7 +475,7 @@ pub async fn run_all<B: VcsBackend + ?Sized>(
             "staged_diff",
             async {
                 let diff = backend.diff(&repo.id, &ChangeId::new("STAGED")).await?;
-                diff.validate().map(|()| ())
+                diff.validate()
             }
             .await,
         );
