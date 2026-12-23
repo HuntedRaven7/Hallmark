@@ -116,8 +116,7 @@ fn keyboard_reference_is_up_to_date() {
     }
     let actual = std::fs::read_to_string(&path).unwrap_or_default();
     assert_eq!(
-        actual,
-        expected,
+        actual, expected,
         "docs/keyboard.md is stale; run \
          `HALLMARK_UPDATE_KEYBOARD_DOCS=1 cargo test -p hallmark-app --test keyboard_reference` \
          to regenerate.\n--- expected ---\n{expected}\n--- actual ---\n{actual}"
