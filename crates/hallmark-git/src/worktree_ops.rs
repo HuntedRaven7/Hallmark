@@ -146,16 +146,16 @@ pub fn parse_pr_or_task(branch: &str) -> (Option<u64>, Option<String>) {
         }
     }
     // Uppercase ticket prefix at the start of the branch, e.g. `ABC-42-fix-login`.
-    if let Some((head, rest)) = branch.split_once('-')
-        && head.chars().all(|c| c.is_ascii_uppercase())
-        && head.len() >= 2
-        && rest.chars().next().is_some_and(|c| c.is_ascii_digit())
-    {
-        let task: String = branch
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
-            .collect();
-        return (None, Some(task.to_ascii_uppercase()));
+    let upper: String = branch
+        .chars()
+        .take_while(|c| c.is_ascii_uppercase())
+        .collect();
+    if upper.len() >= 2 {
+        let rest = &branch[upper.len()..];
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() {
+            return (None, Some(format!("{upper}-{digits}")));
+        }
     }
     (None, None)
 }

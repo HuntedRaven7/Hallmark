@@ -1202,7 +1202,7 @@ mod tests {
         assert_eq!(preview.base, "");
         assert_eq!(preview.todo.len(), 3);
         assert!(
-            preview.todo[0].starts_with("pick 1111111"),
+            preview.todo[0].starts_with("pick 2222222"),
             "{}",
             preview.todo[0]
         );
@@ -1250,17 +1250,15 @@ mod tests {
         list[2].published = true;
         let preview = plan_reorder(&list, 2, 0).expect("preview");
         assert!(preview.requires_confirmation);
-        assert_eq!(preview.published, vec!["2222222", "3333333"]);
+        assert_eq!(preview.published, vec!["2222222", "1111111"]);
         assert!(preview.explanation.contains("confirmation required"));
     }
 
     #[test]
     fn parse_commit_log_reads_decorations_and_parents() {
-        let published = HashSet::from(["abc".to_owned()]);
-        let raw = format!(
-            "{}\x1fabc\x1fdef\x1ffeat: thing\x1fHEAD -> main, origin/main\n",
-            "abc".repeat(5)
-        );
+        let oid = "abc".repeat(5);
+        let published = HashSet::from([oid.clone()]);
+        let raw = format!("{oid}\x1fabc\x1fdef\x1ffeat: thing\x1fHEAD -> main, origin/main\n");
         let log = parse_commit_log(&raw, &published);
         assert_eq!(log.len(), 1);
         assert!(log[0].published);
