@@ -527,11 +527,14 @@ pub fn decide_approval(s: &mut State, approval_id: &str, approve: bool) {
         .agent_review
         .approvals
         .iter_mut()
-        .find(|item| item.approval_id == approval_id && item.status == "pending")
+        .find(|item| item.approval_id == approval_id)
     else {
         s.set_status(format!("Approval {approval_id} is not pending"));
         return;
     };
+    if item.status != "pending" {
+        return;
+    }
     item.status = if approve { "granted" } else { "denied" }.to_owned();
     let tool = item.tool.clone();
     s.agent_review.persist();

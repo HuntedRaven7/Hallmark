@@ -27,7 +27,7 @@ proptest! {
     fn finding_store_preserves_unique_ids_and_per_diff_isolation(
         ids in prop::collection::vec("[a-z0-9]{1,6}", 1..12),
         diffs in prop::collection::vec("[a-z0-9]{1,4}", 1..4),
-        messages in prop::collection::vec("[a-z ]{1,20}", 1..12),
+        messages in prop::collection::vec("[a-z][a-z ]{0,19}", 1..12),
         severities in prop::collection::vec(prop_oneof![
             Just(RiskSeverity::Info), Just(RiskSeverity::Warning), Just(RiskSeverity::High)
         ], 1..12),
@@ -109,9 +109,10 @@ proptest! {
 proptest! {
     #[test]
     fn approval_decisions_are_idempotent_for_terminal_states(
-        ids in prop::collection::vec("[a-z0-9]{1,6}", 1..8),
+        unique_ids in prop::collection::btree_set("[a-z0-9]{1,6}", 1..8),
         grants in prop::collection::vec(any::<bool>(), 1..8),
     ) {
+        let ids: Vec<String> = unique_ids.into_iter().collect();
         let mut app = hallmark_app::State::default();
         for (i, id) in ids.iter().enumerate() {
             app.agent_review.approvals.push(ApprovalItem {

@@ -688,10 +688,11 @@ pub fn group_changes(
         GroupBy::ByIntent => {
             let mut assigned = BTreeSet::new();
             for intent in intents {
+                // First intent claiming a path wins so groups remain a partition of the diff.
                 let matched: Vec<String> = intent
                     .paths
                     .iter()
-                    .filter(|path| paths.contains(*path))
+                    .filter(|path| paths.contains(*path) && !assigned.contains(*path))
                     .cloned()
                     .collect();
                 if matched.is_empty() {
