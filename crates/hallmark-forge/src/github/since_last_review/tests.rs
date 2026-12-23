@@ -249,7 +249,6 @@ fn anchor_survives_force_push_and_rebase_with_local_store() {
         &store,
         sample_diff(),
         &graph,
-        30,
     );
     assert_eq!(range.source, AnchorSource::LocalStore);
     assert_eq!(range.from.0, "rev1");
@@ -277,7 +276,6 @@ fn anchor_survives_force_push_and_rebase_with_local_store() {
         &empty,
         Diff::default(),
         &[],
-        30,
     );
     assert_eq!(timeline_range.source, AnchorSource::Timeline);
     assert_eq!(timeline_range.from.0, "rev1");

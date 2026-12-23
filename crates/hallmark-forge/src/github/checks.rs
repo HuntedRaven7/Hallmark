@@ -680,9 +680,15 @@ impl CiLogView {
             }
             let start = step.line_start.saturating_sub(1);
             let end = step.line_end.min(self.lines.len());
-            for idx in start..end {
+            for (idx, line) in self
+                .lines
+                .iter()
+                .enumerate()
+                .skip(start)
+                .take(end.saturating_sub(start))
+            {
                 if emitted.insert(idx) {
-                    rows.push(LogRow::Line(&self.lines[idx]));
+                    rows.push(LogRow::Line(line));
                 }
             }
         }
@@ -856,11 +862,11 @@ impl StepTracker {
     }
 
     fn close_open(&mut self, last_line: usize) {
-        if let Some(id) = self.open.take() {
-            if let Some(step) = self.steps.get_mut(id) {
-                step.line_end = last_line.max(step.line_start);
-                step.line_count = step.line_end.saturating_sub(step.line_start) + 1;
-            }
+        if let Some(id) = self.open.take()
+            && let Some(step) = self.steps.get_mut(id)
+        {
+            step.line_end = last_line.max(step.line_start);
+            step.line_count = step.line_end.saturating_sub(step.line_start) + 1;
         }
     }
 
@@ -888,13 +894,13 @@ impl StepTracker {
             return;
         }
         self.ensure_root(line.number);
-        if let Some(id) = self.open {
-            if let Some(step) = self.steps.get_mut(id) {
-                step.line_end = line.number;
-                step.line_count = line.number.saturating_sub(step.line_start) + 1;
-                if line.level == LogLevel::Error || line.foreground() == Some(1) {
-                    step.failed = true;
-                }
+        if let Some(id) = self.open
+            && let Some(step) = self.steps.get_mut(id)
+        {
+            step.line_end = line.number;
+            step.line_count = line.number.saturating_sub(step.line_start) + 1;
+            if line.level == LogLevel::Error || line.foreground() == Some(1) {
+                step.failed = true;
             }
         }
     }
@@ -1045,10 +1051,7 @@ fn apply_sgr(params: &str, style: &mut AnsiStyle) {
                 if let Some(mode) = parts.get(i + 1).copied() {
                     match mode {
                         "5" => {
-                            if let Some(index) = parts
-                                .get(i + 2)
-                                .and_then(|s| s.parse::<u8>().ok())
-                                .filter(|v| *v <= 255)
+                            if let Some(index) = parts.get(i + 2).and_then(|s| s.parse::<u8>().ok())
                             {
                                 *target = Some(index);
                             }
@@ -1105,17 +1108,17 @@ pub fn parse_log_line(number: usize, raw: &str) -> LogLine {
         body = body
             .split_once(']')
             .map_or(body, |(_, rest)| rest.trim_start_matches(' '));
-    } else if let Some(rest) = body.strip_prefix("::") {
-        if let Some((tag, message)) = rest.split_once("::") {
-            level = match tag.split_whitespace().next().unwrap_or("") {
-                "error" | "error::" => LogLevel::Error,
-                "warning" => LogLevel::Warning,
-                "notice" => LogLevel::Notice,
-                _ => LogLevel::Normal,
-            };
-            if level != LogLevel::Normal {
-                body = message;
-            }
+    } else if let Some(rest) = body.strip_prefix("::")
+        && let Some((tag, message)) = rest.split_once("::")
+    {
+        level = match tag.split_whitespace().next().unwrap_or("") {
+            "error" | "error::" => LogLevel::Error,
+            "warning" => LogLevel::Warning,
+            "notice" => LogLevel::Notice,
+            _ => LogLevel::Normal,
+        };
+        if level != LogLevel::Normal {
+            body = message;
         }
     }
 

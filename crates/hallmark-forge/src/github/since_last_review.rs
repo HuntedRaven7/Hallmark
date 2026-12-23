@@ -445,7 +445,6 @@ pub fn build_review_range(
     store: &ReviewAnchorStore,
     range_diff: Diff,
     graph: &[CommitGraphNode],
-    now: i64,
 ) -> ReviewRange {
     let timeline_anchor = detail.since_last_review(reviewer);
     let entry = store.get(repo_slug, number, reviewer);
@@ -517,7 +516,6 @@ pub fn build_review_range(
         comments_in_context: annotate_comments(&detail.pr.comments, reviewer, &range_diff),
         diff: Diff::default(),
     };
-    let _ = now;
     range = range.with_diff(range_diff, graph);
     range
 }
@@ -539,7 +537,6 @@ pub fn review_range_from_detail(
         store,
         Diff::default(),
         &[],
-        unix_now(),
     )
 }
 
@@ -573,14 +570,7 @@ impl GitHubProvider {
         let slug = parse_repo(repo)?.slug();
         let detail = self.pr_detail(repo, number).await?;
         Ok(build_review_range(
-            &detail,
-            &slug,
-            number,
-            reviewer,
-            store,
-            range_diff,
-            graph,
-            unix_now(),
+            &detail, &slug, number, reviewer, store, range_diff, graph,
         ))
     }
 

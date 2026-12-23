@@ -203,7 +203,7 @@ proptest! {
         ).expect("record local anchor");
 
         let range: ReviewRange = build_review_range(
-            &detail, "acme/widget", 42, &reviewer, &store, diff.clone(), &graph, 200,
+            &detail, "acme/widget", 42, &reviewer, &store, diff.clone(), &graph,
         );
         prop_assert_eq!(range.source, AnchorSource::LocalStore);
         prop_assert_eq!(range.from, CommitId("rev".to_owned()));
