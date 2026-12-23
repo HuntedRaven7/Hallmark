@@ -337,7 +337,7 @@ impl HistoryGraph {
                 } else {
                     Vec::new()
                 },
-                changed_paths: vec![paths[i % paths.len()].to_owned()],
+                changed_paths: vec![paths[(i / 8) % paths.len()].to_owned()],
                 junctions: Vec::new(),
                 gutter: String::new(),
             });

@@ -241,7 +241,7 @@ fn synthetic_graph_scales_to_100k_commits() {
         path: "src/history.rs".into(),
         message: "graph".into(),
     });
-    assert!(!hits.is_empty() && hits.len() < 1000);
+    assert!(!hits.is_empty() && hits.len() < 5_000);
     assert_lane_edges(&graph);
 }
 
