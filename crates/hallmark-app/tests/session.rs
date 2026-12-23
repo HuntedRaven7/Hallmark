@@ -147,7 +147,11 @@ fn git_sessions_from_branches_pr_checkout_and_worktrees_never_discard_work() {
     std::fs::write(repo.path().join("unassigned.txt"), "unassigned changes\n")
         .expect("dirty main tree");
 
-    let branches = block_on(backend.branches(&repo_id)).expect("branches");
+    let branches: Vec<hallmark_core::Branch> = block_on(backend.list_branches(&repo_id, true))
+        .expect("branches")
+        .iter()
+        .map(hallmark_git::BranchInfo::to_domain)
+        .collect();
     let worktrees = block_on(backend.worktrees(&repo_id)).expect("worktrees");
 
     let mut state = State::open_repo(repo.path()).expect("open app state");
