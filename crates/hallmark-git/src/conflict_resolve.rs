@@ -280,7 +280,7 @@ pub fn is_binary_blob(bytes: &[u8]) -> bool {
 /// Whether UTF-8 `text` contains any Git conflict marker line.
 #[must_use]
 pub fn has_conflict_markers(text: &str) -> bool {
-    text.lines().any(|line| is_marker_line(line))
+    text.lines().any(is_marker_line)
 }
 
 /// Whether one line is a Git conflict marker (`<<<<<<<`, `|||||||`, `=======`, `>>>>>>>`).

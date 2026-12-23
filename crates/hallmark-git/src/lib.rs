@@ -109,7 +109,7 @@ pub use sync::{
     explain_sync_failure,
 };
 pub use undo::{
-    UndoEntry, UndoEntryKind, UndoManager, UndoOutcome, UndoPlan, describe_discard,
+    ReflogRow, UndoEntry, UndoEntryKind, UndoManager, UndoOutcome, UndoPlan, describe_discard,
     describe_reflog, parse_reflog, undo_description,
 };
 pub use watch::{RepoWatcher, WatchConfig, WatchNotification};

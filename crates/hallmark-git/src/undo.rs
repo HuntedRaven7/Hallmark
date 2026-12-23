@@ -101,7 +101,7 @@ pub struct UndoOutcome {
 
 /// One parsed `git reflog show HEAD` row.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct ReflogRow {
+pub struct ReflogRow {
     index: usize,
     oid: String,
     prev_oid: Option<String>,
@@ -679,7 +679,7 @@ impl UndoManager {
         let mut warnings = Vec::new();
         let mut actions = Vec::new();
         let mut restored_head = None;
-        let mut restored_worktree;
+        let restored_worktree;
 
         match entry.kind {
             UndoEntryKind::DiscardSnapshot => {
