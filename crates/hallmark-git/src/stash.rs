@@ -272,9 +272,11 @@ impl StashManager {
             }
         };
 
-        if let Some(saved) = backup.take() {
-            let _cleanup = remove_backup(git_dir, &saved.token).await;
-        }
+        // Keep the byte-exact backup alongside the named stash until the stash is
+        // restored: `git stash apply --index` can resurrect a path that was staged
+        // as added but deleted from the working tree, so exact reconciliation is
+        // required before dropping the stash.
+        drop(backup);
 
         let to_branch = switched.branch;
         let mut action = match stashed {
@@ -295,6 +297,7 @@ impl StashManager {
             } else {
                 match restore_entry(&self.pool, root, &pending).await? {
                     RestoreOutcome::Clean => {
+                        self.finalize_clean_restore(root, git_dir, &pending).await?;
                         let _ = self.drop_stash_oid(root, &pending.stash_oid).await;
                         let _ = remove_metadata(git_dir, &pending.token);
                         action = match action {
@@ -340,6 +343,7 @@ impl StashManager {
         };
         match restore_entry(&self.pool, root, &pending).await? {
             RestoreOutcome::Clean => {
+                self.finalize_clean_restore(root, git_dir, &pending).await?;
                 let _ = self.drop_stash_oid(root, &pending.stash_oid).await;
                 let _ = remove_metadata(git_dir, &pending.token);
                 Ok(StashAction::Restored(pending))
@@ -368,7 +372,35 @@ impl StashManager {
             .find(|e| e.token == token)
             .ok_or_else(|| GitError::backend(format!("automatic stash not found: {token}")))?;
         let _ = self.drop_stash_oid(root, &entry.stash_oid).await;
+        let _cleanup = remove_backup(git_dir, &entry.token).await;
         remove_metadata(git_dir, token)
+    }
+
+    /// Reconcile a cleanly applied stash with its byte-exact backup before dropping it.
+    ///
+    /// `git stash apply --index` can deviate from the saved state for paths staged as
+    /// added but deleted in the working tree (`AD`), recreating the file from the index.
+    /// When `HEAD` is unchanged since the stash was created, the backup is the canonical
+    /// index and working-tree snapshot, so restoring it guarantees exact round-tripping.
+    async fn finalize_clean_restore(
+        &self,
+        root: &Path,
+        git_dir: &Path,
+        entry: &AutoStashEntry,
+    ) -> Result<()> {
+        let handle = BackupHandle {
+            token: entry.token.clone(),
+        };
+        if backup_dir(git_dir, &handle.token)
+            .join("meta.json")
+            .is_file()
+            && self.head_oid(root).await.ok() == entry.base_commit
+        {
+            restore_backup(&self.pool, root, git_dir, &handle).await?;
+        } else {
+            let _cleanup = remove_backup(git_dir, &handle.token).await;
+        }
+        Ok(())
     }
 
     /// Parse conflicts currently present in the working tree/index for the resolver.
@@ -750,7 +782,7 @@ struct BackupHandle {
 }
 
 fn backup_dir(git_dir: &Path, token: &str) -> PathBuf {
-    metadata_dir(git_dir).join("backups").join(token)
+    git_dir.join("hallmark-autostash-backups").join(token)
 }
 
 async fn write_backup(
