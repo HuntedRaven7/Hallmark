@@ -1,5 +1,5 @@
 [
-  {"t": 0.10, "type": "shortcut", "chord": "mod+2"},
-  {"t": 0.22, "type": "shortcut", "chord": "mod+tab"},
-  {"t": 0.34, "type": "shortcut", "chord": "alt+shift+right"}
+  {"t": 0.10, "type": "key", "name": "2", "cmd": true},
+  {"t": 0.22, "type": "key", "name": "Tab", "cmd": true},
+  {"t": 0.34, "type": "key", "name": "Right", "alt": true, "shift": true}
 ]

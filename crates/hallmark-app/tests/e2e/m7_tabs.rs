@@ -36,7 +36,11 @@ fn m7_tabs_strip_badges_and_virtualization() {
         .iter()
         .filter_map(|e| e.role.as_deref())
         .collect();
-    for role in ["tab-list", "tab", "button", "region"] {
+    assert!(
+        roles.contains(&"tablist") || roles.contains(&"tab-list"),
+        "missing tab list role in {roles:?}"
+    );
+    for role in ["tab", "button", "region"] {
         assert!(roles.contains(&role), "missing role {role:?}");
     }
     let labels: Vec<&str> = tree
@@ -149,5 +153,28 @@ fn m7_tabs_overflow_menu_with_36_tabs() {
     assert!(
         tree.by_key("tabs-overflow-menu").is_none(),
         "overflow menu should close after selecting a tab"
+    );
+
+    let scrolled = capture_script(
+        &builder,
+        "m7-tabs",
+        "overflow-scroll",
+        "m7_tabs_overflow_scroll.json",
+        60,
+        5,
+    );
+    assert_snapshot(&scrolled, "m7-tabs", "overflow-scroll");
+    let tree = scrolled.tree().expect("overflow scroll tree");
+    tree.assert_key("tabs-overflow-menu")
+        .expect("overflow menu");
+    let mounted: Vec<&str> = tree
+        .keys()
+        .into_iter()
+        .filter(|k| k.starts_with("tabs-overflow-row-"))
+        .collect();
+    assert!(
+        !mounted.is_empty() && mounted.len() < 30,
+        "overflow rows stay virtualized after scroll: {:?}",
+        mounted.len()
     );
 }

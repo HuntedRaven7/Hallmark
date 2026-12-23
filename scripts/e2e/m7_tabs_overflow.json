@@ -1,5 +1,4 @@
 [
   {"t": 0.10, "type": "tap", "key": "tabs-overflow-button"},
-  {"t": 0.20, "type": "wheel", "key": "tabs-overflow-viewport", "dy": -500},
-  {"t": 0.32, "type": "tap", "key": "tabs-overflow-row-demo-04"}
+  {"t": 0.24, "type": "tap", "key": "tabs-overflow-row-demo-04"}
 ]
