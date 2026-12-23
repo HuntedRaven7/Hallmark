@@ -8,7 +8,7 @@
 //! Backend work runs off the UI thread through [`crate::State::dispatch_reorder`] and arrives
 //! as a [`ReorderEvent`]; a frame only reads state.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use hallmark_core::{Conflict, ConflictResolution, RepoId};
 use hallmark_git::process::block_on;
@@ -17,9 +17,7 @@ use hallmark_git::{
     RewriteOutcome, RewritePreview,
 };
 use rune::tok::{self, space, type_};
-use rune::{
-    Chord, ChordKey, ChordMod, Color, DragPayload, El, PayloadHoverPhase, Tx, col, el, row, text,
-};
+use rune::{Chord, ChordKey, ChordMod, Color, DragPayload, El, Tx, col, el, row, text};
 
 use crate::State;
 use crate::command::Command;
@@ -173,6 +171,10 @@ impl ReorderState {
 
 // ---- Off-thread execution -------------------------------------------------------------
 
+fn event_err(e: impl std::fmt::Display) -> ReorderEvent {
+    ReorderEvent::Error(e.to_string())
+}
+
 /// Execute a rewrite action on a task thread and return one UI event.
 #[must_use]
 pub fn perform(
@@ -184,7 +186,7 @@ pub fn perform(
     let (Some(backend), Some(repo)) = (backend, repo) else {
         return ReorderEvent::Error("No repository open".to_owned());
     };
-    let err = |e: impl std::fmt::Display| ReorderEvent::Error(e.to_string());
+    let err = event_err;
     match action {
         ReorderAction::RefreshHistory => match block_on(backend.history_commits(repo)) {
             Ok(history) => {
@@ -300,7 +302,7 @@ pub fn perform_previewed(
     let (Some(backend), Some(repo)) = (backend, repo) else {
         return ReorderEvent::Error("No repository open".to_owned());
     };
-    let err = |e: impl std::fmt::Display| ReorderEvent::Error(e.to_string());
+    let err = event_err;
     match action {
         PreviewedAction::Rewrite {
             preview,
@@ -326,7 +328,7 @@ pub fn perform_previewed(
         PreviewedAction::CherryPick(preview) => {
             match block_on(backend.cherry_pick_commits(repo, &preview)) {
                 Ok(CherryPickOutcome::Applied { description, .. })
-                | Ok(CherryPickOutcome::Empty { description }) => {
+                | Ok(CherryPickOutcome::Empty { description, .. }) => {
                     ReorderEvent::Applied(description)
                 }
                 Ok(CherryPickOutcome::Conflict {
@@ -754,7 +756,8 @@ pub fn cherry_targets_view(s: &State, t: &tok::Theme, accent: Color) -> El {
         );
     }
     for (i, branch) in s.reorder.branches.iter().enumerate() {
-        let branch_name = branch.clone();
+        let branch_for_drop = branch.clone();
+        let branch_for_press = branch.clone();
         let target = row()
             .key(format!("cherry-target-{i}"))
             .role("button")
@@ -776,12 +779,12 @@ pub fn cherry_targets_view(s: &State, t: &tok::Theme, accent: Color) -> El {
             )
             .accepts_payload(|_: &State, p: &DragPayload| p.is::<CommitDrag>())
             .on_payload_drop_as(move |st: &mut State, drag: &CommitDrag, _point, tx| {
-                on_cherry_pick_drop(st, drag, &branch_name, tx);
+                on_cherry_pick_drop(st, drag, &branch_for_drop, tx);
             })
             .focusable(true)
             .on_press(move |st: &mut State, _: &mut Tx| {
                 st.reorder.target_branch = i;
-                st.set_status(format!("Cherry-pick target: {branch_name}"));
+                st.set_status(format!("Cherry-pick target: {branch_for_press}"));
             });
         strip = strip.child(target);
     }
@@ -984,7 +987,7 @@ pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
 }
 
 fn conflict_button(
-    key: &'static str,
+    key: &str,
     label: &'static str,
     path: &str,
     resolution: ConflictResolution,

@@ -6,7 +6,7 @@
 //! through [`crate::State::dispatch_worktrees`].
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use hallmark_git::process::block_on;
 use hallmark_git::{WorktreeRemovalApproval, WorktreeRow};
@@ -116,6 +116,10 @@ impl WorktreeDashboardState {
     }
 }
 
+fn event_err(e: impl std::fmt::Display) -> WorktreeEvent {
+    WorktreeEvent::Error(e.to_string())
+}
+
 /// Execute a worktree request on a task thread and return one UI event.
 #[must_use]
 pub fn perform(
@@ -123,7 +127,7 @@ pub fn perform(
     repo: Option<&hallmark_core::RepoId>,
     action: WorktreeAction,
 ) -> WorktreeEvent {
-    let err = |e: impl std::fmt::Display| WorktreeEvent::Error(e.to_string());
+    let err = event_err;
     let (Some(backend), Some(repo)) = (backend, repo) else {
         return WorktreeEvent::Error("No repository open".to_owned());
     };
