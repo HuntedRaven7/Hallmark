@@ -1660,6 +1660,8 @@ dependencies = [
  "hallmark-core",
  "hallmark-forge",
  "hallmark-review",
+ "hallmark-test",
+ "proptest",
  "rand",
  "serde",
  "serde_json",

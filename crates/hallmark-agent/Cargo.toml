@@ -24,6 +24,8 @@ zeroize.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+hallmark-test.workspace = true
+proptest.workspace = true
 tempfile.workspace = true
 
 [lints]
