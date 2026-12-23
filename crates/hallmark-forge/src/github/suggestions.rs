@@ -387,8 +387,16 @@ fn join_file_lines(lines: &[String], trailing_newline: bool) -> String {
 pub fn apply_suggestion(content: &str, suggestion: &Suggestion) -> Result<String> {
     suggestion.validate()?;
     let lines = split_file_lines(content);
-    let applied = apply_suggestion_to_lines(&lines, suggestion)?;
-    Ok(join_file_lines(&applied, content.ends_with('\n')))
+    let mut applied = apply_suggestion_to_lines(&lines, suggestion)?;
+    let trailing_newline = content.ends_with('\n');
+    if !trailing_newline
+        && let Some(last) = applied.last_mut()
+        && last.ends_with('\r')
+    {
+        // A CR is only part of a line ending when the line is actually terminated.
+        last.pop();
+    }
+    Ok(join_file_lines(&applied, trailing_newline))
 }
 
 /// Apply one suggestion to already split lines (CR retained as part of each line).
