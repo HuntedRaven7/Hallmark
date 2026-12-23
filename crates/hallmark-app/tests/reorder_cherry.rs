@@ -304,7 +304,14 @@ fn conflict_resolution_buttons_continue_the_rewrite() {
     assert!(rt.find("reorder-conflict-theirs-0").is_some());
     assert!(rt.state.reorder.rewrite_preview.is_none());
 
-    // Choosing "theirs" resolves the conflict and continues the rebase.
+    // Swapping two dependent edits on the same line conflicts once per rebased commit;
+    // resolving each through the resolver button continues the rebase to completion.
+    tap(&mut rt, "reorder-conflict-theirs-0");
+    assert_eq!(
+        rt.state.reorder.conflicts.len(),
+        1,
+        "expected the second step's conflict"
+    );
     tap(&mut rt, "reorder-conflict-theirs-0");
     assert!(
         rt.state.reorder.conflicts.is_empty(),
