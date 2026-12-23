@@ -202,12 +202,16 @@ async fn jj_backend_reads_and_writes_against_a_real_colocated_repo() {
 
     // Colocated Git export keeps the underlying Git refs up to date.
     backend.git_export(&repo.id).await.unwrap();
-    let git_ref = fixture
-        .git()
-        .git(["rev-parse", "--verify", "refs/heads/feature"]);
+    let git_ref = std::process::Command::new("git")
+        .arg("--git-dir")
+        .arg(root.join(".git"))
+        .args(["rev-parse", "--verify", "refs/heads/feature"])
+        .output()
+        .unwrap();
     assert!(
-        git_ref.is_ok(),
-        "jj git export did not create git branch feature"
+        git_ref.status.success(),
+        "jj git export did not create git branch feature: {}",
+        String::from_utf8_lossy(&git_ref.stderr)
     );
 
     // push/fetch against a bare Git remote.
