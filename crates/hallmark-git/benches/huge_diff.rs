@@ -382,16 +382,16 @@ fn case_status_refresh(iterations: usize) -> CaseReport {
     let repo = fixture.init("bench-status").expect("init");
     for i in 0..200 {
         repo.write_text(
-            &format!("src/file_{i:03}.rs"),
-            &format!("pub fn f_{i}() {{}}\n"),
+            format!("src/file_{i:03}.rs"),
+            format!("pub fn f_{i}() {{}}\n"),
         )
         .expect("write file");
     }
     repo.commit_all("initial").expect("commit");
     for i in 0..20 {
         repo.write_text(
-            &format!("src/file_{i:03}.rs"),
-            &format!("pub fn f_{i}() -> u32 {{ {i} }}\n"),
+            format!("src/file_{i:03}.rs"),
+            format!("pub fn f_{i}() -> u32 {{ {i} }}\n"),
         )
         .expect("modify file");
     }

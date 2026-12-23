@@ -53,7 +53,7 @@ operation counts / byte totals**:
 | Case | Workload |
 |---|---|
 | `huge_diff_parse_gix` | 100k-line blob diff streamed from `gix::diff::blob::diff_with_slider_heuristics` + `UnifiedDiff` into a spooled row index, plus one 48-row byte-range read |
-| `huge_diff_render_window` | 3 bounded 128-row window loads at offsets 0 / 50k / 99,952 over 100k rows with lazy lexical tokenization |
+| `huge_diff_render_window` | 3 bounded 48-row window loads at offsets 0 / 50k / 99,952 over 100k rows with lazy lexical tokenization |
 | `staging_patch_synthesis` | real `PartialStaging::unstaged_diff` + synthesized hunk patch + `stage` / `unstage` on a generated 2k-line git fixture |
 | `status_refresh` | in-process `gix` `status_at` on a 200-file working tree |
 | `history_graph_120k` | 120k-commit `HistoryGraph::synthetic` lane layout, author/path/message filter and virtual window (extends `benches/history.rs`) |
@@ -67,11 +67,12 @@ cargo bench -p hallmark-git --bench huge_diff
 # More iterations for a quiet-machine baseline
 cargo bench -p hallmark-git --bench huge_diff -- --iterations 5
 
-# Write a baseline JSON and check against the stored Linux baseline
+# Write a baseline JSON and check against the stored Linux baseline.
+# Note: `cargo bench` runs the binary with CWD = crate directory, so use repo-absolute paths.
 cargo bench -p hallmark-git --bench huge_diff -- \
   --iterations 5 \
-  --json crates/hallmark-git/benches/baselines/linux.json \
-  --check crates/hallmark-git/benches/baselines/linux.json
+  --json "$PWD/crates/hallmark-git/benches/baselines/linux.json" \
+  --check "$PWD/crates/hallmark-git/benches/baselines/linux.json"
 
 # Existing 120k history benchmark
 cargo bench -p hallmark-git --bench history
@@ -91,7 +92,7 @@ target/debug/hallmark-app --snap /tmp/huge.png --tree /tmp/huge-tree.json \
 `.github/workflows/benchmarks.yml` runs on every PR and push to `main` (ubuntu-latest, pinned
 Rust 1.100.1, `cargo bench ... --locked`):
 
-1. `cargo bench -p hallmark-git --bench huge_diff -- --iterations 3 --json <artifact> --check crates/hallmark-git/benches/baselines/linux.json`
+1. `cargo bench -p hallmark-git --bench huge_diff -- --iterations 3 --json <artifact> --check "$GITHUB_WORKSPACE/crates/hallmark-git/benches/baselines/linux.json"`
 2. `cargo bench -p hallmark-git --bench history --locked` (existing absolute topology/latency gate)
 3. Uploads the measured JSON as the `perf-report-linux` artifact.
 
@@ -115,7 +116,7 @@ machine (or from a clean `ubuntu-latest` CI run's `perf-report-linux` artifact):
 
 ```sh
 cargo bench -p hallmark-git --bench huge_diff -- --iterations 5 \
-  --json crates/hallmark-git/benches/baselines/linux.json
+  --json "$PWD/crates/hallmark-git/benches/baselines/linux.json"
 git diff crates/hallmark-git/benches/baselines/linux.json
 ```
 

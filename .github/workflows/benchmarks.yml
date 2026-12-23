@@ -39,7 +39,7 @@ jobs:
           cargo bench -p hallmark-git --bench huge_diff --locked -- \
             --iterations 3 \
             --json "${RUNNER_TEMP}/perf-actual.json" \
-            --check crates/hallmark-git/benches/baselines/linux.json
+            --check "${{ github.workspace }}/crates/hallmark-git/benches/baselines/linux.json"
       - name: Existing 120k history benchmark gate
         run: cargo bench -p hallmark-git --bench history --locked
       - uses: actions/upload-artifact@v4
