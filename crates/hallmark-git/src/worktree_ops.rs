@@ -151,7 +151,7 @@ pub fn parse_pr_or_task(branch: &str) -> (Option<u64>, Option<String>) {
         .take_while(|c| c.is_ascii_uppercase())
         .collect();
     if upper.len() >= 2 {
-        let rest = &branch[upper.len()..];
+        let rest = branch[upper.len()..].trim_start_matches('-');
         let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
         if !digits.is_empty() {
             return (None, Some(format!("{upper}-{digits}")));
