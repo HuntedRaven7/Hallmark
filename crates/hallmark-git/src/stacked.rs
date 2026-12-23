@@ -762,8 +762,8 @@ impl StackOps {
         if old_base_oid == new_base_oid {
             return Ok(RestackOutcome {
                 branch,
-                old_tip,
-                new_tip: old_tip.clone(),
+                old_tip: old_tip.clone(),
+                new_tip: old_tip,
                 new_base,
                 backup_ref,
                 rewritten: false,
