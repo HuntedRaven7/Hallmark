@@ -21,10 +21,74 @@ fn cli() -> Command {
     Command::new(env!("CARGO_BIN_EXE_hallmark"))
 }
 
+/// Spawn a `serve` child with an in-memory Rune credential store so headless CI
+/// never depends on an interactive OS keyring unlock. stderr is inherited so any
+/// startup failure is visible in CI logs.
+fn serve_cmd() -> Command {
+    let mut cmd = cli();
+    cmd.env("RUNE_CREDENTIALS", "memory")
+        .stderr(Stdio::inherit());
+    cmd
+}
+
+/// Run a CLI command with a bounded timeout so a broken socket cannot hang CI.
+fn run_cli(mut cmd: Command) -> std::process::Output {
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    if let Some(status) = child.wait_timeout(Duration::from_secs(20)).unwrap() {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        use std::io::Read;
+        child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_end(&mut stdout)
+            .unwrap();
+        child
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_end(&mut stderr)
+            .unwrap();
+        return std::process::Output {
+            status,
+            stdout,
+            stderr,
+        };
+    }
+    let _ = child.kill();
+    panic!("CLI command timed out after 20s: {cmd:?}");
+}
+
 fn write_fixture(dir: &std::path::Path) -> std::path::PathBuf {
     let path = dir.join("snapshot.json");
     std::fs::write(&path, common::fixture().to_json().unwrap()).unwrap();
     path
+}
+
+/// Read the single endpoint line printed by `hallmark serve`, with a bound so a
+/// stuck startup cannot hang CI.
+fn read_endpoint_line(child: &mut std::process::Child) -> String {
+    let stdout = child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        let mut line = String::new();
+        let _ = reader.read_line(&mut line);
+        let _ = tx.send(line);
+    });
+    match rx.recv_timeout(Duration::from_secs(20)) {
+        Ok(line) => line.trim().to_owned(),
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("serve did not print an endpoint within 20s");
+        }
+    }
 }
 
 fn wait_for_file(path: &std::path::Path) -> String {
@@ -96,7 +160,7 @@ fn serve_and_cli_cover_all_read_and_review_operations() {
     let dir = tempfile::tempdir().unwrap();
     let fixture = write_fixture(dir.path());
     let token_file = dir.path().join("agent.token");
-    let mut child = cli()
+    let mut child = serve_cmd()
         .args([
             "serve",
             "--tcp",
@@ -109,13 +173,9 @@ fn serve_and_cli_cover_all_read_and_review_operations() {
         .arg("--fixture")
         .arg(&fixture)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut reader = BufReader::new(child.stdout.take().unwrap());
-    let mut endpoint = String::new();
-    reader.read_line(&mut endpoint).unwrap();
-    let endpoint = endpoint.trim().to_owned();
+    let endpoint = read_endpoint_line(&mut child);
     assert!(
         endpoint.starts_with("127.0.0.1:"),
         "unexpected endpoint {endpoint}"
@@ -123,15 +183,15 @@ fn serve_and_cli_cover_all_read_and_review_operations() {
     let token = wait_for_file(&token_file);
 
     let run = |args: &[&str]| -> Value {
-        let output = cli()
-            .arg("--endpoint")
-            .arg(&endpoint)
-            .arg("--token-file")
-            .arg(&token_file)
-            .arg("--json")
-            .args(args)
-            .output()
-            .unwrap();
+        let output = run_cli(
+            cli()
+                .arg("--endpoint")
+                .arg(&endpoint)
+                .arg("--token-file")
+                .arg(&token_file)
+                .arg("--json")
+                .args(args),
+        );
         assert!(
             output.status.success(),
             "command {args:?} failed: {}",
@@ -212,14 +272,14 @@ fn serve_and_cli_cover_all_read_and_review_operations() {
     assert_eq!(worktree["permission"], "worktree_checkout");
 
     // Bad token is rejected by the listener.
-    let bad = cli()
-        .arg("--endpoint")
-        .arg(&endpoint)
-        .arg("--token")
-        .arg("0".repeat(64))
-        .args(["status"])
-        .output()
-        .unwrap();
+    let bad = run_cli(
+        cli()
+            .arg("--endpoint")
+            .arg(&endpoint)
+            .arg("--token")
+            .arg("0".repeat(64))
+            .args(["status"]),
+    );
     assert!(!bad.status.success());
     assert!(String::from_utf8_lossy(&bad.stderr).contains("-32001"));
     assert!(!String::from_utf8_lossy(&bad.stderr).contains(&token));
@@ -235,7 +295,7 @@ fn serve_and_cli_over_unix_domain_socket() {
     let fixture = write_fixture(dir.path());
     let path = dir.path().join("agent.sock");
     let token_file = dir.path().join("agent.token");
-    let mut child = cli()
+    let mut child = serve_cmd()
         .arg("serve")
         .arg("--unix")
         .arg(&path)
@@ -244,23 +304,20 @@ fn serve_and_cli_over_unix_domain_socket() {
         .arg("--fixture")
         .arg(&fixture)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut reader = BufReader::new(child.stdout.take().unwrap());
-    let mut endpoint = String::new();
-    reader.read_line(&mut endpoint).unwrap();
-    assert_eq!(endpoint.trim(), path.to_string_lossy());
+    let endpoint = read_endpoint_line(&mut child);
+    assert_eq!(endpoint, path.to_string_lossy());
     wait_for_file(&token_file);
 
-    let output = cli()
-        .arg("--endpoint")
-        .arg(&path)
-        .arg("--token-file")
-        .arg(&token_file)
-        .args(["status"])
-        .output()
-        .unwrap();
+    let output = run_cli(
+        cli()
+            .arg("--endpoint")
+            .arg(&path)
+            .arg("--token-file")
+            .arg(&token_file)
+            .args(["status"]),
+    );
     assert!(
         output.status.success(),
         "{}",
@@ -281,7 +338,7 @@ fn serve_and_cli_over_windows_named_pipe() {
         &hallmark_agent::approval::random_hex()[..12]
     );
     let token_file = dir.path().join("agent.token");
-    let mut child = cli()
+    let mut child = serve_cmd()
         .arg("serve")
         .arg("--pipe")
         .arg(&name)
@@ -290,23 +347,20 @@ fn serve_and_cli_over_windows_named_pipe() {
         .arg("--fixture")
         .arg(&fixture)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut reader = BufReader::new(child.stdout.take().unwrap());
-    let mut endpoint = String::new();
-    reader.read_line(&mut endpoint).unwrap();
-    assert_eq!(endpoint.trim(), name);
+    let endpoint = read_endpoint_line(&mut child);
+    assert_eq!(endpoint, name);
     wait_for_file(&token_file);
 
-    let output = cli()
-        .arg("--endpoint")
-        .arg(&name)
-        .arg("--token-file")
-        .arg(&token_file)
-        .args(["status"])
-        .output()
-        .unwrap();
+    let output = run_cli(
+        cli()
+            .arg("--endpoint")
+            .arg(&name)
+            .arg("--token-file")
+            .arg(&token_file)
+            .args(["status"]),
+    );
     assert!(
         output.status.success(),
         "{}",
@@ -349,15 +403,15 @@ fn approved_mutation_completes_through_cli_and_is_single_use() {
     std::fs::write(&token_file, format!("{token}\n")).unwrap();
 
     let run = |args: &[&str]| -> (bool, Value, String) {
-        let output = cli()
-            .arg("--endpoint")
-            .arg(&endpoint)
-            .arg("--token-file")
-            .arg(&token_file)
-            .arg("--json")
-            .args(args)
-            .output()
-            .unwrap();
+        let output = run_cli(
+            cli()
+                .arg("--endpoint")
+                .arg(&endpoint)
+                .arg("--token-file")
+                .arg(&token_file)
+                .arg("--json")
+                .args(args),
+        );
         let value = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
         (
             output.status.success(),

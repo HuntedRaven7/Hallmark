@@ -11,7 +11,9 @@ use tokio::task::JoinHandle;
 
 use crate::error::{AgentError, Result};
 use crate::mcp::AgentServer;
-use crate::token::{LoopbackConfig, LoopbackEndpoint, TokenStore, validate_socket_path};
+#[cfg(unix)]
+use crate::token::validate_socket_path;
+use crate::token::{LoopbackConfig, LoopbackEndpoint, TokenStore};
 
 /// A running loopback listener with a rotated, keyring-stored auth token.
 #[derive(Debug)]
@@ -162,6 +164,7 @@ impl Drop for LoopbackServer {
     }
 }
 
+#[cfg(unix)]
 fn prepare_unix_socket(path: &std::path::Path) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| {
