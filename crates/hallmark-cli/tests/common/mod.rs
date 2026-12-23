@@ -29,7 +29,7 @@ pub fn fixture() -> ReviewSnapshot {
                 None,
                 &[(
                     LineKind::Added,
-                    "let token = \"AKIAIOSFODNN7EXAMPLEKEYVALUE1234\";",
+                    "let token = \"wJ9mK2pQ7xR4tL8vN3bC6zF1hD5sA0eY\";",
                 )],
             )],
             mode_change_only: false,

@@ -33,7 +33,7 @@ pub fn fixture() -> ReviewSnapshot {
                         (LineKind::Removed, "    println!(\"old\");"),
                         (
                             LineKind::Added,
-                            "    let token = \"AKIAIOSFODNN7EXAMPLEKEYVALUE1234\";",
+                            "    let token = \"wJ9mK2pQ7xR4tL8vN3bC6zF1hD5sA0eY\";",
                         ),
                         (LineKind::Context, "}"),
                     ],

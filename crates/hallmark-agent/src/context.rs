@@ -715,7 +715,10 @@ mod tests {
                     1,
                     1,
                     None,
-                    &[(LineKind::Added, "let secret = true;")],
+                    &[(
+                        LineKind::Added,
+                        "let secret = \"wJ9mK2pQ7xR4tL8vN3bC6zF1hD5sA0eY\";",
+                    )],
                 )],
                 mode_change_only: false,
             }],

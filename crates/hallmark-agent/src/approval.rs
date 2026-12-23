@@ -362,13 +362,9 @@ mod tests {
     #[test]
     fn canonical_arguments_exclude_approval_id() {
         let args = json!({ "repo": "r1", "body": "hi", "approval_id": "abc" });
-        assert_eq!(
-            canonical_arguments(&args),
-            json!({ "repo": "r1", "body": "hi" })
-        );
-        assert_eq!(
-            request_digest(&canonical_arguments(&args)),
-            request_digest(&args)
-        );
+        let canonical = canonical_arguments(&args);
+        assert_eq!(canonical, json!({ "repo": "r1", "body": "hi" }));
+        assert_eq!(canonical_arguments(&canonical), canonical);
+        assert_ne!(request_digest(&canonical), request_digest(&args));
     }
 }
