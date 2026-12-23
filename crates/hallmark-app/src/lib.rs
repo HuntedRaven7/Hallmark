@@ -13,6 +13,7 @@ pub mod command;
 pub mod diff_view;
 pub mod history;
 pub mod huge_diff;
+pub mod jj_view;
 pub mod pre_push;
 pub mod reorder;
 pub mod shell;
@@ -64,6 +65,12 @@ pub struct State {
     pub huge_diff: Option<huge_diff::HugeDiffModel>,
     /// Active Git backend, when a real repository is open.
     pub backend: Option<Arc<GitBackend>>,
+    /// Active jj backend, when an existing `.jj/` workspace is open (#33).
+    pub jj: Option<Arc<hallmark_jj::JjBackend>>,
+    /// jj working-copy view state (#33).
+    pub jj_view: jj_view::JjViewState,
+    /// Fresh jj metadata produced by off-thread tasks, drained on the UI thread.
+    pub jj_meta: Arc<Mutex<Option<jj_view::JjMeta>>>,
     pub repo_id: Option<RepoId>,
     /// Plain-language status applied once the next repository refresh finishes.
     pub pending_status: Option<String>,
@@ -137,6 +144,9 @@ impl State {
             pre_push: pre_push::PrePushState::new(),
             huge_diff: None,
             backend: None,
+            jj: None,
+            jj_view: jj_view::JjViewState::new(),
+            jj_meta: Arc::new(Mutex::new(None)),
             repo_id: None,
             pending_status: None,
             status_pinned: false,
@@ -155,6 +165,29 @@ impl State {
     /// Called once at startup (never in a frame), so the blocking reads and the initial verify
     /// command happen before the first frame is rendered.
     pub fn open_repo(path: &Path) -> Result<Self, String> {
+        // An existing `.jj/` workspace uses the working-copy change view (#33). Detection is
+        // read-only; Hallmark never creates `.jj/` implicitly.
+        if let Some((jj, repo)) = jj_view::open_jj(path)? {
+            let (snapshot, meta) = jj_view::load_jj(&jj, &repo)?;
+            let mut state = Self::new(0);
+            state.title = format!("Hallmark — {} (jj @)", repo.name);
+            state.jj = Some(Arc::new(jj));
+            state.jj_view.loaded = true;
+            state.jj_view.repo_root = Some(PathBuf::from(&repo.root));
+            jj_view::apply_capabilities(&mut state);
+            state.jj_view.meta = meta;
+            state.repo_id = Some(repo.id.clone());
+            state.changes.repo_root = Some(PathBuf::from(&repo.root));
+            state.history = history::HistoryState::from_repo(
+                path,
+                hallmark_git::history::LoadOptions::default(),
+            )
+            .unwrap_or_else(|_| history::HistoryState::new(0));
+            state.pending_status = Some(format!("Opened {} (jj working copy @)", repo.name));
+            state.handle_event(changes::RepoEvent::Loaded(Box::new(snapshot)));
+            changes::sync_view(&mut state);
+            return Ok(state);
+        }
         let backend = Arc::new(GitBackend::new());
         let repo = block_on(backend.open(path)).map_err(|e| e.to_string())?;
         let snapshot = changes::load_snapshot(&backend, &repo.id, &RiskConfig::default())
@@ -248,11 +281,49 @@ impl State {
         }
     }
 
+    /// Queues a jj repository operation on Rune's task pool, or executes it synchronously in
+    /// headless E2E mode for deterministic snapshots.
+    pub fn dispatch_jj(&mut self, action: jj_view::JjAction) {
+        if self.headless {
+            let event = jj_view::perform(
+                self.jj.as_ref(),
+                self.repo_id.as_ref(),
+                &self.jj_meta,
+                action,
+            );
+            self.handle_event(event);
+            return;
+        }
+        let Some(backend) = self.jj.clone() else {
+            self.handle_event(changes::RepoEvent::Error(
+                "No jj repository open".to_owned(),
+            ));
+            return;
+        };
+        let repo = self.repo_id.clone();
+        let sink = Arc::clone(&self.jj_meta);
+        let events = Arc::clone(&self.events);
+        let waker = self.waker.clone();
+        let spawned = rune::task::spawn("hallmark-jj", move || {
+            let event = jj_view::perform(Some(&backend), repo.as_ref(), &sink, action);
+            events.lock().unwrap_or_else(|e| e.into_inner()).push(event);
+            if let Some(waker) = &waker {
+                waker();
+            }
+        });
+        if spawned.is_err() {
+            self.handle_event(changes::RepoEvent::Error(
+                "Could not start background jj task".to_owned(),
+            ));
+        }
+    }
+
     /// Applies one off-thread repository event to both views and the shared diff viewer.
     pub fn handle_event(&mut self, event: changes::RepoEvent) {
         match event {
             changes::RepoEvent::Loaded(snapshot) => {
                 self.changes.apply_snapshot(&snapshot);
+                jj_view::drain_jj_meta(self);
                 self.pre_push.apply_snapshot(&snapshot);
                 if self.view == ViewId::Review {
                     pre_push::sync_view(self);
@@ -292,6 +363,7 @@ impl State {
                 self.pending_status = None;
                 self.changes.last_error = Some(err.clone());
                 self.pre_push.last_error = Some(err.clone());
+                jj_view::record_error(self, &err);
                 self.set_status(err);
             }
         }

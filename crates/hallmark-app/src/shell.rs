@@ -11,7 +11,9 @@ use rune::{
 use crate::State;
 use crate::changes;
 use crate::command::{Command, CommandId, CommandRegistry, SearchHit};
-use crate::{diff_view, history, huge_diff, pre_push, reorder, worktree_dashboard};
+use crate::{
+    diff_view, history, huge_diff, jj_view, pre_push, reorder, worktree_dashboard,
+};
 
 /// The active view in the main pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -340,7 +342,11 @@ pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
         return;
     };
     s.status_pinned = false;
-    (command.run)(s, tx);
+    if s.jj_view.loaded && command.id.starts_with("changes.") {
+        jj_view::handle_changes_command(s, tx, command.id);
+    } else {
+        (command.run)(s, tx);
+    }
     if !s.status_pinned && !s.status.starts_with("Focus: ") {
         s.status = format!("Command: {}", command.title);
     }
@@ -694,6 +700,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let main_body = match s.view {
         ViewId::Keymap => keymap_view(s, &t, accent),
         ViewId::History => history::view(s, cx),
+        ViewId::Changes if s.jj_view.loaded => jj_view::view(s, cx),
         ViewId::Changes if s.huge_diff.is_some() => huge_diff::view(s, cx),
         ViewId::Changes => changes::view(s, cx),
         ViewId::Review => pre_push::view(s, cx),
