@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::backend::GitBackend;
 use crate::error::{GitError, Result};
-use crate::paths::{canonical, normalize, repo_key, slash_string};
+use crate::paths::{canonical, repo_key, slash_string};
 use crate::process::{CommandOutput, CommandSpec, ProcessPool};
 use crate::repos::parse_worktree_list;
 
@@ -661,18 +661,18 @@ pub fn validate_branch_name(name: &str) -> Result<()> {
 }
 
 /// Resolve `target` (relative to `main_root`) and reject paths overlapping the main tree.
+///
+/// `..` segments are resolved lexically so a sibling path such as `../pr-7` is accepted,
+/// while any target inside or enclosing the main working tree is rejected to guarantee the
+/// main working tree is never dirtied or removed.
 pub fn resolve_worktree_path(main_root: &Path, target: &Path) -> Result<PathBuf> {
-    let absolute = if target.is_absolute() {
-        normalize(target)
+    let main_root = lexical_normalize(main_root);
+    let absolute = lexical_normalize(&if target.is_absolute() {
+        target.to_path_buf()
     } else {
-        normalize(&main_root.join(target))
-    };
-    if absolute == main_root
-        || absolute.starts_with(main_root)
-        || main_root.starts_with(&absolute)
-        || absolute
-            .components()
-            .any(|c| matches!(c, Component::ParentDir))
+        main_root.join(target)
+    });
+    if absolute == main_root || absolute.starts_with(&main_root) || main_root.starts_with(&absolute)
     {
         return Err(GitError::backend(format!(
             "PR worktree path {} overlaps the main working tree {}",
@@ -681,6 +681,20 @@ pub fn resolve_worktree_path(main_root: &Path, target: &Path) -> Result<PathBuf>
         )));
     }
     Ok(absolute)
+}
+
+fn lexical_normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 /// Verify an OID is a full 40-character hex SHA (or 64 for SHA-256 repositories).
@@ -740,8 +754,8 @@ mod tests {
     fn resolves_paths_and_rejects_main_tree_overlap() {
         let main = Path::new("/tmp/opencode/work/main");
         assert_eq!(
-            resolve_worktree_path(main, Path::new("pr/7")).unwrap(),
-            main.join("pr/7")
+            resolve_worktree_path(main, Path::new("../pr-7")).unwrap(),
+            PathBuf::from("/tmp/opencode/work/pr-7")
         );
         assert_eq!(
             resolve_worktree_path(main, Path::new("/tmp/opencode/work/pr-7")).unwrap(),
@@ -750,8 +764,11 @@ mod tests {
         for bad in [
             ".",
             "",
+            "pr/7",
             "subdir",
             "../main",
+            "../../work/main",
+            "../work",
             "/tmp/opencode/work",
             "/tmp/opencode/work/main/nested",
             "/tmp/opencode",
