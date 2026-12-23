@@ -102,13 +102,13 @@ async fn mount_conditional(server: &MockServer, url_path: &str, fixture_name: &s
         .and(path(url_path))
         .and(header_exists("if-none-match"))
         .respond_with(ResponseTemplate::new(304).insert_header("etag", etag))
-        .with_priority(2)
+        .with_priority(1)
         .mount(server)
         .await;
     Mock::given(method("GET"))
         .and(path(url_path))
         .respond_with(fixture(fixture_name))
-        .with_priority(1)
+        .with_priority(2)
         .mount(server)
         .await;
 }
@@ -183,7 +183,7 @@ async fn inbox_classifies_waiting_on_you_and_refresh_is_incremental_via_etag() {
         .unwrap();
     assert_eq!(first.login, "alice");
     assert!(!first.incremental);
-    assert_eq!(first.fetched, 13); // list + 3 PRs * (reviews, check-runs, status)
+    assert_eq!(first.fetched, 10); // list + 3 PRs * (reviews, check-runs, status)
     assert_eq!(first.not_modified, 0);
     assert_eq!(
         first.items.iter().map(|i| i.pr.number).collect::<Vec<_>>(),
@@ -212,11 +212,11 @@ async fn inbox_classifies_waiting_on_you_and_refresh_is_incremental_via_etag() {
         .unwrap();
     assert!(second.incremental);
     assert_eq!(second.fetched, 0);
-    assert_eq!(second.not_modified, 13);
+    assert_eq!(second.not_modified, 10);
     assert_eq!(second.items, first.items);
     assert!(second.items.iter().all(|i| i.from_cache));
-    assert_eq!(provider.http().cache_stats().not_modified, 13);
-    assert_eq!(server.received_requests().await.unwrap().len(), 26);
+    assert_eq!(provider.http().cache_stats().not_modified, 10);
+    assert_eq!(server.received_requests().await.unwrap().len(), 20);
 
     // Keyboard triage over the ordered snapshot.
     let mut triage = InboxTriage::new(InboxSort::Priority, Default::default());
@@ -475,11 +475,11 @@ async fn inbox_respects_rate_limit_backoff_and_emits_visible_events() {
                 .insert_header("x-ratelimit-remaining", "0"),
         )
         .up_to_n_times(1)
-        .with_priority(2)
+        .with_priority(1)
         .expect(1)
         .mount(&server)
         .await;
-    mount_inbox_endpoints(&server).await; // priority 1 fallback
+    mount_inbox_endpoints(&server).await; // priority 2 fallback
 
     let events: Arc<Mutex<Vec<BackoffEvent>>> = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&events);
