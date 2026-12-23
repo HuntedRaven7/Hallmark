@@ -578,48 +578,56 @@ impl DiffViewerState {
                             .filter(|(_, l)| l.new_line.is_some())
                             .collect();
                         for slot in 0..old.len().max(new.len()) {
-                            let left = old.get(slot).map(|&(index, line)| {
-                                let (display, map) = format_line(&line.text, &options);
-                                let spans = if options.syntax_highlighting {
-                                    syntax::highlight_line(&display, lang, &theme)
-                                } else {
-                                    Rc::from([])
-                                };
-                                DiffCell {
-                                    line: line.old_line.unwrap_or(0),
-                                    sign: sign_of(line.kind),
-                                    display,
-                                    spans,
-                                    highlights: if options.word_highlights {
-                                        map_ranges(word_map.get(&index).map(Vec::as_slice), &map)
+                            let left: Option<Box<DiffCell>> =
+                                old.get(slot).map(|&(index, line)| {
+                                    let (display, map) = format_line(&line.text, &options);
+                                    let spans = if options.syntax_highlighting {
+                                        syntax::highlight_line(&display, lang, &theme)
                                     } else {
-                                        Vec::new()
-                                    },
-                                    anchor: anchor_for(&file.path, line, hunk_index, index),
-                                }
-                                .into()
-                            });
-                            let right = new.get(slot).map(|&(index, line)| {
-                                let (display, map) = format_line(&line.text, &options);
-                                let spans = if options.syntax_highlighting {
-                                    syntax::highlight_line(&display, lang, &theme)
-                                } else {
-                                    Rc::from([])
-                                };
-                                DiffCell {
-                                    line: line.new_line.unwrap_or(0),
-                                    sign: sign_of(line.kind),
-                                    display,
-                                    spans,
-                                    highlights: if options.word_highlights {
-                                        map_ranges(word_map.get(&index).map(Vec::as_slice), &map)
+                                        Rc::from([])
+                                    };
+                                    DiffCell {
+                                        line: line.old_line.unwrap_or(0),
+                                        sign: sign_of(line.kind),
+                                        display,
+                                        spans,
+                                        highlights: if options.word_highlights {
+                                            map_ranges(
+                                                word_map.get(&index).map(Vec::as_slice),
+                                                &map,
+                                            )
+                                        } else {
+                                            Vec::new()
+                                        },
+                                        anchor: anchor_for(&file.path, line, hunk_index, index),
+                                    }
+                                    .into()
+                                });
+                            let right: Option<Box<DiffCell>> =
+                                new.get(slot).map(|&(index, line)| {
+                                    let (display, map) = format_line(&line.text, &options);
+                                    let spans = if options.syntax_highlighting {
+                                        syntax::highlight_line(&display, lang, &theme)
                                     } else {
-                                        Vec::new()
-                                    },
-                                    anchor: anchor_for(&file.path, line, hunk_index, index),
-                                }
-                                .into()
-                            });
+                                        Rc::from([])
+                                    };
+                                    DiffCell {
+                                        line: line.new_line.unwrap_or(0),
+                                        sign: sign_of(line.kind),
+                                        display,
+                                        spans,
+                                        highlights: if options.word_highlights {
+                                            map_ranges(
+                                                word_map.get(&index).map(Vec::as_slice),
+                                                &map,
+                                            )
+                                        } else {
+                                            Vec::new()
+                                        },
+                                        anchor: anchor_for(&file.path, line, hunk_index, index),
+                                    }
+                                    .into()
+                                });
                             let anchor = right
                                 .as_deref()
                                 .map(|c| c.anchor.clone())
