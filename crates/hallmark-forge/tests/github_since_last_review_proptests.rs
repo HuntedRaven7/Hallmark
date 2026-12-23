@@ -35,7 +35,7 @@ fn make_comment(id: usize, author: &str, path: Option<&str>, line: Option<u64>) 
 fn range_diff() -> Diff {
     use hallmark_core::{FileDiff, FileStatus, Hunk, LineKind};
     let lines: Vec<(LineKind, &str)> = (1..=10)
-        .map(|i| (LineKind::Context, "unchanged context"))
+        .map(|_| (LineKind::Context, "unchanged context"))
         .chain(std::iter::once((LineKind::Added, "new line")))
         .collect();
     let refs: Vec<(LineKind, &str)> = lines;
@@ -206,8 +206,8 @@ proptest! {
             &detail, "acme/widget", 42, &reviewer, &store, diff.clone(), &graph,
         );
         prop_assert_eq!(range.source, AnchorSource::LocalStore);
-        prop_assert_eq!(range.from, CommitId("rev".to_owned()));
-        prop_assert_eq!(range.to, detail.pr.head_commit.clone());
+        prop_assert_eq!(&range.from, &CommitId("rev".to_owned()));
+        prop_assert_eq!(&range.to, &detail.pr.head_commit);
         prop_assert_eq!(range.changed, range.from != range.to);
         prop_assert_eq!(range.diff, diff);
         prop_assert_eq!(range.anchor_reachable, Some(!rebased));

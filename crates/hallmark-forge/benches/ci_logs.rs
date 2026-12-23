@@ -47,6 +47,7 @@ fn large_log_parsing_search_and_viewport_stay_fast() {
     let rows = view.viewport_rows(LogViewport::new(0, VIEWPORT_ROWS));
     let viewport = viewport_start.elapsed();
 
+    assert_eq!(rows.len(), VIEWPORT_ROWS);
     let toggle_start = Instant::now();
     assert!(view.toggle_step(0, true));
     let collapsed_rows = view.visible_rows().len();
@@ -61,7 +62,6 @@ fn large_log_parsing_search_and_viewport_stay_fast() {
     assert_eq!(view.lines.len(), LINES + 5);
     assert_eq!(view.steps.len(), 2);
     assert_eq!(hits.len(), 1);
-    assert_eq!(rows.len(), VIEWPORT_ROWS);
     assert!(!format!("{:?}", view).contains(TOKEN));
     assert!(collapsed_rows < 10);
 
