@@ -380,7 +380,9 @@ impl PrCheckoutManager {
 
     /// Remove a PR checkout's linked worktree and local branch without touching the main tree.
     ///
-    /// Refuses to remove the main working tree even if a malformed [`PrCheckout`] points at it.
+    /// Refuses to remove the main working tree even if a malformed [`PrCheckout`] points at it,
+    /// and matches worktree paths canonically so macOS symlinks and Windows casing do not
+    /// prevent cleanup.
     pub async fn cleanup(&self, root: &Path, checkout: &PrCheckout) -> Result<()> {
         let before = self.main_snapshot(root).await?;
         let target = resolve_worktree_path(&before.root, Path::new(&checkout.worktree.path))?;
