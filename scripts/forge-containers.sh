@@ -115,7 +115,8 @@ cli_token() {
 create_user() {
   local file="$1" service="$2" binary="$3" username="$4" admin_flag="${5:-}"
   local args=(admin user create --username "$username" \
-    --password "$E2E_PASSWORD" --email "${username}@example.invalid")
+    --password "$E2E_PASSWORD" --email "${username}@example.invalid" \
+    --must-change-password=false)
   if [[ -n "$admin_flag" ]]; then
     args+=(--admin)
   fi
@@ -137,6 +138,8 @@ seed_instance() {
   create_user "$file" "$service" "$binary" "$E2E_ADMIN" "--admin"
   create_user "$file" "$service" "$binary" "$E2E_USER" "--admin"
   create_user "$file" "$service" "$binary" "$E2E_AUTHOR"
+  # Idempotent on re-seeding: clear the forced password-change flag on any users.
+  cli_run "$file" "$service" "$binary" admin user must-change-password --all --unset >/dev/null 2>&1 || true
 
   local admin_token alice_token bob_token
   admin_token="$(cli_token "$file" "$service" "$binary" "$E2E_ADMIN")"
