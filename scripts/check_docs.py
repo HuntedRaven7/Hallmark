@@ -94,6 +94,8 @@ NAMED_KEY_LABELS = {
 }
 HELPER_MODS = {
     "mod_key": ["Primary"],
+    "mod_alt_key": ["Primary", "Alt"],
+    "mod_shift_key": ["Primary", "Shift"],
     "primary_key": ["Primary"],
     "alt_key": ["Alt"],
     "Chord::new": [],

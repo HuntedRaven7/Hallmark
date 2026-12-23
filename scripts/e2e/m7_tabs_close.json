@@ -1,0 +1,5 @@
+[
+  {"t": 0.10, "type": "shortcut", "chord": "mod+2"},
+  {"t": 0.22, "type": "shortcut", "chord": "mod+w"},
+  {"t": 0.34, "type": "shortcut", "chord": "mod+shift+t"}
+]

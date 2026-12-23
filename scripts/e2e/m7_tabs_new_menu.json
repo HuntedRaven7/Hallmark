@@ -1,0 +1,4 @@
+[
+  {"t": 0.10, "type": "shortcut", "chord": "mod+t"},
+  {"t": 0.24, "type": "tap", "key": "tabs-new-branch"}
+]

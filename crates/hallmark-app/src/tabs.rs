@@ -73,7 +73,7 @@ pub enum AgentRunState {
 ///
 /// Everything here is serde-safe so tabs can be persisted with `.hallmark/sessions.json` (#116)
 /// without storing `Diff` or `LineAnchor` structs that depend on the current diff snapshot.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TabState {
     /// Selected lane index within the session.
@@ -105,7 +105,7 @@ pub struct TabState {
 }
 
 /// Live UI state of the tab strip.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TabsState {
     /// Preserved state keyed by [`SessionId`].
@@ -434,7 +434,7 @@ pub fn save_active(s: &mut State) {
     state.active_section = section_label(s.changes.active_section).to_owned();
     state.selected_hunk = s.selected_hunk;
     state.active_anchor = s.diff_view.selected_anchor().map(|a| a.key());
-    state.filter = s.history.message_query.clone();
+    state.filter = s.history.message_query.text.clone();
     state.review_marks = s.pre_push.reviewed.clone();
     state.risk_flags = s.pre_push.risk_report.active().count();
     state.changed_count = s.changes.entries.len();
@@ -458,10 +458,8 @@ pub fn load_active(s: &mut State, tx: &mut Tx) {
     s.selected_hunk = state.selected_hunk;
     s.diff_view.select_hunk(state.selected_hunk);
     if let Some(key) = &state.active_anchor
-        && let Some(row) = s
-            .diff_view
-            .rows()
-            .iter()
+        && let Some(row) = (0..s.diff_view.row_count())
+            .filter_map(|i| s.diff_view.row(i))
             .find(|row| row.anchor().key() == *key)
     {
         s.diff_view.select_anchor(row.anchor().clone());
@@ -902,38 +900,95 @@ pub fn commands() -> Vec<Command> {
             run: close_menus,
         },
     ];
-    for digit in '1'..='9' {
-        let index = (digit as u32 - '1' as u32) as usize;
-        out.push(Command {
-            id: match digit {
-                '1' => "tabs.switch_1",
-                '2' => "tabs.switch_2",
-                '3' => "tabs.switch_3",
-                '4' => "tabs.switch_4",
-                '5' => "tabs.switch_5",
-                '6' => "tabs.switch_6",
-                '7' => "tabs.switch_7",
-                '8' => "tabs.switch_8",
-                _ => "tabs.switch_9",
-            },
-            title: match digit {
-                '1' => "Switch to tab 1",
-                '2' => "Switch to tab 2",
-                '3' => "Switch to tab 3",
-                '4' => "Switch to tab 4",
-                '5' => "Switch to tab 5",
-                '6' => "Switch to tab 6",
-                '7' => "Switch to tab 7",
-                '8' => "Switch to tab 8",
-                _ => "Switch to tab 9",
-            },
+    out.extend([
+        Command {
+            id: "tabs.switch_1",
+            title: "Switch to tab 1",
             category: "Session",
-            chord: mod_alt_key(ChordKey::Char(digit)),
-            run: move |s: &mut State, tx: &mut Tx| activate_index(s, tx, index),
-        });
-    }
+            chord: mod_alt_key(ChordKey::Char('1')),
+            run: activate_1,
+        },
+        Command {
+            id: "tabs.switch_2",
+            title: "Switch to tab 2",
+            category: "Session",
+            chord: mod_alt_key(ChordKey::Char('2')),
+            run: activate_2,
+        },
+        Command {
+            id: "tabs.switch_3",
+            title: "Switch to tab 3",
+            category: "Session",
+            chord: mod_alt_key(ChordKey::Char('3')),
+            run: activate_3,
+        },
+        Command {
+            id: "tabs.switch_4",
+            title: "Switch to tab 4",
+            category: "Session",
+            chord: mod_alt_key(ChordKey::Char('4')),
+            run: activate_4,
+        },
+        Command {
+            id: "tabs.switch_5",
+            title: "Switch to tab 5",
+            category: "Session",
+            chord: mod_alt_key(ChordKey::Char('5')),
+            run: activate_5,
+        },
+        Command {
+            id: "tabs.switch_6",
+            title: "Switch to tab 6",
+            category: "Session",
+            chord: mod_alt_key(ChordKey::Char('6')),
+            run: activate_6,
+        },
+        Command {
+            id: "tabs.switch_7",
+            title: "Switch to tab 7",
+            category: "Session",
+            chord: mod_alt_key(ChordKey::Char('7')),
+            run: activate_7,
+        },
+        Command {
+            id: "tabs.switch_8",
+            title: "Switch to tab 8",
+            category: "Session",
+            chord: mod_alt_key(ChordKey::Char('8')),
+            run: activate_8,
+        },
+        Command {
+            id: "tabs.switch_9",
+            title: "Switch to tab 9",
+            category: "Session",
+            chord: mod_alt_key(ChordKey::Char('9')),
+            run: activate_9,
+        },
+    ]);
     out
 }
+
+macro_rules! activate_handlers {
+    ($($name:ident => $index:expr),+ $(,)?) => {
+        $(
+            fn $name(s: &mut State, tx: &mut Tx) {
+                activate_index(s, tx, $index);
+            }
+        )+
+    };
+}
+
+activate_handlers!(
+    activate_1 => 0,
+    activate_2 => 1,
+    activate_3 => 2,
+    activate_4 => 3,
+    activate_5 => 4,
+    activate_6 => 5,
+    activate_7 => 6,
+    activate_8 => 7,
+    activate_9 => 8,
+);
 
 fn focus_ring(el: El, accent: Color) -> El {
     el.focusable(true)
@@ -1185,7 +1240,7 @@ fn render_tab(s: &State, i: usize) -> El {
             }
         })
         .on_payload_drop_as(move |st: &mut State, drag: &TabDrag, _point, tx| {
-            reorder_drop(st, drag, i);
+            reorder_drop(st, tx, drag, i);
         })
 }
 
@@ -1195,7 +1250,7 @@ pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
         return Some(new_menu(s, t, accent));
     }
     if s.tabs.overflow_menu {
-        return Some(overflow_menu(s, t, accent));
+        return Some(overflow_menu(s, t));
     }
     None
 }
@@ -1267,7 +1322,7 @@ fn new_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
         .child(menu.pin(Some(8.0), Some(TAB_STRIP_HEIGHT + 4.0), None, None))
 }
 
-fn overflow_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
+fn overflow_menu(s: &State, t: &tok::Theme) -> El {
     let count = s.sessions.len();
     let viewport = col()
         .key("tabs-overflow-viewport")
@@ -1419,7 +1474,6 @@ mod tests {
 
     #[test]
     fn badge_summary_includes_all_status_families() {
-        let mut s = State::new(0);
         let mut session = Session::new(
             SessionKind::PullRequest,
             "#42 Fix tabs",
@@ -1611,10 +1665,10 @@ mod tests {
         assert!(tree.contains("CIx"), "tree: {tree}");
         assert!(tree.contains("CI~"), "tree: {tree}");
 
-        let mounted: Vec<&str> = rt
+        let mounted: Vec<String> = rt
             .elements()
-            .iter()
-            .filter_map(|e| e.key.as_deref())
+            .into_iter()
+            .filter_map(|e| e.key)
             .filter(|k| k.starts_with("session-tab-demo-"))
             .collect();
         assert!(
@@ -1627,10 +1681,10 @@ mod tests {
         let mut overflow = state_with(36);
         overflow.tabs.overflow_menu = true;
         let rt = crate::headless_runtime(overflow);
-        let mounted: Vec<&str> = rt
+        let mounted: Vec<String> = rt
             .elements()
-            .iter()
-            .filter_map(|e| e.key.as_deref())
+            .into_iter()
+            .filter_map(|e| e.key)
             .filter(|k| k.starts_with("tabs-overflow-row-"))
             .collect();
         assert!(
