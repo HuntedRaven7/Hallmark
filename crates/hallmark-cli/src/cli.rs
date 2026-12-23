@@ -64,7 +64,11 @@ pub async fn run(args: Vec<String>) -> Result<()> {
             _ if arg.starts_with('-') => {
                 return Err(AgentError::InvalidRequest(format!("unknown option: {arg}")));
             }
-            _ => positional.push(arg),
+            _ => {
+                positional.push(arg);
+                positional.extend(iter);
+                break;
+            }
         }
     }
 
