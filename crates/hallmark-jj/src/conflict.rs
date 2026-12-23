@@ -176,8 +176,10 @@ pub fn conflicts_in_rev(
 /// Validate that a repo-relative conflict path cannot escape the working tree.
 pub(crate) fn safe_relative_path(path: &str) -> Result<&str> {
     if path.is_empty()
-        || std::path::Path::new(path).is_absolute()
-        || path.split('/').any(|part| part == "..")
+        || path.starts_with('/')
+        || path.starts_with('\\')
+        || path.as_bytes().get(1) == Some(&b':')
+        || path.split(['/', '\\']).any(|part| part == "..")
     {
         return Err(CoreError::Backend(format!(
             "unsafe repository-relative path: {path}"

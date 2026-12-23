@@ -5,6 +5,24 @@
 //! backend-specific situations (conflicts, bookmarks/branches). Both `JjBackend`
 //! (issue #32) and `GitBackend` (issue #37) can run the exact same checks by
 //! calling [`run_all`] with their respective [`ConformanceScenario`].
+//!
+//! ```ignore
+//! use hallmark_core::VcsKind;
+//! use hallmark_jj::conformance::{ConformanceScenario, run_all};
+//!
+//! let report = run_all(
+//!     &git_backend,
+//!     &ConformanceScenario {
+//!         root: fixture.path(),
+//!         kind: VcsKind::Git,
+//!         working_copy_id: "WORKTREE",
+//!         ref_name: Some("main"),
+//!         conflict: Some(("HEAD", "shared.txt")),
+//!     },
+//! )
+//! .await;
+//! report.assert_all_passed();
+//! ```
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -155,7 +173,7 @@ pub async fn run_all<B: VcsBackend + ?Sized>(
     report.push(
         "detect",
         check(
-            repo.kind == scenario.kind && repo.root.replace('\\', "/") == path_key(root),
+            repo.kind == scenario.kind && path_matches(&repo.root, root),
             "detect",
             format!("{repo:?}"),
         ),
@@ -370,10 +388,6 @@ pub async fn run_all<B: VcsBackend + ?Sized>(
     );
 
     report
-}
-
-fn path_key(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
 }
 
 fn path_matches(actual: &str, expected: &Path) -> bool {

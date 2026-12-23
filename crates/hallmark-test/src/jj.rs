@@ -1,7 +1,8 @@
 //! Optional `jj` fixture helpers for the M2 conformance suite.
 //!
-//! `jj` is **not** installed on CI runners. Tests using this module must gate on
-//! [`JjFixture::is_available`] or pattern-match on [`JjFixture::new`] returning `Ok(None)`.
+//! CI installs `jj` v0.48.0 on Linux, macOS and Windows, but local developer
+//! machines may not have it. Tests using this module should gate on
+//! [`is_available`] or pattern-match on [`JjFixture::new`] returning `Ok(None)`.
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
