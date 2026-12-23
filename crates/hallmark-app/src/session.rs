@@ -1758,7 +1758,7 @@ mod tests {
                     .map(|(i, s)| s.pinned.then_some(i))
                     .filter(Option::is_some)
                     .collect();
-                prop_assert_eq!(after_pinned, &pinned_positions);
+                prop_assert_eq!(after_pinned.as_slice(), pinned_positions.as_slice());
                 prop_assert_eq!(registry.len(), entries.len());
             }
             prop_assert_eq!(serde_json::from_str::<SessionRegistry>(&serde_json::to_string(&registry).unwrap()).unwrap(), registry);
