@@ -29,7 +29,7 @@ fn sample_store() -> SessionStore {
     a.id = SessionId::new("sess-a");
     a.target_branch = Some("main".to_owned());
     a.lanes.push(SessionLane::new("feature/a", "Feature A"));
-    a.lanes[0].worktree_path = Some("../feature-a-worktree".to_owned());
+    a.lanes[0].worktree_path = Some("feature-a-worktree".to_owned());
 
     let mut b = Session::new(
         SessionKind::PullRequest,
@@ -210,6 +210,7 @@ fn missing_corrupt_and_future_stores_recover_gracefully() {
     assert!(missing.is_empty());
 
     let path = session_store::store_path(repo.path());
+    fs::create_dir_all(path.parent().expect("hallmark dir")).expect("mkdir .hallmark");
     for corrupt in [
         "",
         "{",
@@ -306,7 +307,10 @@ fn no_credentials_or_tokens_are_written_to_the_store() {
         .filter = "Bearer abc123def456 token=xyz789".to_owned();
     store.repo.repo_id = Some("/home/alice/Hallmark/repo".to_owned());
 
-    let json = serde_json::to_string(&store).expect("serialize");
+    let fixture = GitFixture::new().expect("fixture");
+    let repo = fixture.init("no-secrets").expect("init");
+    session_store::save(repo.path(), &store).expect("save sanitized store");
+    let json = fs::read_to_string(session_store::store_path(repo.path())).expect("read store");
     for secret in [
         "ghp_supersecrettoken123",
         "hunter2",

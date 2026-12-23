@@ -363,8 +363,11 @@ impl SessionStore {
     /// Validates and repairs a parsed or constructed store, returning repair descriptions.
     pub fn sanitize(&mut self) -> Vec<String> {
         let mut repairs = Vec::new();
-        if self.version == 0 || self.version > STORE_VERSION {
+        if self.version > STORE_VERSION {
             repairs.push(format!("unexpected version {}", self.version));
+            self.version = STORE_VERSION;
+        } else if self.version == 0 {
+            // Legacy stores without a version field are migrated in place.
             self.version = STORE_VERSION;
         }
         for note in self.registry.sanitize_in_place() {
@@ -373,10 +376,6 @@ impl SessionStore {
         for session in self.registry.sessions_mut() {
             if redact_secrets_in_session(session) {
                 repairs.push("redacted sensitive text".to_owned());
-            }
-            if session.selected_lane >= session.lanes.len() {
-                session.selected_lane = session.lanes.len().saturating_sub(1);
-                repairs.push("clamped selected lane".to_owned());
             }
             for lane in &mut session.lanes {
                 if let Some(path) = &mut lane.worktree_path {

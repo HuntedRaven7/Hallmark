@@ -984,8 +984,9 @@ impl SessionRegistry {
             ));
         }
         for session in &mut self.sessions {
-            if session.selected_lane >= session.lanes.len() {
-                session.selected_lane = session.lanes.len().saturating_sub(1);
+            let max_lane = session.lanes.len().saturating_sub(1);
+            if session.selected_lane > max_lane {
+                session.selected_lane = max_lane;
                 repairs.push(format!("clamped selected lane for {}", session.id));
             }
         }
