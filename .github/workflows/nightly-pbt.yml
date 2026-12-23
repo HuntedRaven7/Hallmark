@@ -1,0 +1,32 @@
+name: Nightly extended PBT
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  HALLMARK_PBT_EXTENDED: "1"
+
+jobs:
+  extended-properties:
+    name: Extended property-based invariants (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/setup-jj
+      - name: Extended fixed-seed property suite
+        run: cargo test -p hallmark-conformance --locked -- --nocapture
