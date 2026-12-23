@@ -68,9 +68,9 @@ fn dashboard_creates_switches_and_safely_removes_worktrees() {
     let root = temp_root("worktree-create");
     let mut create = InputScript::new();
     create
-        .step(json!({"t": 0.1, "type": "focus_key", "key": "worktree-new-branch"}))
+        .step(json!({"t": 0.1, "focus_key": "worktree-new-branch"}))
         .step(json!({"t": 0.2, "type": "type", "text": "pr-42"}))
-        .step(json!({"t": 0.4, "type": "focus_key", "key": "worktree-new-path"}))
+        .step(json!({"t": 0.4, "focus_key": "worktree-new-path"}))
         .step(json!({"t": 0.5, "type": "type", "text": "review-42"}))
         .step(json!({"t": 0.7, "type": "key", "name": "w", "alt": true, "shift": true}));
     let created = app()

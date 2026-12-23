@@ -214,7 +214,7 @@ pub async fn list_worktrees(
             .unwrap_or_else(|| "detached".to_owned());
         let (dirty_files, head) = if path.is_dir() {
             let status = pool
-                .git(["status", "--porcelain", "--untracked-files=no"], &path)
+                .git(["status", "--porcelain", "-uall"], &path)
                 .await
                 .map(|o| {
                     o.stdout_utf8()
