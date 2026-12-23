@@ -1,0 +1,31 @@
+# Reproducible local Forgejo server for Hallmark forge E2E tests (issue #58).
+# Launched and seeded by scripts/forge-containers.sh; loopback-only ports.
+# Uses a named volume so `scripts/forge-containers.sh down -v` resets cleanly.
+name: hallmark-forgejo-test
+
+services:
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:11.0
+    container_name: hallmark-forgejo-test
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      FORGEJO__database__DB_TYPE: sqlite3
+      FORGEJO__server__DOMAIN: 127.0.0.1
+      FORGEJO__server__HTTP_PORT: "3000"
+      FORGEJO__server__SSH_PORT: "2222"
+      FORGEJO__server__ROOT_URL: http://127.0.0.1:3000/
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "false"
+      FORGEJO__oauth2__ENABLE: "false"
+      FORGEJO__log__LEVEL: warn
+    ports:
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:2222:22"
+    volumes:
+      - forgejo-data:/data
+    restart: unless-stopped
+
+volumes:
+  forgejo-data:

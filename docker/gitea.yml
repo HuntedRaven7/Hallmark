@@ -1,0 +1,30 @@
+# Reproducible local Gitea server for Hallmark forge E2E tests (issue #58).
+# Launched and seeded by scripts/forge-containers.sh; loopback-only ports.
+# Uses a named volume so `scripts/forge-containers.sh down -v` resets cleanly.
+name: hallmark-gitea-test
+
+services:
+  gitea:
+    image: docker.io/gitea/gitea:1.24
+    container_name: hallmark-gitea-test
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__server__DOMAIN: 127.0.0.1
+      GITEA__server__HTTP_PORT: "3000"
+      GITEA__server__SSH_PORT: "2223"
+      GITEA__server__ROOT_URL: http://127.0.0.1:3001/
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__service__REQUIRE_SIGNIN_VIEW: "false"
+      GITEA__log__LEVEL: warn
+    ports:
+      - "127.0.0.1:3001:3000"
+      - "127.0.0.1:2223:22"
+    volumes:
+      - gitea-data:/data
+    restart: unless-stopped
+
+volumes:
+  gitea-data:
