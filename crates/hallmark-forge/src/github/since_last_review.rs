@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use hallmark_core::{Author, Comment, CommitId, Diff, DiffSide, Result};
+use hallmark_core::{Author, Comment, CommitId, Diff, DiffSide, Remote, Result};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -141,14 +141,14 @@ impl ReviewRange {
     /// and comment context for the newly attached diff.
     #[must_use]
     pub fn with_diff(mut self, diff: Diff, graph: &[CommitGraphNode]) -> Self {
-        self.diff = diff;
-        self.update_graph(graph);
         let comments: Vec<Comment> = self
             .comments_in_context
             .iter()
             .map(|ctx| ctx.comment.clone())
             .collect();
         self.comments_in_context = annotate_comments_from_pr(&comments, &self.reviewer, &diff);
+        self.diff = diff;
+        self.update_graph(graph);
         self
     }
 
@@ -621,7 +621,7 @@ impl GitHubProvider {
         previous_head: CommitId,
     ) -> Result<()> {
         let slug = parse_repo(repo)?.slug();
-        let _ = self.pull_request(repo, number).await?;
+        let _ = self.pr_detail(repo, number).await?;
         Ok(store.note_force_push(&slug, number, reviewer, previous_head)?)
     }
 }

@@ -76,12 +76,18 @@ proptest! {
         prop_assert_eq!(checkout.main_root, main.path());
         prop_assert_eq!(main.head().expect("main HEAD"), base);
         prop_assert_eq!(main_state(&main), before, "main changed during checkout");
-        prop_assert_eq!(block_on(manager.worktrees(main.path())).len(), 2);
+        prop_assert_eq!(
+            block_on(manager.worktrees(main.path())).expect("worktrees").len(),
+            2
+        );
 
         block_on(manager.cleanup(main.path(), &checkout)).expect("cleanup PR");
 
         prop_assert_eq!(main_state(&main), before, "main changed during cleanup");
-        prop_assert_eq!(block_on(manager.worktrees(main.path())).len(), 1);
+        prop_assert_eq!(
+            block_on(manager.worktrees(main.path())).expect("worktrees").len(),
+            1
+        );
     }
 
     /// Any generated worktree path overlapping or containing the main tree is rejected.
