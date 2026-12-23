@@ -15,7 +15,7 @@ use hallmark_agent::{
 };
 use hallmark_forge::credentials::{CredentialStore, MemoryCredentialStore};
 use serde_json::{Value, json};
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
 async fn rpc<S>(stream: S, messages: &[Value]) -> Vec<Value>
 where

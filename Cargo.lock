@@ -1690,6 +1690,7 @@ dependencies = [
  "hallmark-agent",
  "hallmark-core",
  "hallmark-forge",
+ "hallmark-review",
  "serde_json",
  "tempfile",
  "tokio",

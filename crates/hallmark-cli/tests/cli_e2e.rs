@@ -14,7 +14,7 @@ use hallmark_agent::approval::{ApprovalStore, InMemoryPermissionStore};
 use hallmark_agent::schema::Permission;
 use hallmark_agent::token::TokenStore;
 use hallmark_agent::{AgentServer, InMemoryReviewContext, LoopbackConfig, LoopbackServer};
-use hallmark_forge::credentials::{CredentialStore, MemoryCredentialStore};
+use hallmark_forge::credentials::MemoryCredentialStore;
 use serde_json::{Value, json};
 
 fn cli() -> Command {

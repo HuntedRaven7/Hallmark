@@ -7,8 +7,8 @@ mod common;
 
 use std::sync::Arc;
 
-use hallmark_agent::approval::{ApprovalStore, InMemoryPermissionStore, PermissionStore};
-use hallmark_agent::schema::{Permission, SCHEMA_VERSION};
+use hallmark_agent::approval::{ApprovalStore, InMemoryPermissionStore};
+use hallmark_agent::schema::{MCP_PROTOCOL_VERSION, Permission, SCHEMA_VERSION};
 use hallmark_agent::{AgentServer, InMemoryReviewContext, mcp};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -42,7 +42,7 @@ async fn exchange(server: AgentServer, messages: &[Value]) -> Vec<Value> {
 fn initialize(id: u64) -> Value {
     json!({
         "jsonrpc": "2.0", "id": id, "method": "initialize",
-        "params": { "protocolVersion": mcp::MCP_PROTOCOL_VERSION, "clientInfo": { "name": "contract" } }
+        "params": { "protocolVersion": MCP_PROTOCOL_VERSION, "clientInfo": { "name": "contract" } }
     })
 }
 
