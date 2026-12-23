@@ -476,18 +476,17 @@ fn split_raw_lines(data: &[u8]) -> Vec<Vec<u8>> {
     lines
 }
 
+/// EOL of a diff body line. Only `\n` is stripped: a preceding `\r` belongs to
+/// the file's CRLF content and must stay in the line payload.
 fn eol_of(line: &[u8]) -> &[u8] {
-    if line.ends_with(b"\r\n") {
-        b"\r\n"
-    } else if line.ends_with(b"\n") {
-        b"\n"
-    } else {
-        b""
-    }
+    if line.ends_with(b"\n") { b"\n" } else { b"" }
 }
 
+/// Strip the line terminator from diff header lines, hunk headers and paths.
 fn line_without_eol(line: &[u8]) -> &[u8] {
-    &line[..line.len() - eol_of(line).len()]
+    line.strip_suffix(b"\r\n")
+        .or_else(|| line.strip_suffix(b"\n"))
+        .unwrap_or(line)
 }
 
 fn parse_diff(data: &[u8]) -> Vec<RawFileDiff> {
@@ -825,7 +824,7 @@ mod tests {
         assert_eq!(lines[0], b"a\r\n");
         assert_eq!(lines[1], b"b\n");
         assert_eq!(lines[2], b"c");
-        assert_eq!(eol_of(&lines[0]), b"\r\n");
+        assert_eq!(eol_of(&lines[0]), b"\n");
         assert_eq!(eol_of(&lines[1]), b"\n");
         assert_eq!(eol_of(&lines[2]), b"");
     }
