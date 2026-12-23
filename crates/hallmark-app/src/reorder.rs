@@ -8,7 +8,6 @@
 //! Backend work runs off the UI thread through [`crate::State::dispatch_reorder`] and arrives
 //! as a [`ReorderEvent`]; a frame only reads state.
 
-use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use hallmark_core::{Conflict, ConflictResolution, RepoId};
