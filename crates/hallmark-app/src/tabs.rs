@@ -737,7 +737,7 @@ pub fn open_new_menu(s: &mut State, tx: &mut Tx) {
     s.set_status("New session");
 }
 
-/// Opens the overflow menu listing all sessions.
+/// Opens the overflow menu listing all sessions (bounded with `virtual_rows`).
 pub fn open_overflow_menu(s: &mut State, tx: &mut Tx) {
     if s.tabs.overflow_menu {
         close_menus(s, tx);
