@@ -161,6 +161,28 @@ pub fn capture_script(
         .unwrap_or_else(|e| panic!("capture {scenario}/{name}: {e}"))
 }
 
+/// Captures an ad-hoc [`InputScript`] with `--frames` / `--every`.
+pub fn capture_with_script(
+    builder: &HeadlessApp,
+    scenario: &str,
+    name: &str,
+    steps: &InputScript,
+    frames: usize,
+    every: usize,
+) -> HeadlessRun {
+    let dir = artifact_root(scenario).join(name);
+    steps
+        .write(&dir.join("script.json"))
+        .expect("write scenario script");
+    builder
+        .clone()
+        .script_file(dir.join("script.json"))
+        .frames(frames)
+        .every(every)
+        .capture(&dir)
+        .unwrap_or_else(|e| panic!("capture {scenario}/{name}: {e}"))
+}
+
 /// Validates a capture (PNG size, no layout warnings) and compares it against the committed
 /// baseline for the current OS when one exists.
 ///

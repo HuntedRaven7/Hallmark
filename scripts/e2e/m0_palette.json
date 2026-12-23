@@ -1,5 +1,4 @@
 [
   {"t": 0.10, "type": "key", "name": "p", "cmd": true},
-  {"t": 0.20, "type": "type", "text": "hst"},
-  {"t": 0.30, "type": "key", "name": "Enter"}
+  {"t": 0.20, "type": "type", "text": "hst"}
 ]

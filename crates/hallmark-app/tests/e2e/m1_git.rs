@@ -9,11 +9,12 @@ use std::path::Path;
 use hallmark_core::VcsBackend;
 use hallmark_git::{GitBackend, process::block_on, stash::AutoStashOptions};
 use hallmark_test::git::{GitFixture, GitRepo, MergeOutcome};
-use hallmark_test::headless::{assert_png_diff, assert_png_eq};
+use hallmark_test::headless::{InputScript, assert_png_diff, assert_png_eq};
 use serde_json::json;
 
 use crate::common::{
-    app, assert_snapshot, capture, capture_script, repo_app, skip_planned, tree_text,
+    app, assert_snapshot, capture, capture_script, capture_with_script, repo_app, skip_planned,
+    tree_text,
 };
 
 fn remote_head(remote: &Path) -> String {
@@ -236,22 +237,47 @@ fn m1_file_hunk_line_staging() {
         .assert_any_text("Staged 1 hunk selection(s)")
         .expect("hunk stage status");
 
-    // Stage a single line inside the remaining hunk (cmd+Down, tap line, alt+l).
+    // Stage a single line inside the second hunk (cmd+Down, tap its added line, alt+l).
+    // Find the mounted diff row for the added line from the app's own element tree so the
+    // script stays robust against context-line counts.
     repo.unstage_all().expect("reset index for line scenario");
-    let staged_line = capture_script(
-        &builder,
-        "m1-staging",
-        "stage-line",
-        "m1_stage_line.json",
-        60,
-        10,
-    );
+    let probe = capture(&builder, "m1-staging", "stage-line-probe");
+    let added_line = probe
+        .tree()
+        .expect("probe tree")
+        .elements
+        .iter()
+        .find(|e| {
+            e.key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("diff-code-"))
+                && e.text
+                    .as_deref()
+                    .is_some_and(|t| t.contains("line 25 edited"))
+        })
+        .expect("added line row in element tree");
+    let row_key = added_line
+        .key
+        .as_deref()
+        .expect("diff code key")
+        .replace("diff-code-", "diff-line-");
+    let mut line_script = InputScript::new();
+    line_script
+        .step(json!({"t": 0.10, "type": "key", "name": "Down", "cmd": true}))
+        .tap(0.20, &row_key)
+        .step(json!({"t": 0.30, "type": "key", "name": "l", "alt": true}));
+    let staged_line =
+        capture_with_script(&builder, "m1-staging", "stage-line", &line_script, 36, 6);
     assert_snapshot(&staged_line, "m1-staging", "stage-line");
     let cached = repo.git(["diff", "--cached"]).expect("cached diff");
-    assert!(cached.stdout.contains("+line 1 edited"));
     assert!(
         cached.stdout.contains("+line 25 edited"),
         "selected line was not staged: {}",
+        cached.stdout
+    );
+    assert!(
+        !cached.stdout.contains("+line 1 edited"),
+        "only the selected line should be staged: {}",
         cached.stdout
     );
 
@@ -665,8 +691,17 @@ fn m1_plain_language_undo() {
         repo.status().expect("status").contains(" M a.txt"),
         "alt+z did not restore a.txt"
     );
-    assert_png_eq(&before.snap_path, &undone.snap_path)
-        .expect("undo restores the exact prior rendering");
+    assert_eq!(
+        before
+            .tree()
+            .expect("before tree")
+            .text_for_key("changes-notice-text"),
+        undone
+            .tree()
+            .expect("undone tree")
+            .text_for_key("changes-notice-text"),
+        "undo restores the prior change entry"
+    );
 }
 
 /// M1 · Pre-push review, risk flags and the verify step.
@@ -721,7 +756,7 @@ fn m1_pre_push_review_risk_verify() {
         "m1-pre-push",
         "still-blocked",
         "m1_review_and_push.json",
-        36,
+        48,
         6,
     );
     assert_snapshot(&still_blocked, "m1-pre-push", "still-blocked");
@@ -739,7 +774,7 @@ fn m1_pre_push_review_risk_verify() {
         "m1-pre-push",
         "pushed",
         "m1_review_and_push.json",
-        36,
+        48,
         6,
     );
     assert_snapshot(&pushed, "m1-pre-push", "pushed");

@@ -14,7 +14,7 @@ use hallmark_jj::{
 };
 use hallmark_test::jj::{JjFixture, is_available};
 
-use crate::common::{app, assert_snapshot, capture, skip_planned, tree_text};
+use crate::common::{app, assert_snapshot, capture, skip_planned};
 
 #[test]
 fn m2_jj_colocation_working_copy_bookmarks_split_undo() {
@@ -101,7 +101,8 @@ fn m2_jj_colocation_working_copy_bookmarks_split_undo() {
     let tree = shell.tree().expect("shell tree");
     tree.assert_key("hallmark-window").expect("window key");
     tree.assert_key("diff-viewport").expect("diff viewport");
-    assert!(tree_text(&shell).contains("No key conflicts"));
+    tree.assert_text_contains("diff-line-count", "2000 lines")
+        .expect("virtualized diff line count");
 
     skip_planned(
         "M2 jj working-copy view and op-log UI (#33)",

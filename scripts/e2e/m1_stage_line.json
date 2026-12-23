@@ -1,7 +1,0 @@
-[
-  {"t": 0.10, "type": "tap", "key": "changes-file-unstaged-2"},
-  {"t": 0.20, "type": "key", "name": "h", "alt": true},
-  {"t": 0.35, "type": "key", "name": "Down", "cmd": true},
-  {"t": 0.50, "type": "tap", "key": "diff-line-6"},
-  {"t": 0.65, "type": "key", "name": "l", "alt": true}
-]

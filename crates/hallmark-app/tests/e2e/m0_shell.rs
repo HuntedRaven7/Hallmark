@@ -57,7 +57,16 @@ fn m0_shell_palette_keyboard() {
             .any(|k| k.starts_with("palette-result-")),
         "palette should list matching commands"
     );
-    assert!(tree_text(&palette).contains("Command: Go to History"));
+    let executed = capture_script(
+        &builder,
+        "m0-shell",
+        "palette-execute",
+        "m0_palette_execute.json",
+        60,
+        5,
+    );
+    assert_snapshot(&executed, "m0-shell", "palette-execute");
+    assert!(tree_text(&executed).contains("Command: Go to History"));
 
     // Keyboard: Tab navigation, cmd+d side-by-side toggle, cmd+Down hunk nav, cmd+k keymap,
     // cmd+b sidebar toggle.
