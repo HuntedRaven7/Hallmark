@@ -87,7 +87,7 @@ fn assert_no_lost_work(outcome: &hallmark_app::session::CloseOutcome) {
     );
     assert_eq!(
         outcome.needs_confirmation(),
-        outcome.needs_confirmation.len() > 0,
+        !outcome.needs_confirmation.is_empty(),
         "confirmation must be requested exactly when a closed session has dirty isolated work"
     );
 }
@@ -303,7 +303,7 @@ fn jj_fixture_sessions_gate_out_staging_and_keep_headless_runtime_healthy() {
     let stack = registry
         .add(Session::from_jj_change_stack(
             repo_id.clone(),
-            &[working_copy.clone()],
+            std::slice::from_ref(&working_copy),
             "jj stack",
             NOW,
         ))
