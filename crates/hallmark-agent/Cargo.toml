@@ -7,8 +7,24 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[[bin]]
+name = "hallmark-agent-mcp"
+path = "src/bin/hallmark-agent-mcp.rs"
+
 [dependencies]
 hallmark-core.workspace = true
+hallmark-review.workspace = true
+hallmark-forge.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+async-trait.workspace = true
+rand.workspace = true
+zeroize.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

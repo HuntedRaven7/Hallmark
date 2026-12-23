@@ -12,7 +12,15 @@ name = "hallmark"
 path = "src/main.rs"
 
 [dependencies]
+hallmark-agent.workspace = true
 hallmark-core.workspace = true
+hallmark-forge.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+hallmark-review.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true
