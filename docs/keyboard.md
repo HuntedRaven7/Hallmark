@@ -1,0 +1,111 @@
+# Keyboard shortcuts
+
+<!-- Generated from `default_commands()` in `../crates/hallmark-app/src/shell.rs` by
+     `../crates/hallmark-app/tests/keyboard_reference.rs`. Do not edit by hand.
+     Run `HALLMARK_UPDATE_KEYBOARD_DOCS=1 cargo test -p hallmark-app --test keyboard_reference`
+     to regenerate after changing commands. -->
+
+Hallmark's command registry (`../crates/hallmark-app/src/command.rs`) gives every action a stable
+command id, title, category and default chord. Press `mod+p` to open the command palette and
+search by title, category or id; `mod+k` opens the in-app keybindings view.
+
+## Platform modifier notes
+
+- Chords are stored in Rune's canonical form (`mod+p`, `alt+shift+l`, ...). `mod` is
+  `ChordMod::Primary`: **⌘ (Command) on macOS** and **Ctrl on Linux and Windows**. `alt` is
+  Option (⌥) on macOS and Alt on Linux/Windows.
+- The **Settings chord** column is the canonical string accepted by `Chord::parse` and
+  `Keymap`; **macOS** and **Linux / Windows** columns show `Chord::label_on` for each
+  platform. On macOS, `⌘` and `⌃` (Ctrl) are different physical keys; `mod` uses `⌘`.
+- Bindings can be changed with `CommandRegistry::rebind` or a user `Keymap`; conflicts in
+  default chords are rejected on all three platforms. Persisting user keymaps in the desktop
+  settings UI is planned for M1.
+- Non-command text editing keys (arrow keys, Home/End, Backspace, ...) are handled by the
+  focused text field; see the [user guide](user-guide.md) for view-specific workflows.
+
+## Default commands
+
+Commands are grouped by category in registration order.
+
+## Shell
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Open command palette | `mod+p` | `⌘P` | `Ctrl+P` | `palette.open` |
+| Focus next control | `tab` | `⇥` | `Tab` | `shell.focus_next` |
+| Focus previous control | `shift+tab` | `⇧⇥` | `Shift+Tab` | `shell.focus_previous` |
+| Toggle sidebar | `mod+b` | `⌘B` | `Ctrl+B` | `shell.toggle_sidebar` |
+
+## Palette
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Close command palette | `escape` | `⎋` | `Esc` | `palette.close` |
+| Next palette result | `down` | `↓` | `↓` | `palette.next` |
+| Previous palette result | `up` | `↑` | `↑` | `palette.previous` |
+| Run selected command | `enter` | `↩` | `Enter` | `palette.execute` |
+
+## View
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Go to Changes | `mod+1` | `⌘1` | `Ctrl+1` | `view.changes` |
+| Go to Review | `mod+2` | `⌘2` | `Ctrl+2` | `view.review` |
+| Go to History | `mod+3` | `⌘3` | `Ctrl+3` | `view.history` |
+| Show keybindings | `mod+k` | `⌘K` | `Ctrl+K` | `view.keymap` |
+
+## Diff
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Next hunk | `mod+down` | `⌘↓` | `Ctrl+↓` | `diff.next_hunk` |
+| Previous hunk | `mod+up` | `⌘↑` | `Ctrl+↑` | `diff.previous_hunk` |
+| Toggle side-by-side diff | `mod+d` | `⌘D` | `Ctrl+D` | `diff.mode_toggle` |
+| Toggle whitespace display | `mod+shift+w` | `⇧⌘W` | `Ctrl+Shift+W` | `diff.toggle_whitespace` |
+| Toggle CRLF markers | `mod+shift+m` | `⇧⌘M` | `Ctrl+Shift+M` | `diff.toggle_crlf` |
+| Toggle syntax highlighting | `mod+shift+s` | `⇧⌘S` | `Ctrl+Shift+S` | `diff.toggle_syntax` |
+| Toggle word highlights | `mod+shift+e` | `⇧⌘E` | `Ctrl+Shift+E` | `diff.toggle_words` |
+
+## History
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Focus history message search | `mod+f` | `⌘F` | `Ctrl+F` | `history.focus_search` |
+| Focus history author filter | `alt+a` | `⌥A` | `Alt+A` | `history.focus_author` |
+| Focus history path filter | `alt+p` | `⌥P` | `Alt+P` | `history.focus_path` |
+| Clear history filters | `mod+shift+f` | `⇧⌘F` | `Ctrl+Shift+F` | `history.clear_filters` |
+| Next commit in history | `alt+down` | `⌥↓` | `Alt+↓` | `history.next_commit` |
+| Previous commit in history | `alt+up` | `⌥↑` | `Alt+↑` | `history.previous_commit` |
+| Open selected commit diff | `alt+enter` | `⌥↩` | `Alt+Enter` | `history.open_commit` |
+
+## Changes
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Select staged changes | `alt+1` | `⌥1` | `Alt+1` | `changes.staged_section` |
+| Select unstaged changes | `alt+2` | `⌥2` | `Alt+2` | `changes.unstaged_section` |
+| Next changed file | `alt+j` | `⌥J` | `Alt+J` | `changes.next_file` |
+| Previous changed file | `alt+k` | `⌥K` | `Alt+K` | `changes.previous_file` |
+| Stage file | `alt+s` | `⌥S` | `Alt+S` | `changes.stage_file` |
+| Unstage file | `alt+u` | `⌥U` | `Alt+U` | `changes.unstage_file` |
+| Stage all changes | `mod+shift+a` | `⇧⌘A` | `Ctrl+Shift+A` | `changes.stage_all` |
+| Discard file changes | `alt+d` | `⌥D` | `Alt+D` | `changes.discard_file` |
+| Confirm discard | `alt+y` | `⌥Y` | `Alt+Y` | `changes.confirm_discard` |
+| Cancel discard | `alt+n` | `⌥N` | `Alt+N` | `changes.cancel_discard` |
+| Undo last discard | `alt+z` | `⌥Z` | `Alt+Z` | `changes.undo_discard` |
+| Stage selected hunk | `alt+h` | `⌥H` | `Alt+H` | `changes.stage_hunk` |
+| Unstage selected hunk | `alt+r` | `⌥R` | `Alt+R` | `changes.unstage_hunk` |
+| Stage selected line | `alt+l` | `⌥L` | `Alt+L` | `changes.stage_line` |
+| Unstage selected line | `alt+shift+l` | `⌥⇧L` | `Alt+Shift+L` | `changes.unstage_line` |
+| Load full large file diff | `alt+o` | `⌥O` | `Alt+O` | `changes.load_large_file` |
+
+## Review
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Mark current hunk reviewed | `mod+shift+r` | `⇧⌘R` | `Ctrl+Shift+R` | `review.mark_reviewed` |
+| Mark all outgoing hunks reviewed | `alt+m` | `⌥M` | `Alt+M` | `review.mark_all_reviewed` |
+| Jump to next risk flag | `alt+f` | `⌥F` | `Alt+F` | `review.next_risk` |
+| Suppress first risk flag with reason | `alt+x` | `⌥X` | `Alt+X` | `review.suppress_flag` |
+| Run configured verification | `mod+shift+v` | `⇧⌘V` | `Ctrl+Shift+V` | `review.run_verify` |
+| Push reviewed commits | `mod+shift+p` | `⇧⌘P` | `Ctrl+Shift+P` | `review.push` |
