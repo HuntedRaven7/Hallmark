@@ -18,9 +18,10 @@ viewport. The full diff is never materialized as a `Vec<DiffRow>` or scanned in 
    (`generated`) derives fixed 64-byte rows analytically with O(1) source memory.
 3. **Fixed-height virtualization with overscan**: the Rune viewport
    (`.scroll(ScrollSpec::default())` on `.grow(1.0).min_h(0.0)`, child column with
-   `.growth(GrowthSpec::default())` + `.virtual_overscan(8.0, 2.0)` +
+   `.growth(GrowthSpec::default())` + `.virtual_overscan(0.25, 0.15)` +
    `.virtual_rows(row_count, 20.0, ..)`) mounts only rows intersecting the viewport plus
-   overscan. See `docs/adr/0001-rune-platform.md` for the required Rune structure.
+   overscan (~7 rows on each side; Rune's `virtual_overscan` is in viewport-height multiples).
+   See `docs/adr/0001-rune-platform.md` for the required Rune structure.
 4. **Lazy syntax highlighting**: `HugeDiffModel::spans(index)` computes `ColorSpan`s only for
    rows actually mounted, caching them inside the bounded window.
 5. **File/hunk jump index**: `HugeDiffModel` keeps sorted `files` and `hunks` tables queried by
@@ -33,7 +34,7 @@ viewport. The full diff is never materialized as a `Vec<DiffRow>` or scanned in 
 | Metric | Target |
 |---|---|
 | Frame time (one bounded window load + row build) | `FRAME_BUDGET` = 16 ms (60 fps) |
-| Mounted virtual rows at 640 pt viewport | `MAX_MOUNTED_ROWS` = 48 (asserted < 128 in E2E) |
+| Mounted virtual rows at 640 pt viewport | `MAX_MOUNTED_ROWS` = 48 (unit-tested; E2E asserts < 300 tree nodes) |
 | Index memory | `MAX_INDEX_BYTES_PER_ROW` = 24 bytes/row |
 | Decoded row + highlight cache | `WINDOW_ROWS` = 256 rows, `MAX_WINDOW_BYTES` = 1 MiB |
 | Minimum benchmarked diff size | `MIN_HUGE_DIFF_LINES` = 100,000 rows |
