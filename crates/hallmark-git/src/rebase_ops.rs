@@ -341,9 +341,12 @@ pub fn plan_reorder(commits: &[CommitInfo], from: usize, to: usize) -> Result<Re
     let moved = order.remove(from);
     order.insert(to, moved.clone());
 
-    // Rebase todo is oldest-first; `order` is newest-first.
-    let oldest = order.last().expect("non-empty");
-    let base = oldest.parents.first().cloned().unwrap_or_default();
+    // Rebase todo is oldest-first; `order` is newest-first. The rebase base is the parent of
+    // the *original* oldest commit in the chain — rearranging the tip does not change the base.
+    let base = commits
+        .last()
+        .and_then(|c| c.parents.first().cloned())
+        .unwrap_or_default();
     let todo: Vec<String> = order
         .iter()
         .rev()
