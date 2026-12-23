@@ -141,11 +141,10 @@ seed_instance() {
   # Idempotent on re-seeding: clear the forced password-change flag on any users.
   cli_run "$file" "$service" "$binary" admin user must-change-password --all --unset >/dev/null 2>&1 || true
 
-  local admin_token alice_token bob_token
+  local admin_token alice_token
   admin_token="$(cli_token "$file" "$service" "$binary" "$E2E_ADMIN")"
   alice_token="$(cli_token "$file" "$service" "$binary" "$E2E_USER")"
-  bob_token="$(cli_token "$file" "$service" "$binary" "$E2E_AUTHOR")"
-  [[ -n "$admin_token" && -n "$alice_token" && -n "$bob_token" ]] \
+  [[ -n "$admin_token" && -n "$alice_token" ]] \
     || die "failed to generate $label access tokens"
 
   if http_json POST "$api/orgs" "$admin_token" "{\"username\":\"$ORG\"}"; then
@@ -167,7 +166,7 @@ seed_instance() {
   base_branch="$(printf '%s' "$RESPONSE_BODY" | jq -r '.default_branch')"
   [[ -n "$base_branch" ]] || die "seeded repo has no default branch"
 
-  if http_json POST "$api/repos/$ORG/$REPO/branches" "$bob_token" \
+  if http_json POST "$api/repos/$ORG/$REPO/branches" "$admin_token" \
     "{\"new_branch_name\":\"$BRANCH\",\"old_branch_name\":\"$base_branch\",\"old_ref_name\":\"refs/heads/$base_branch\"}"; then
     log "created branch $BRANCH from $base_branch"
   else
@@ -176,14 +175,14 @@ seed_instance() {
 
   local file_content
   file_content="$(printf 'pub fn greet() -> &%sstatic str { "hello" }\n' "'" | base64 | tr -d '\n')"
-  if http_json POST "$api/repos/$ORG/$REPO/contents/src/lib.rs" "$bob_token" \
+  if http_json POST "$api/repos/$ORG/$REPO/contents/src/lib.rs" "$admin_token" \
     "{\"content\":\"$file_content\",\"message\":\"Add inline comment target\",\"branch\":\"$BRANCH\"}"; then
     log "committed src/lib.rs on $BRANCH"
   else
     ignore_conflict "$RESPONSE_STATUS"
   fi
 
-  http_json GET "$api/repos/$ORG/$REPO/branches?limit=50" "$bob_token" \
+  http_json GET "$api/repos/$ORG/$REPO/branches?limit=50" "$admin_token" \
     || die "could not list branches: $RESPONSE_BODY"
   local head_sha
   head_sha="$(printf '%s' "$RESPONSE_BODY" | jq -r --arg branch "$BRANCH" \
@@ -191,11 +190,11 @@ seed_instance() {
   [[ -n "$head_sha" ]] || die "branch $BRANCH has no commit"
 
   local pr_number=""
-  if http_json GET "$api/repos/$ORG/$REPO/pulls?state=open" "$bob_token"; then
+  if http_json GET "$api/repos/$ORG/$REPO/pulls?state=open" "$admin_token"; then
     pr_number="$(printf '%s' "$RESPONSE_BODY" | jq -r '.[0].number // empty')"
   fi
   if [[ -z "$pr_number" ]]; then
-    http_json POST "$api/repos/$ORG/$REPO/pulls" "$bob_token" \
+    http_json POST "$api/repos/$ORG/$REPO/pulls" "$admin_token" \
       "{\"title\":\"Cache conditional requests\",\"body\":\"Reuse validated GET bodies on 304 responses.\",\"head\":\"$BRANCH\",\"base\":\"$base_branch\",\"assignees\":[\"$E2E_USER\"]}" \
       || die "could not create PR: $RESPONSE_BODY"
     pr_number="$(printf '%s' "$RESPONSE_BODY" | jq -r '.number')"
@@ -204,15 +203,15 @@ seed_instance() {
     log "PR #$pr_number already exists"
   fi
 
-  if ! http_json POST "$api/repos/$ORG/$REPO/pulls/$pr_number/requested_reviewers" "$bob_token" \
+  if ! http_json POST "$api/repos/$ORG/$REPO/pulls/$pr_number/requested_reviewers" "$admin_token" \
     "{\"reviewers\":[\"$E2E_USER\"]}"; then
     log "reviewer request skipped (HTTP $RESPONSE_STATUS)"
   fi
 
-  http_json GET "$api/repos/$ORG/$REPO/issues/$pr_number/comments" "$bob_token" \
+  http_json GET "$api/repos/$ORG/$REPO/issues/$pr_number/comments" "$admin_token" \
     || die "could not list PR comments: $RESPONSE_BODY"
   if [[ "$(printf '%s' "$RESPONSE_BODY" | jq 'length')" == "0" ]]; then
-    http_json POST "$api/repos/$ORG/$REPO/issues/$pr_number/comments" "$bob_token" \
+    http_json POST "$api/repos/$ORG/$REPO/issues/$pr_number/comments" "$admin_token" \
       '{"body":"Please add a test for 304 reuse"}' \
       || die "could not seed PR comment: $RESPONSE_BODY"
     log "seeded PR comment"
