@@ -190,9 +190,11 @@ fn real_gix_graph_renders_branches_and_merges_in_headless_runtime() {
     let tree = rt.accessibility_json().to_string();
     assert!(tree.contains("update docs"), "tree: {tree}");
 
-    rt.state.history.set_filter(HistoryFilter {
-        path: "src/feature.rs".into(),
-        ..HistoryFilter::default()
+    rt.update(|s, _| {
+        s.history.set_filter(HistoryFilter {
+            path: "src/feature.rs".into(),
+            ..HistoryFilter::default()
+        });
     });
     for _ in 0..4 {
         rt.frame(1.0 / 60.0);
