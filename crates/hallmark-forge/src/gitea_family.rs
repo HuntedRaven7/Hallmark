@@ -94,9 +94,18 @@ impl GiteaFamilyConfig {
         self
     }
 
-    /// Absolute URL for a path relative to the API base.
+    /// Absolute URL for a path relative to `/api/v1`.
+    ///
+    /// Accepts a full API base (`.../api/v1`) or a host root (`https://forge.example.com`)
+    /// and appends `/api/v1` when missing.
     pub fn api_url(&self, path: &str) -> String {
-        join_url(&trim_base(&self.api_base), path)
+        let base = trim_base(&self.api_base);
+        let api = if base.ends_with("/api/v1") {
+            base
+        } else {
+            format!("{base}/api/v1")
+        };
+        join_url(&api, path)
     }
 
     /// Preset for Codeberg (`https://codeberg.org/api/v1`, `Authorization: token`).
