@@ -1723,7 +1723,13 @@ dependencies = [
 name = "hallmark-jj"
 version = "0.0.1"
 dependencies = [
+ "async-trait",
+ "gix",
  "hallmark-core",
+ "hallmark-test",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
