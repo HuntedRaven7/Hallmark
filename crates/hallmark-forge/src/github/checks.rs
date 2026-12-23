@@ -1458,8 +1458,8 @@ impl ChecksClient {
 
     /// Stream an in-progress job log to `sink` as new lines become available.
     ///
-    /// Each poll re-fetches GitHub's live plain-text log endpoint, redacts tokens, parses
-    /// only newly completed lines and sends a [`LogChunk`]. Polling is bounded by
+    /// Each poll re-fetches GitHub's append-only live plain-text log endpoint, redacts
+    /// tokens, parses only newly appended bytes/lines and sends a [`LogChunk`]. Polling is bounded by
     /// [`LogStreamOptions::max_polls`] and [`LogStreamOptions::stop_when_idle`].
     pub async fn stream_logs(
         &self,
@@ -1472,13 +1472,19 @@ impl ChecksClient {
         let mut secrets: Vec<&str> = options.extra_secrets.iter().map(String::as_str).collect();
         secrets.push(token.expose());
         let mut accumulator = LogAccumulator::new(check_id);
+        let mut consumed_bytes = 0;
         let max_polls = options.max_polls.max(1);
         let mut idle = 0;
 
         for poll in 0..max_polls {
             let raw = self.fetch_log_bytes(repo, check_id).await?;
+            if raw.len() < consumed_bytes {
+                accumulator = LogAccumulator::new(check_id);
+                consumed_bytes = 0;
+            }
             let before = accumulator.snapshot().0.len();
-            accumulator.push(&raw, &secrets);
+            accumulator.push(&raw[consumed_bytes..], &secrets);
+            consumed_bytes = raw.len();
             let (lines, steps) = accumulator.snapshot();
             let new_lines = lines[before.min(lines.len())..].to_vec();
             if new_lines.is_empty() {
@@ -1516,6 +1522,7 @@ impl ChecksClient {
         let mut secrets: Vec<&str> = options.extra_secrets.iter().map(String::as_str).collect();
         secrets.push(token.expose());
         let mut accumulator = LogAccumulator::new(check_id);
+        let mut consumed_bytes = 0;
         let max_polls = options.max_polls.max(1);
         let mut idle = 0;
 
@@ -1527,8 +1534,13 @@ impl ChecksClient {
                     .unwrap_or(true)
             });
             let raw = self.fetch_log_bytes(repo, check_id).await?;
+            if raw.len() < consumed_bytes {
+                accumulator = LogAccumulator::new(check_id);
+                consumed_bytes = 0;
+            }
             let before = accumulator.snapshot().0.len();
-            accumulator.push(&raw, &secrets);
+            accumulator.push(&raw[consumed_bytes..], &secrets);
+            consumed_bytes = raw.len();
             let (lines, steps) = accumulator.snapshot();
             let new_lines = lines[before.min(lines.len())..].to_vec();
             if new_lines.is_empty() {
