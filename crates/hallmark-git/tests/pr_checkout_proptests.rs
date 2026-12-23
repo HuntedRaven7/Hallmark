@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hallmark_git::{PrCheckoutManager, PrCheckoutSpec, ProcessPool};
+use hallmark_git::{PrCheckoutManager, PrCheckoutSpec, ProcessPool, process::block_on};
 use hallmark_test::git::{GitFixture, GitRepo};
 use hallmark_test::strategy::{file_content, history_spec, text_content};
 use proptest::prelude::*;
@@ -64,31 +64,24 @@ proptest! {
         main.append_file("README.md", &tracked_edit).expect("dirty tracked");
         let before = main_state(&main);
 
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("runtime");
         let manager = PrCheckoutManager::new(Arc::new(ProcessPool::default()));
         let target: PathBuf = fixture.root().join(format!("review-pr-{number}"));
-        let checkout = runtime
-            .block_on(manager.checkout(
-                main.path(),
-                &PrCheckoutSpec::new(number, &target).editable(editable),
-            ))
-            .expect("checkout PR");
+        let checkout = block_on(manager.checkout(
+            main.path(),
+            &PrCheckoutSpec::new(number, &target).editable(editable),
+        ))
+        .expect("checkout PR");
 
         prop_assert_eq!(checkout.head.0, head);
         prop_assert_eq!(checkout.main_root, main.path());
         prop_assert_eq!(main.head().expect("main HEAD"), base);
         prop_assert_eq!(main_state(&main), before, "main changed during checkout");
-        prop_assert_eq!(runtime.block_on(manager.worktrees(main.path())).len(), 2);
+        prop_assert_eq!(block_on(manager.worktrees(main.path())).len(), 2);
 
-        runtime
-            .block_on(manager.cleanup(main.path(), &checkout))
-            .expect("cleanup PR");
+        block_on(manager.cleanup(main.path(), &checkout)).expect("cleanup PR");
 
         prop_assert_eq!(main_state(&main), before, "main changed during cleanup");
-        prop_assert_eq!(runtime.block_on(manager.worktrees(main.path())).len(), 1);
+        prop_assert_eq!(block_on(manager.worktrees(main.path())).len(), 1);
     }
 
     /// Any generated worktree path overlapping or containing the main tree is rejected.
