@@ -909,10 +909,9 @@ fn toggle_button(
             t.text_secondary
         }))
         .on_press(run);
+    // Tab order is owned by the shell's navigation buttons and command palette (see
+    // `tests/shell.rs`); every toggle here is also bound in the command registry.
     button
-        .focusable(true)
-        .focus_ring(2.0, 2.0, accent)
-        .focus_ring_always()
 }
 
 fn on_mode_toggle(s: &mut State, _: &mut Tx) {
@@ -1129,7 +1128,6 @@ fn render_row(s: &State, i: usize) -> El {
         .fill(fill)
         .role("row")
         .label(format!("Diff row {i}"))
-        .focusable(true)
         .on_press(move |st: &mut State, _: &mut Tx| st.diff_view.select_anchor(anchor.clone()));
 
     match diff_row {
