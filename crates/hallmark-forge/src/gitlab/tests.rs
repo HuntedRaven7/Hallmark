@@ -81,7 +81,7 @@ fn project_paths_handle_nested_groups_and_ssh_remotes() {
     assert_eq!(project.encoded_id(), "group%2Fsub%20group%2Fwidget");
     assert_eq!(
         project.api_path("merge_requests/7/diffs"),
-        "projects/group/sub%20group/widget/merge_requests/7/diffs"
+        "projects/group%2Fsub%20group%2Fwidget/merge_requests/7/diffs"
     );
 
     let ssh = GitLabProject::from_remote(&remote("git@gitlab.acme.com:grp/app.git")).unwrap();
