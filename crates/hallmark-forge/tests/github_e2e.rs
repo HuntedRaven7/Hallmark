@@ -180,7 +180,9 @@ async fn mount_other(server: &MockServer) {
             server,
             url_path,
             &auth,
-            ResponseTemplate::new(200).set_body_json(body),
+            ResponseTemplate::new(200)
+                .set_body_json(body)
+                .insert_header("etag", "W/\"e2e-other\""),
         )
         .await;
     }
