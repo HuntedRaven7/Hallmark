@@ -356,3 +356,61 @@ fn autostash_switch_restore_conflicts_and_safety() {
         assert!(backend.list_autostashes(&id).await.unwrap().is_empty());
     });
 }
+
+/// Regression for proptest case: a path staged as added but deleted from the working
+/// tree (`AD`) must stay deleted after `git stash apply --index` on return to A.
+#[test]
+fn autostash_preserves_staged_addition_deleted_in_worktree() {
+    block_on(async {
+        let backend = GitBackend::new();
+        let fixture = GitFixture::new().expect("fixture");
+        let repo = fixture.init("ad-state").expect("init");
+        repo.write_text("base.txt", "base\n").expect("write");
+        repo.commit_all("base").expect("commit");
+        repo.create_branch("b").expect("create b");
+        let id = backend.open(repo.path()).await.expect("open").id;
+
+        repo.write_binary("added.bin", &[131, 206, 207, 254, 0, 10])
+            .expect("write binary");
+        repo.stage("added.bin").expect("stage");
+        repo.delete_file("added.bin").expect("delete from worktree");
+        let before_porcelain = backend.status(&id).await.expect("status").to_porcelain();
+        assert_eq!(before_porcelain, "AD added.bin\n");
+        let before_index = repo.git(["ls-files", "-s"]).expect("index").stdout;
+        assert!(!repo.path().join("added.bin").exists());
+
+        let switched = backend
+            .switch_with_autostash(
+                &id,
+                "b",
+                AutoStashOptions::default().include_untracked(true),
+            )
+            .await
+            .expect("A -> B");
+        assert!(matches!(switched.action, StashAction::Stashed(_)));
+        assert!(backend.status(&id).await.expect("status on b").is_clean());
+
+        let returned = backend
+            .switch_with_autostash(
+                &id,
+                "main",
+                AutoStashOptions::default().include_untracked(true),
+            )
+            .await
+            .expect("B -> A");
+        assert!(matches!(returned.action, StashAction::Restored(_)));
+        assert!(
+            !repo.path().join("added.bin").exists(),
+            "stash restore resurrected a file deleted from the working tree"
+        );
+        assert_eq!(
+            repo.git(["ls-files", "-s"]).expect("index").stdout,
+            before_index
+        );
+        assert_eq!(
+            backend.status(&id).await.expect("status").to_porcelain(),
+            before_porcelain
+        );
+        assert!(backend.list_autostashes(&id).await.unwrap().is_empty());
+    });
+}
