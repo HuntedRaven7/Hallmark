@@ -38,6 +38,16 @@ pub enum GitError {
     #[error("confirmation required before discarding {path}")]
     ConfirmationRequired { path: String },
 
+    /// A force push requires explicit confirmation before proceeding.
+    #[error(
+        "force push of {branch} to {remote} requires confirmation (--force-with-lease protects other people's commits)"
+    )]
+    ForcePushConfirmation { branch: String, remote: String },
+
+    /// Deleting an unmerged branch requires explicit confirmation.
+    #[error("branch {name} is not fully merged; {warning}")]
+    UnmergedBranchDelete { name: String, warning: String },
+
     /// A requested undo snapshot does not exist (or was already consumed).
     #[error("undo snapshot not found: {0}")]
     SnapshotNotFound(String),
