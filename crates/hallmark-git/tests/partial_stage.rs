@@ -73,8 +73,10 @@ fn expected_stage_index(
     let work_lines = split_eol(work);
     let start = hunk.old_range.start.saturating_sub(1) as usize;
     let old_count = hunk.old_range.count as usize;
-    let mut out = Vec::new();
-    out.extend_from_slice(&base_lines[..start]);
+    let mut out: Vec<u8> = Vec::new();
+    for line in &base_lines[..start] {
+        out.extend_from_slice(line);
+    }
     for (line_index, line) in hunk.lines.iter().enumerate() {
         let chosen = selected.is_none_or(|indices| indices.contains(&line_index));
         match line.kind {
@@ -99,7 +101,9 @@ fn expected_stage_index(
             }
         }
     }
-    out.extend_from_slice(&base_lines[start + old_count..]);
+    for line in &base_lines[start + old_count..] {
+        out.extend_from_slice(line);
+    }
     out
 }
 
@@ -115,8 +119,10 @@ fn expected_unstage_index(
     let index_lines = split_eol(index);
     let start = hunk.new_range.start.saturating_sub(1) as usize;
     let new_count = hunk.new_range.count as usize;
-    let mut out = Vec::new();
-    out.extend_from_slice(&index_lines[..start]);
+    let mut out: Vec<u8> = Vec::new();
+    for line in &index_lines[..start] {
+        out.extend_from_slice(line);
+    }
     for (line_index, line) in hunk.lines.iter().enumerate() {
         let chosen = selected.is_none_or(|indices| indices.contains(&line_index));
         match line.kind {
@@ -141,7 +147,9 @@ fn expected_unstage_index(
             }
         }
     }
-    out.extend_from_slice(&index_lines[start + new_count..]);
+    for line in &index_lines[start + new_count..] {
+        out.extend_from_slice(line);
+    }
     out
 }
 
