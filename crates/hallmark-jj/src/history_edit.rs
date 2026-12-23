@@ -14,8 +14,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use hallmark_core::{
-    Change, ChangeId, CoreError, Hunk, HunkSelection, LineKind, LineRange, RepoId, Result,
-    VcsBackend, VcsCapability, require_vcs,
+    Change, ChangeId, CoreError, FileStatus, Hunk, HunkSelection, LineKind, LineRange, RepoId,
+    Result, VcsBackend, VcsCapability, require_vcs,
 };
 
 use crate::JjBackend;
@@ -201,7 +201,21 @@ pub fn apply_selected_hunks(
     hunks: &[Hunk],
     selections: &[Option<Vec<usize>>],
 ) -> Result<String> {
-    let (mut lines, mut trailing) = split_lines(old_text);
+    let trailing = old_text.ends_with('\n');
+    apply_selected_hunks_with_trailing_lf(old_text, hunks, selections, trailing)
+}
+
+/// Same as [`apply_selected_hunks`], but with an explicit trailing-LF policy
+/// derived from the change's full file content (needed when adding lines to an
+/// initially empty file).
+pub fn apply_selected_hunks_with_trailing_lf(
+    old_text: &str,
+    hunks: &[Hunk],
+    selections: &[Option<Vec<usize>>],
+    trailing_lf: bool,
+) -> Result<String> {
+    let (mut lines, old_trailing) = split_lines(old_text);
+    let mut trailing = trailing_lf || old_trailing;
     for (index, hunk) in hunks.iter().enumerate() {
         let selection = selections.get(index).and_then(Option::as_deref);
         if let Some(reduced) = selected_hunk(hunk, selection)? {
@@ -366,6 +380,9 @@ impl JjBackend {
                     } else {
                         None
                     };
+                    let current_trailing = current
+                        .as_deref()
+                        .is_some_and(|bytes| bytes.ends_with(b"\n"));
                     originals.push((path.clone(), current));
 
                     let parent_exists = self.path_in_rev(&root, &parent_rev, path)?;
@@ -376,14 +393,15 @@ impl JjBackend {
                         String::new()
                     };
                     let per_hunk = selections_for_path(path, file, &request.selection)?;
-                    let selected_text = apply_selected_hunks(&old_text, &file.hunks, &per_hunk)?;
-                    let desired = if parent_exists {
-                        Some(selected_text)
-                    } else if selected_text.is_empty() {
-                        None
-                    } else {
-                        Some(selected_text)
-                    };
+                    let selected_text = apply_selected_hunks_with_trailing_lf(
+                        &old_text,
+                        &file.hunks,
+                        &per_hunk,
+                        current_trailing,
+                    )?;
+                    let deleted = selected_text.is_empty()
+                        && (!parent_exists || file.status == FileStatus::Deleted);
+                    let desired = if deleted { None } else { Some(selected_text) };
                     selected_states.push((path.clone(), desired));
                 }
 
@@ -740,10 +758,11 @@ mod tests {
                 .collect();
             let old_text = text_from_lines(&old);
             let new_text = text_from_lines(&new);
-            let selected_text = apply_selected_hunks(
+            let selected_text = apply_selected_hunks_with_trailing_lf(
                 &old_text,
                 std::slice::from_ref(&hunk),
                 &[Some(selected.clone())],
+                true,
             );
             prop_assert!(selected_text.is_ok(), "selected hunks: {selected_text:?}");
             let selected_text = selected_text.unwrap();
@@ -761,7 +780,12 @@ mod tests {
                 new_text.clone()
             } else {
                 let remaining = one_hunk_diff(&selected_lines, &new);
-                let result = apply_selected_hunks(&selected_text, &[remaining], &[None]);
+                let result = apply_selected_hunks_with_trailing_lf(
+                    &selected_text,
+                    &[remaining],
+                    &[None],
+                    true,
+                );
                 prop_assert!(result.is_ok(), "remaining hunks: {result:?}");
                 result.unwrap()
             };
