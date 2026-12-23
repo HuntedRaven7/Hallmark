@@ -139,6 +139,8 @@ sha256sum -c SHA256SUMS
 `packaging/flatpak/io.github.HuntedRaven7.Hallmark.yml` builds from the local
 checkout (`path: ../..`) against `org.freedesktop.Platform//25.08` and installs
 rustup with the pinned 1.100.1 toolchain (honouring `rust-toolchain.toml`).
+It sets `build-args: [--share=network]` so rustup and cargo can fetch the
+toolchain, crates and the pinned Rune dev revision inside the build sandbox.
 
 ```sh
 # Generate the icon PNGs if they are missing, then validate and build:
