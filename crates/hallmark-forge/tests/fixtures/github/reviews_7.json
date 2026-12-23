@@ -1,0 +1,18 @@
+[
+  {
+    "id": 101,
+    "user": { "login": "carol", "id": 3 },
+    "state": "COMMENTED",
+    "body": "Nit: rename this helper.",
+    "submitted_at": "2026-12-21T12:00:00Z",
+    "commit_id": "head7"
+  },
+  {
+    "id": 102,
+    "user": { "login": "dave", "id": 4 },
+    "state": "APPROVED",
+    "body": "Looks good",
+    "submitted_at": "2026-12-22T08:00:00Z",
+    "commit_id": "head7"
+  }
+]

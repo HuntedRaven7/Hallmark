@@ -1,0 +1,10 @@
+{
+  "id": 777,
+  "user": { "login": "alice", "id": 1 },
+  "body": "Use a conditional GET here.\n\n```suggestion\nlet req = Request::get(url).cache_mode(CacheMode::Conditional);\n```",
+  "created_at": "2026-12-22T11:00:00Z",
+  "path": "src/http/cache.rs",
+  "line": 4,
+  "side": "RIGHT",
+  "pull_request_review_id": 302
+}

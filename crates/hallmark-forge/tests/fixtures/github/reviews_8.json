@@ -1,0 +1,18 @@
+[
+  {
+    "id": 201,
+    "user": { "login": "bob", "id": 2 },
+    "state": "CHANGES_REQUESTED",
+    "body": "Please add a test for 304 reuse.",
+    "submitted_at": "2026-12-22T09:30:00Z",
+    "commit_id": "head8"
+  },
+  {
+    "id": 202,
+    "user": { "login": "carol", "id": 3 },
+    "state": "APPROVED",
+    "body": "Otherwise fine",
+    "submitted_at": "2026-12-22T08:00:00Z",
+    "commit_id": "head8"
+  }
+]

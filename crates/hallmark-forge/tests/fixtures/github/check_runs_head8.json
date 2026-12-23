@@ -1,0 +1,23 @@
+{
+  "total_count": 2,
+  "check_runs": [
+    {
+      "id": 6001,
+      "name": "unit",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/acme/widget/actions/runs/6001",
+      "started_at": "2026-12-22T09:00:00Z",
+      "completed_at": "2026-12-22T09:03:00Z",
+      "output": { "title": "2 tests failed", "summary": "inbox tests failed" }
+    },
+    {
+      "id": 6002,
+      "name": "lint",
+      "status": "in_progress",
+      "conclusion": null,
+      "html_url": "https://github.com/acme/widget/actions/runs/6002",
+      "started_at": "2026-12-22T09:00:00Z"
+    }
+  ]
+}

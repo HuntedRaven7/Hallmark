@@ -15,13 +15,13 @@ use serde::de::DeserializeOwned;
 
 use hallmark_core::{
     CapabilitySet, CheckRun, Comment, CoreError, Diff, ForgeCapabilities, ForgeCapability,
-    ForgeKind, NewComment, PullRequest, PullRequestFilter, Remote, Result, ReviewEvent,
-    ReviewState, Reviewer,
+    ForgeKind, ForgeProvider, NewComment, PullRequest, PullRequestFilter, Remote, Result,
+    ReviewEvent, ReviewState, Reviewer,
 };
 
-use crate::accounts::{AccountId, RemoteIdentity};
+use crate::accounts::AccountId;
 use crate::credentials::{ForgeCredentials, SecretToken};
-use crate::http::{CacheMode, ForgeHttpClient, HttpResponse, Request};
+use crate::http::{CacheMode, ForgeHttpClient, HttpResponse};
 
 use super::inbox::{InboxCandidate, InboxOptions, InboxSnapshot, build_inbox, priority_score};
 use super::rest::{

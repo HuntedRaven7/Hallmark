@@ -1,0 +1,26 @@
+[
+  {
+    "filename": "src/http/cache.rs",
+    "status": "modified",
+    "additions": 3,
+    "deletions": 1,
+    "changes": 4,
+    "patch": "@@ -1,3 +1,5 @@\n use std::collections::HashMap;\n-fn lookup() {}\n+fn lookup(key: &str) -> Option<u8> {\n+    cache.get(key).copied()\n+}\n \n"
+  },
+  {
+    "filename": "docs/changelog.md",
+    "status": "added",
+    "additions": 1,
+    "deletions": 0,
+    "changes": 1,
+    "patch": "@@ -0,0 +1 @@\n+# Incremental inbox\n"
+  },
+  {
+    "filename": "assets/icon.png",
+    "status": "modified",
+    "additions": 0,
+    "deletions": 0,
+    "changes": 0,
+    "patch": null
+  }
+]

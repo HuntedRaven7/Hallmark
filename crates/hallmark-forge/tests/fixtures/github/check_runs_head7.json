@@ -1,0 +1,23 @@
+{
+  "total_count": 2,
+  "check_runs": [
+    {
+      "id": 5001,
+      "name": "unit",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/acme/widget/actions/runs/5001",
+      "started_at": "2026-12-22T08:00:00Z",
+      "completed_at": "2026-12-22T08:02:00Z"
+    },
+    {
+      "id": 5002,
+      "name": "lint",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/acme/widget/actions/runs/5002",
+      "started_at": "2026-12-22T08:00:00Z",
+      "completed_at": "2026-12-22T08:01:00Z"
+    }
+  ]
+}

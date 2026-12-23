@@ -15,7 +15,7 @@ use super::provider::{GitHubConfig, GitHubRepo};
 use super::rest::{
     ChangedFileWire, CheckRunsWire, CombinedStatusWire, CommentWire, CommitWire, IssueEventWire,
     PrWire, ReviewWire, label_names, parse_changed_files, parse_check_runs, parse_comments,
-    parse_commits, parse_pr, parse_reviewers,
+    parse_pr, parse_reviewers,
 };
 use super::timeline::{
     TimelineAnchorKind, TimelineEventKind, diff_from_changed_files, normalize_timeline,

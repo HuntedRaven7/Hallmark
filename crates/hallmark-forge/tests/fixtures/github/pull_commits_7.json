@@ -1,0 +1,32 @@
+[
+  {
+    "sha": "c1",
+    "html_url": "https://github.com/acme/widget/commit/c1",
+    "commit": {
+      "message": "Add ETag cache",
+      "author": { "name": "Bob", "email": "bob@example.test", "date": "2026-12-20T10:00:00Z" },
+      "committer": { "name": "Bob", "email": "bob@example.test", "date": "2026-12-20T10:00:00Z" }
+    },
+    "author": { "login": "bob", "id": 2 }
+  },
+  {
+    "sha": "c2",
+    "html_url": "https://github.com/acme/widget/commit/c2",
+    "commit": {
+      "message": "Handle 304 responses",
+      "author": { "name": "Bob", "email": "bob@example.test", "date": "2026-12-21T10:00:00Z" },
+      "committer": { "name": "Bob", "email": "bob@example.test", "date": "2026-12-21T10:00:00Z" }
+    },
+    "author": { "login": "bob", "id": 2 }
+  },
+  {
+    "sha": "head7",
+    "html_url": "https://github.com/acme/widget/commit/head7",
+    "commit": {
+      "message": "Fix cache invalidation",
+      "author": { "name": "Bob", "email": "bob@example.test", "date": "2026-12-22T09:00:00Z" },
+      "committer": { "name": "Bob", "email": "bob@example.test", "date": "2026-12-22T09:00:00Z" }
+    },
+    "author": { "login": "bob", "id": 2 }
+  }
+]

@@ -10,9 +10,7 @@ use hallmark_core::{
     Author, CheckRun, Comment, CommitId, Diff, FileStatus, PullRequest, ReviewState,
 };
 
-use super::rest::{
-    ChangedFileWire, CommitWire, IssueEventWire, ReviewWire, TimelineEventKind as WireKind,
-};
+use super::rest::{CommitWire, IssueEventWire, ReviewWire, TimelineEventKind as WireKind};
 
 /// One file in a PR's changed-files list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,7 +237,7 @@ impl PrDetail {
 
 /// Convert GitHub changed files into the shared normalized [`Diff`].
 pub fn diff_from_changed_files(files: &[ChangedFile]) -> Diff {
-    use hallmark_core::{BinaryDiff, FileDiff, Hunk, Rename};
+    use hallmark_core::{BinaryDiff, FileDiff, Rename};
 
     let mut out = Vec::with_capacity(files.len());
     for file in files {

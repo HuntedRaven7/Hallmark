@@ -20,7 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use hallmark_core::{CoreError, Remote, Result};
 
-use crate::accounts::{AccountId, RemoteIdentity};
+use crate::accounts::AccountId;
 use crate::http::HttpError;
 
 pub mod inbox;
