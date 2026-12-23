@@ -453,7 +453,7 @@ impl ReviewContext for InMemoryReviewContext {
         let mut checks = if let Some(number) = pr {
             prs.iter()
                 .find(|p| p.number == number)
-                .ok_or_else(|| AgentError::UnknownPullRequest(number))?
+                .ok_or(AgentError::UnknownPullRequest(number))?
                 .checks
                 .clone()
         } else {
@@ -492,7 +492,7 @@ impl ReviewContext for InMemoryReviewContext {
         let changed_files: Vec<FileDiff> = diff
             .files
             .iter()
-            .filter(|file| prior_files.get(file.path.as_str()) != Some(&file))
+            .filter(|file| prior_files.get(file.path.as_str()) != Some(file))
             .cloned()
             .collect();
         let delta = Diff {

@@ -253,9 +253,7 @@ impl AgentServer {
             _ => Err((METHOD_NOT_FOUND, format!("method not found: {method}"))),
         };
 
-        let Some(id) = id else {
-            return None;
-        };
+        let id = id?;
         Some(match result {
             Ok(value) => success_response(id, value),
             Err((code, message)) => error_response(Some(id), code, message),
