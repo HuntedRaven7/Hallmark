@@ -34,6 +34,7 @@ use hallmark_core::{
     LineKind, LineRange, RepoId, Result as CoreResult, VcsBackend, VcsCapability,
 };
 
+use crate::backend::GitBackend;
 use crate::detect::require_git_capability;
 use crate::error::{GitError, Result};
 use crate::paths::validate_rel_path;
@@ -153,11 +154,19 @@ impl PartialStaging {
             let path = validate_rel_path(&selection.path)?;
             let hunks = grouped.entry(path).or_default();
             let slot = hunks.entry(selection.hunk_index).or_insert(None);
-            match (&selection.line_indices, slot) {
-                (None, _) => *slot = None,
-                (Some(indices), Some(set)) => set.extend(indices.iter().copied()),
-                (Some(indices), existing @ &mut None) => {
-                    *existing = indices.iter().copied().collect();
+            match slot {
+                Some(set) => {
+                    if let Some(indices) = &selection.line_indices {
+                        set.extend(indices.iter().copied());
+                    } else {
+                        *slot = None;
+                    }
+                }
+                None => {
+                    *slot = selection
+                        .line_indices
+                        .as_ref()
+                        .map(|indices| indices.iter().copied().collect());
                 }
             }
         }
@@ -758,8 +767,10 @@ fn synthesize_patch(
         let (section, eol) = section_and_eol(hunk.header);
         patch.extend_from_slice(
             format!(
-                "@@ -{},{old_count} +{new_start},{new_count} @@",
+                "@@ -{},{old} +{new_start},{new} @@",
                 hunk.old_start,
+                old = hunk.old_count,
+                new = hunk.new_count,
             )
             .as_bytes(),
         );
