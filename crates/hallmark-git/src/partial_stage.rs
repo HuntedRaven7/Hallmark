@@ -535,10 +535,10 @@ fn parse_diff(data: &[u8]) -> Vec<RawFileDiff> {
                     eol,
                     no_newline_marker: None,
                 });
-            } else if prefix == b'\\' {
-                if let Some(last) = lines.last_mut() {
-                    last.no_newline_marker = Some(raw);
-                }
+            } else if prefix == b'\\'
+                && let Some(last) = lines.last_mut()
+            {
+                last.no_newline_marker = Some(raw);
             }
             continue;
         }
@@ -662,13 +662,20 @@ fn synthesize_patch(
     selections: &BTreeMap<usize, Option<BTreeSet<usize>>>,
     reverse: bool,
 ) -> Result<Vec<u8>> {
+    struct OutLine<'a> {
+        prefix: u8,
+        payload: &'a [u8],
+        eol: &'a [u8],
+        marker: Option<&'a [u8]>,
+    }
+
     struct OutHunk<'a> {
         old_start: u64,
         orig_old_count: u64,
         header: &'a [u8],
         old_count: usize,
         new_count: usize,
-        lines: Vec<(u8, &'a [u8], &'a [u8], Option<&'a [u8]>)>,
+        lines: Vec<OutLine<'a>>,
     }
 
     let mut out_hunks = Vec::with_capacity(selections.len());
@@ -679,13 +686,13 @@ fn synthesize_patch(
                 file.path
             ))
         })?;
-        if let Some(indices) = selected {
-            if let Some(&bad) = indices.iter().find(|&&i| i >= hunk.lines.len()) {
-                return Err(GitError::backend(format!(
-                    "line index {bad} out of range for hunk {hunk_index} of {}",
-                    file.path
-                )));
-            }
+        if let Some(indices) = selected
+            && let Some(&bad) = indices.iter().find(|&&i| i >= hunk.lines.len())
+        {
+            return Err(GitError::backend(format!(
+                "line index {bad} out of range for hunk {hunk_index} of {}",
+                file.path
+            )));
         }
         let mut lines = Vec::with_capacity(hunk.lines.len());
         for (line_index, line) in hunk.lines.iter().enumerate() {
@@ -694,21 +701,21 @@ fn synthesize_patch(
                 .is_none_or(|indices| indices.contains(&line_index));
             let (prefix, keep) = transform(line.prefix, chosen, reverse);
             if keep {
-                lines.push((
+                lines.push(OutLine {
                     prefix,
-                    line.payload.as_slice(),
-                    line.eol.as_slice(),
-                    line.no_newline_marker.as_deref(),
-                ));
+                    payload: line.payload.as_slice(),
+                    eol: line.eol.as_slice(),
+                    marker: line.no_newline_marker.as_deref(),
+                });
             }
         }
         let old_count = lines
             .iter()
-            .filter(|(prefix, ..)| *prefix == b' ' || *prefix == b'-')
+            .filter(|line| line.prefix == b' ' || line.prefix == b'-')
             .count();
         let new_count = lines
             .iter()
-            .filter(|(prefix, ..)| *prefix == b' ' || *prefix == b'+')
+            .filter(|line| line.prefix == b' ' || line.prefix == b'+')
             .count();
         let orig_old_count = hunk.lines.iter().filter(|l| l.prefix != b'+').count() as u64;
         out_hunks.push(OutHunk {
@@ -724,7 +731,7 @@ fn synthesize_patch(
     // A selection containing no changed lines produces an empty (no-op) patch.
     if out_hunks
         .iter()
-        .all(|hunk| hunk.lines.iter().all(|(prefix, ..)| *prefix == b' '))
+        .all(|hunk| hunk.lines.iter().all(|line| line.prefix == b' '))
     {
         return Ok(Vec::new());
     }
@@ -774,11 +781,11 @@ fn synthesize_patch(
         );
         patch.extend_from_slice(section);
         patch.extend_from_slice(if eol.is_empty() { b"\n" } else { eol });
-        for (prefix, payload, line_eol, marker) in &hunk.lines {
-            patch.push(*prefix);
-            patch.extend_from_slice(payload);
-            patch.extend_from_slice(line_eol);
-            if let Some(marker) = marker {
+        for line in &hunk.lines {
+            patch.push(line.prefix);
+            patch.extend_from_slice(line.payload);
+            patch.extend_from_slice(line.eol);
+            if let Some(marker) = line.marker {
                 patch.extend_from_slice(marker);
             }
         }
