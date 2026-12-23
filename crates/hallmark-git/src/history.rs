@@ -499,11 +499,9 @@ fn paths_changed_by(
 ) -> Result<Vec<String>, HistoryError> {
     let parent_trees: Vec<HashMap<String, gix::ObjectId>> = commit
         .parent_ids()
-        .map(|parent| {
-            repo.find_commit(parent)
-                .and_then(|c| c.tree())
-                .and_then(|tree| tree_entries(repo, &tree, ""))
-                .map_err(HistoryError::from)
+        .map(|parent| -> Result<_, HistoryError> {
+            let tree = repo.find_commit(parent)?.tree()?;
+            tree_entries(repo, &tree, "")
         })
         .collect::<Result<_, _>>()?;
     let new = tree_entries(repo, &commit.tree()?, "")?;
