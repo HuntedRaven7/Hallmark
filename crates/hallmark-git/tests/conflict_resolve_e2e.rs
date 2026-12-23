@@ -38,7 +38,7 @@ fn merge_conflict_ours_theirs_both_custom_continue_and_abort() {
         assert_eq!(view.status, ConflictStatus::Unresolved);
         assert_eq!(view.kind, ConflictKind::Content);
         assert_eq!(view.marker_start, Some(1));
-        assert_eq!(view.marker_end, Some(5));
+        assert_eq!(view.marker_end, Some(9));
         assert_eq!(view.marker_count, 1);
         assert_eq!(view.ours.as_deref(), Some("line 1\nmain change\nline 3\n"));
         assert_eq!(
@@ -364,7 +364,7 @@ fn stash_pop_conflict_continue_and_abort() {
         assert!(popped.conflicts[0].ours_label.contains("working tree"));
         let session = backend.conflict_session(&id).await.expect("session");
         assert!(
-            matches!(&session.operation, ConflictOperation::StashPop { label, .. } if label.as_deref() == Some("WIP on main")),
+            matches!(&session.operation, ConflictOperation::StashPop { label, .. } if label.as_deref().is_some_and(|l| l.contains("WIP on main"))),
             "unexpected operation: {:?}",
             session.operation
         );

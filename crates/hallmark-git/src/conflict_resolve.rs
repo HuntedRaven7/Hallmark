@@ -571,7 +571,9 @@ impl ConflictResolver {
             let worktree_text = String::from_utf8_lossy(&worktree);
             let marker_bounds = parse_conflict_markers(&worktree_text);
             let marker_count = count_conflict_blocks(&worktree_text);
-            let rerere_reused = rerere.reused.iter().any(|p| p == path);
+            let rerere_reused = rerere.enabled
+                && matches!(kind, ConflictKind::Content | ConflictKind::AddAdd)
+                && rerere.reused.iter().any(|p| p == path);
             let ours = binary_safe_text(blob.ours.as_deref(), kind);
             let theirs = binary_safe_text(blob.theirs.as_deref(), kind);
             let base = binary_safe_text(blob.base.as_deref(), kind);
@@ -897,7 +899,7 @@ impl ConflictResolver {
         }
         let stash_message = self
             .pool
-            .git(["log", "-1", "--format=%gs", stash_ref], root)
+            .git(["log", "-g", "-1", "--format=%gs", stash_ref], root)
             .await
             .ok()
             .map(|out| out.stdout_trimmed());
@@ -988,26 +990,16 @@ impl ConflictResolver {
                 .collect(),
             Err(_) => after.clone(),
         };
-        let known = match self.pool.git(["rerere", "status"], root).await {
-            Ok(out) => out
-                .stdout_utf8()
-                .lines()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .collect::<Vec<_>>(),
-            Err(_) => Vec::new(),
-        };
         let mut reused: Vec<String> = before
             .iter()
             .filter(|path| !after.contains(path))
             .cloned()
             .collect();
         // With the default `rerere.autoupdate=false`, Git writes the remembered
-        // resolution into the working tree but leaves the index unmerged. Such a
-        // path is recognized as reused when the file no longer has markers.
+        // resolution into the working tree but leaves the index unmerged, and
+        // `rerere remaining` is empty because no conflicts are left to resolve.
         for path in &before {
-            if reused.contains(path) || !known.contains(path) {
+            if reused.contains(path) || remaining.contains(path) {
                 continue;
             }
             let content = fs::read(root.join(path)).unwrap_or_default();
@@ -1358,7 +1350,7 @@ mod tests {
         let text = "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> other\n<<<<<<< HEAD\nc\n=======\nd\n>>>>>>> other\n";
         assert!(has_conflict_markers(text));
         assert_eq!(count_conflict_blocks(text), 2);
-        assert_eq!(parse_conflict_markers(text), Some((1, 4)));
+        assert_eq!(parse_conflict_markers(text), Some((1, 5)));
         assert!(!has_conflict_markers("clean\n====\n"));
         assert!(is_marker_line("||||||| base"));
     }
