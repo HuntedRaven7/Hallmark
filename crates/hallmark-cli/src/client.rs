@@ -90,8 +90,8 @@ pub async fn call(config: &ClientConfig, method: &str, params: Value) -> Result<
     let request = json!({
         "jsonrpc": "2.0",
         "id": 2,
-        "method": method,
-        "params": params
+        "method": "tools/call",
+        "params": { "name": method, "arguments": params }
     });
     write_message(&mut writer, &request).await?;
     let response = read_message(&mut reader).await?;
