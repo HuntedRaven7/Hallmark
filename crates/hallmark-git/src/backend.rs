@@ -7,8 +7,8 @@ use std::sync::{Arc, mpsc};
 use async_trait::async_trait;
 use hallmark_core::{
     Bookmark, Branch, CapabilitySet, Change, ChangeId, ChangeKind, ChangeStatus, CommitId,
-    Conflict, ConflictResolution, CoreError, Diff, Operation, OperationId, RefName, Repo, RepoId,
-    Result, VcsBackend, VcsCapability, Worktree,
+    Conflict, ConflictResolution, CoreError, Diff, HunkSelection, Operation, OperationId, RefName,
+    Repo, RepoId, Result, VcsBackend, VcsCapability, Worktree,
 };
 
 use crate::detect::{detect_git, git_capabilities, require_git_capability};
@@ -311,7 +311,21 @@ impl VcsBackend for GitBackend {
         ))
     }
 
-    // `stage_hunks` / `unstage_hunks` are implemented in `crate::partial_stage`.
+    async fn stage_hunks(&self, repo: &RepoId, hunks: &[HunkSelection]) -> Result<()> {
+        require_git_capability(VcsCapability::PartialStaging).map_err(CoreError::from)?;
+        let (root, _) = self.repo_paths(repo)?;
+        crate::partial_stage::stage_selections(&root, self.pool(), hunks)
+            .await
+            .map_err(CoreError::from)
+    }
+
+    async fn unstage_hunks(&self, repo: &RepoId, hunks: &[HunkSelection]) -> Result<()> {
+        require_git_capability(VcsCapability::PartialStaging).map_err(CoreError::from)?;
+        let (root, _) = self.repo_paths(repo)?;
+        crate::partial_stage::unstage_selections(&root, self.pool(), hunks)
+            .await
+            .map_err(CoreError::from)
+    }
 
     async fn commit(&self, repo: &RepoId, message: &str) -> Result<Change> {
         require_git_capability(VcsCapability::StagingIndex).map_err(CoreError::from)?;

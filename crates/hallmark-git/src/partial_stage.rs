@@ -28,14 +28,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use hallmark_core::{
     BinaryDiff, CoreError, Diff, DiffLine, FileDiff, FileMode, FileStatus, Hunk, HunkSelection,
-    LineKind, LineRange, RepoId, Result as CoreResult, VcsBackend, VcsCapability,
+    LineKind, LineRange, RepoId,
 };
 
 use crate::backend::GitBackend;
-use crate::detect::require_git_capability;
 use crate::error::{GitError, Result};
 use crate::paths::validate_rel_path;
 use crate::process::{CommandSpec, ProcessPool};
@@ -297,7 +295,7 @@ impl GitBackend {
 
     /// Normalized unstaged diff (index → working tree) for a registered repository.
     ///
-    /// Its hunk and line indices match [`VcsBackend::stage_hunks`] selections.
+    /// Its hunk and line indices match [`hallmark_core::VcsBackend::stage_hunks`] selections.
     pub async fn unstaged_diff(&self, repo: &RepoId) -> Result<Diff> {
         let root = self.partial_root(repo)?;
         self.partial_staging().unstaged_diff(&root).await
@@ -305,7 +303,7 @@ impl GitBackend {
 
     /// Normalized staged diff (HEAD → index) for a registered repository.
     ///
-    /// Its hunk and line indices match [`VcsBackend::unstage_hunks`] selections.
+    /// Its hunk and line indices match [`hallmark_core::VcsBackend::unstage_hunks`] selections.
     pub async fn staged_diff(&self, repo: &RepoId) -> Result<Diff> {
         let root = self.partial_root(repo)?;
         self.partial_staging().staged_diff(&root).await
@@ -325,25 +323,25 @@ impl GitBackend {
     }
 }
 
-#[async_trait]
-impl VcsBackend for GitBackend {
-    async fn stage_hunks(&self, repo: &RepoId, hunks: &[HunkSelection]) -> CoreResult<()> {
-        require_git_capability(VcsCapability::PartialStaging)?;
-        let root = self.partial_root(repo).map_err(CoreError::from)?;
-        self.partial_staging()
-            .stage(&root, hunks)
-            .await
-            .map_err(CoreError::from)
-    }
+/// Entry points wired into `VcsBackend::stage_hunks` / `unstage_hunks` in `backend.rs`.
+pub(crate) async fn stage_selections(
+    repo_root: &Path,
+    pool: &Arc<ProcessPool>,
+    selections: &[HunkSelection],
+) -> Result<()> {
+    PartialStaging::new(Arc::clone(pool))
+        .stage(repo_root, selections)
+        .await
+}
 
-    async fn unstage_hunks(&self, repo: &RepoId, hunks: &[HunkSelection]) -> CoreResult<()> {
-        require_git_capability(VcsCapability::PartialStaging)?;
-        let root = self.partial_root(repo).map_err(CoreError::from)?;
-        self.partial_staging()
-            .unstage(&root, hunks)
-            .await
-            .map_err(CoreError::from)
-    }
+pub(crate) async fn unstage_selections(
+    repo_root: &Path,
+    pool: &Arc<ProcessPool>,
+    selections: &[HunkSelection],
+) -> Result<()> {
+    PartialStaging::new(Arc::clone(pool))
+        .unstage(repo_root, selections)
+        .await
 }
 
 /// One raw line of a unified diff, preserving its exact bytes and line ending.
