@@ -348,9 +348,9 @@ pub fn parse_unified_hunks(patch: &str) -> Vec<hallmark_core::Hunk> {
             continue;
         };
         match prefix {
-            '+' => state.3.push((LineKind::Added, line[1..].to_owned())),
-            '-' => state.3.push((LineKind::Removed, line[1..].to_owned())),
-            ' ' => state.3.push((LineKind::Context, line[1..].to_owned())),
+            '+' => state.push((LineKind::Added, line[1..].to_owned())),
+            '-' => state.push((LineKind::Removed, line[1..].to_owned())),
+            ' ' => state.push((LineKind::Context, line[1..].to_owned())),
             '\\' => {} // "\ No newline at end of file"
             _ => {}
         }
