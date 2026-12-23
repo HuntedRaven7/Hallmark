@@ -470,7 +470,8 @@ pub fn apply_suggestions_to_files(
         let content = files.get(path).ok_or_else(|| {
             CoreError::InvalidDiff(format!("suggestion target {path} is not a local file"))
         })?;
-        out.insert(path.to_owned(), apply_suggestions(content, &group)?);
+        let owned: Vec<Suggestion> = group.into_iter().cloned().collect();
+        out.insert(path.to_owned(), apply_suggestions(content, &owned)?);
     }
     Ok(out)
 }

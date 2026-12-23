@@ -16,12 +16,13 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
 use hallmark_core::{
@@ -787,8 +788,12 @@ impl GitHubReviewClient {
             {
                 Ok(comment) => comment,
                 Err(GraphQlError::Unavailable(_)) if thread_id.starts_with("comment:") => {
-                    self.post_rest_comment(&gh_repo, number, &token, comment)
-                        .await?
+                    let created = self
+                        .post_rest_comment(&gh_repo, number, &token, comment)
+                        .await?;
+                    created.comments.into_iter().next().ok_or_else(|| {
+                        CoreError::Backend("GitHub returned an empty reply comment".to_owned())
+                    })?
                 }
                 Err(GraphQlError::Other(error)) | Err(GraphQlError::Unavailable(error)) => {
                     return Err(error);
@@ -868,7 +873,7 @@ impl GitHubReviewClient {
                 .map_err(map_http_error)?;
                 let response: HttpResponse<RestReviewCommentWire> =
                     self.http.send(request).await.map_err(map_http_error)?;
-                parse_rest_comment(&response.body, Some(thread_id))
+                parse_rest_comment(&response.body, Some(thread_id.to_owned()))
             }
             Err(GraphQlError::Other(error)) | Err(GraphQlError::Unavailable(error)) => {
                 return Err(error);
@@ -1351,7 +1356,7 @@ impl GitHubReviewClient {
                 &Value::Object(payload),
             )
             .await?;
-        let thread_id = format!("comment:{}", response.body.id);
+        let thread_id = format!("comment:{}", response.body.id.unwrap_or(0));
         Ok(ReviewThread {
             id: thread_id.clone(),
             path: anchor.path.clone(),
@@ -1445,6 +1450,13 @@ fn graphql_side(side: DiffSide) -> &'static str {
     }
 }
 
+fn side_name(side: DiffSide) -> &'static str {
+    match side {
+        DiffSide::Old => "old",
+        DiffSide::New => "new",
+    }
+}
+
 fn parse_side(raw: Option<&str>) -> DiffSide {
     match raw.map(str::to_ascii_lowercase).as_deref() {
         Some("left" | "old") => DiffSide::Old,
@@ -1459,7 +1471,7 @@ fn redact_secret(text: &str, secret: &str) -> String {
     text.replace(secret, "<redacted>")
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize)]
 struct GraphQlEnvelope<T> {
     #[serde(default)]
     data: Option<T>,
@@ -1815,9 +1827,10 @@ fn group_rest_threads(raw: &[RestReviewCommentWire]) -> Vec<ReviewThread> {
         if let Some(parent) = comment.in_reply_to_id
             && let Some(&index) = by_id.get(&parent)
         {
+            let thread_id = threads[index].id.clone();
             threads[index]
                 .comments
-                .push(parse_rest_comment(comment, Some(threads[index].id.clone())));
+                .push(parse_rest_comment(comment, Some(thread_id)));
             by_id.insert(id, index);
             continue;
         }
