@@ -42,7 +42,7 @@ fn generate_independent_history(
 ) -> hallmark_test::git::GitRepo {
     let repo = fixture.init(name).expect("init");
     for (i, value) in lines.iter().enumerate() {
-        repo.write_text(format!("file_{i}.txt"), format!("value {value}\n"))
+        repo.write_text(format!("file_{i}.txt"), &format!("value {value}\n"))
             .expect("write");
         repo.commit_all(&format!("commit {i}: value {value}"))
             .expect("commit");
@@ -437,7 +437,7 @@ proptest! {
         repo.commit_all("base").expect("commit");
         repo.create_branch("target").expect("branch");
         for (i, value) in values.iter().enumerate() {
-            repo.write_text(format!("pick_{i}.txt"), format!("value {value}\n"))
+            repo.write_text(format!("pick_{i}.txt"), &format!("value {value}\n"))
                 .expect("write");
             repo.commit_all(&format!("pick {i}")).expect("commit");
         }
