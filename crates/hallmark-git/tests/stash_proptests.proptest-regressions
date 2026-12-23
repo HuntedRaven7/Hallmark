@@ -1,0 +1,4 @@
+# Seeds for failure cases proptest has generated in the past.
+# This file contains a case per line, with the following format:
+# cc <hash> # shrinks to ...
+cc a91556b7c27eccee1488b30ff10d9255bbf0cdb693549b7cbfd808c04a52bbfc

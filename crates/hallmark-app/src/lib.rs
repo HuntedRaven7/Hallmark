@@ -18,6 +18,7 @@ pub mod jj_view;
 pub mod pre_push;
 pub mod reorder;
 pub mod session;
+pub mod session_store;
 pub mod shell;
 pub mod syntax;
 pub mod tabs;
@@ -100,6 +101,10 @@ pub struct State {
     pub theme: theme::ThemeState,
     /// Events emitted by off-thread worktree tasks.
     pub worktree_events: Arc<Mutex<Vec<worktree_dashboard::WorktreeEvent>>>,
+    /// Versioned workspace snapshot read at launch and written on session transitions (#116).
+    pub session_store: session_store::SessionStore,
+    /// Recovery status of the on-disk session store (#116).
+    pub session_store_status: session_store::LoadStatus,
     /// Headless E2E runs perform repository work synchronously so captures are deterministic.
     pub headless: bool,
 }
@@ -184,6 +189,8 @@ impl State {
             tabs: tabs::TabsState::default(),
             theme,
             worktree_events: Arc::new(Mutex::new(Vec::new())),
+            session_store: session_store::SessionStore::current(),
+            session_store_status: session_store::LoadStatus::Missing,
             headless: false,
         }
     }
@@ -215,6 +222,7 @@ impl State {
             state.pending_status = Some(format!("Opened {} (jj working copy @)", repo.name));
             state.handle_event(changes::RepoEvent::Loaded(Box::new(snapshot)));
             changes::sync_view(&mut state);
+            state.restore_sessions();
             return Ok(state);
         }
         let backend = Arc::new(GitBackend::new());
@@ -259,6 +267,7 @@ impl State {
         changes::sync_view(&mut state);
         agent_review::refresh_checkpoints(&mut state);
         agent_review::sync_view(&mut state);
+        state.restore_sessions();
         Ok(state)
     }
 

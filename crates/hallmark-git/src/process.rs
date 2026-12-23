@@ -563,15 +563,16 @@ fn execute_command(spec: CommandSpec, cancel: &CancelToken) -> Result<CommandOut
     let stderr_thread = thread::spawn(move || -> std::io::Result<Vec<u8>> {
         let mut collected = Vec::new();
         let mut reader = BufReader::new(stderr);
-        let mut line = String::new();
+        let mut line = Vec::new();
         loop {
             line.clear();
-            let read = reader.read_line(&mut line)?;
+            let read = reader.read_until(b'\n', &mut line)?;
             if read == 0 {
                 break;
             }
-            collected.extend_from_slice(line.as_bytes());
+            collected.extend_from_slice(&line);
             if let Some(sink) = &sink {
+                let line = String::from_utf8_lossy(&line);
                 let _ = sink.send(line.trim_end_matches(['\r', '\n']).to_owned());
             }
             if cancel_reader.is_cancelled() {
@@ -728,5 +729,44 @@ mod tests {
         assert_eq!(out.status, Some(0));
         assert!(out.stdout_utf8().starts_with("git version"));
         assert!(rx.try_recv().is_err(), "git --version emits no stderr");
+    }
+
+    #[test]
+    fn non_utf8_stderr_does_not_kill_the_child() {
+        const CHILD_FLAG: &str = "HALLMARK_TEST_NON_UTF8_STDERR_CHILD";
+        const INVALID_UTF8: &[u8] = &[0x9c, 0xc4, 0xcf, b'd', b'\n'];
+        if std::env::var_os(CHILD_FLAG).is_some() {
+            use std::io::Write;
+            std::io::stderr()
+                .write_all(INVALID_UTF8)
+                .expect("write stderr");
+            std::io::stdout()
+                .write_all(b"done\n")
+                .expect("write stdout");
+            return;
+        }
+        let pool = ProcessPool::default();
+        let spec = CommandSpec::new(
+            std::env::current_exe().expect("test binary"),
+            [
+                "--exact",
+                "process::tests::non_utf8_stderr_does_not_kill_the_child",
+                "--nocapture",
+            ],
+            ".",
+        )
+        .with_env(CHILD_FLAG, "1");
+        let out = pool
+            .submit(spec)
+            .expect("submit")
+            .wait_blocking()
+            .expect("success");
+        assert_eq!(out.status, Some(0), "stderr={:?}", out.stderr);
+        assert!(out.stdout_utf8().contains("done"));
+        assert!(
+            out.stderr
+                .windows(INVALID_UTF8.len())
+                .any(|window| window == INVALID_UTF8)
+        );
     }
 }
