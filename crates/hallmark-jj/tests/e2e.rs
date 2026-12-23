@@ -464,10 +464,13 @@ async fn jj_bookmarks_create_move_delete_track_and_push() {
         .await
         .unwrap();
     assert!(git_ref_exists(&bare, "refs/heads/feature"));
-    assert_eq!(git_rev(&bare, "refs/heads/feature"), feature_commit);
+    assert_eq!(
+        git_rev(&bare, "refs/heads/feature"),
+        feature_commit.as_str()
+    );
 
     // Track an untracked remote bookmark (created on the remote by another clone).
-    git_update_ref(&bare, "refs/heads/upstream", &base_commit);
+    git_update_ref(&bare, "refs/heads/upstream", base_commit.as_str());
     backend.fetch(&repo.id, "origin").await.unwrap();
     let view = backend.bookmark_view(&repo.id).await.unwrap();
     assert!(
@@ -992,7 +995,7 @@ proptest! {
             let after_op = backend.operations(&repo.id, 1).await.unwrap()[0]
                 .id
                 .clone();
-            prop_assert_ne!(after_op, baseline_op);
+            prop_assert_ne!(after_op.as_str(), baseline_op.as_str());
 
             let undo = backend.undo(&repo.id, Some(&baseline_op)).await.unwrap();
             prop_assert_eq!(undo.kind, OperationKind::Undo);
