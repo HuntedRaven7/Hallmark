@@ -253,7 +253,10 @@ impl PrCheckoutManager {
         let worktree_path = resolve_worktree_path(&before.root, &spec.worktree_path)?;
         let worktrees = self.worktree_records(&before.root).await?;
 
-        if worktrees.iter().any(|(path, _)| path == &worktree_path) {
+        if worktrees
+            .iter()
+            .any(|(path, _)| same_path(path, &worktree_path))
+        {
             return Err(GitError::backend(format!(
                 "worktree already exists at {}",
                 worktree_path.display()
@@ -346,9 +349,9 @@ impl PrCheckoutManager {
         }
 
         let records = self.worktree_records(&before.root).await?;
-        let (worktree_path, worktree_head) = records
+        let (_, worktree_head) = records
             .iter()
-            .find(|(path, _)| path == &worktree_path)
+            .find(|(path, _)| same_path(path, &worktree_path))
             .cloned()
             .ok_or_else(|| GitError::backend("git did not register the new worktree"))?;
         let worktree = Worktree {
@@ -381,7 +384,7 @@ impl PrCheckoutManager {
     pub async fn cleanup(&self, root: &Path, checkout: &PrCheckout) -> Result<()> {
         let before = self.main_snapshot(root).await?;
         let target = resolve_worktree_path(&before.root, Path::new(&checkout.worktree.path))?;
-        if target == before.root {
+        if same_path(&target, &before.root) {
             return Err(GitError::backend(
                 "refusing to clean up the main working tree",
             ));
@@ -389,26 +392,24 @@ impl PrCheckoutManager {
 
         let records = self.worktree_records(&before.root).await?;
         let branch_ref = format!("refs/heads/{}", checkout.branch);
-        let is_linked = records
+        let registered = records
             .iter()
-            .any(|(path, head)| path == &target && head.as_deref() == Some(branch_ref.as_str()));
-        if !is_linked
-            && records
-                .iter()
-                .any(|(path, _)| path == &target && path != &before.root)
+            .find(|(path, _)| same_path(path, &target))
+            .map(|(path, head)| (path.clone(), head.clone()));
+        if let Some((registered_path, head)) = registered
+            && (head.as_deref() == Some(branch_ref.as_str())
+                || !same_path(&registered_path, &before.root))
         {
-            // A worktree exists at this path but on a different branch: still remove it,
-            // since the caller requested cleanup of their PR worktree directory.
+            // Remove the linked worktree using the path git itself reported, which
+            // avoids symlink/casing mismatches on macOS and Windows.
             self.pool
                 .git(
-                    ["worktree", "remove", "--force", &slash_string(&target)],
-                    &before.root,
-                )
-                .await?;
-        } else if is_linked {
-            self.pool
-                .git(
-                    ["worktree", "remove", "--force", &slash_string(&target)],
+                    [
+                        "worktree",
+                        "remove",
+                        "--force",
+                        &slash_string(&registered_path),
+                    ],
                     &before.root,
                 )
                 .await?;
@@ -436,7 +437,11 @@ impl PrCheckoutManager {
             ));
         }
         let records = self.worktree_records(&before.root).await?;
-        let Some((_, head)) = records.iter().find(|(path, _)| path == &target) else {
+        let Some((registered_path, head)) = records
+            .iter()
+            .find(|(path, _)| same_path(path, &target))
+            .cloned()
+        else {
             return Err(GitError::backend(format!(
                 "no registered worktree at {}",
                 target.display()
@@ -448,7 +453,12 @@ impl PrCheckoutManager {
             .map(str::to_owned);
         self.pool
             .git(
-                ["worktree", "remove", "--force", &slash_string(&target)],
+                [
+                    "worktree",
+                    "remove",
+                    "--force",
+                    &slash_string(&registered_path),
+                ],
                 &before.root,
             )
             .await?;
@@ -723,6 +733,10 @@ pub fn resolve_worktree_path(main_root: &Path, target: &Path) -> Result<PathBuf>
         )));
     }
     Ok(absolute)
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    canonical(a) == canonical(b)
 }
 
 fn lexical_normalize(path: &Path) -> PathBuf {
