@@ -302,7 +302,7 @@ fn unified_hunk_parsing_preserves_line_sides_and_ignores_no_newline_markers() {
     assert_eq!(hunks.len(), 1);
     assert_eq!(hunks[0].old_range.count, 3);
     assert_eq!(hunks[0].new_range.count, 4);
-    assert_eq!(hunks[0].lines.len(), 6);
+    assert_eq!(hunks[0].lines.len(), 5);
     assert!(hunks[0].validate().is_ok());
     assert_eq!(
         hunks[0].header.as_deref(),
