@@ -18,3 +18,12 @@ Please report security issues privately via GitHub's private vulnerability repor
 ## Dependency and CI checks
 
 CI runs `cargo deny check advisories bans licenses sources` and `cargo audit` on every push and pull request. `deny.toml` restricts Git sources to the pinned Rune revision.
+
+## Design references
+
+- [ADR 0003](docs/adr/0003-forge-http-and-credentials.md): shared forge HTTP layer, URL/header
+  redaction and OS keyring credential storage.
+- [ADR 0004](docs/adr/0004-github-auth-and-accounts.md): public-client OAuth device flow, minimal
+  scopes, read-only `gh` import and token-free account metadata.
+- [docs/architecture.md](docs/architecture.md): process boundaries, capability guards and the
+  planned MCP / loopback agent interface.
