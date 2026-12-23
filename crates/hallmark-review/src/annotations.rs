@@ -103,7 +103,6 @@ impl FindingLocation {
     /// A line range on one side of the diff.
     #[must_use]
     pub fn range(path: impl Into<String>, side: DiffSide, start: u64, end: u64) -> Self {
-        let (start, end) = (start.min(end), start.max(end));
         Self {
             path: path.into(),
             side,
