@@ -1316,7 +1316,7 @@ mod tests {
 
         view.toggle_mode();
         assert_eq!(view.options.mode, DiffMode::SideBySide);
-        assert_eq!(view.row_count(), 5); // 1 left line + 2 paired rows
+        assert_eq!(view.row_count(), 4); // file header, hunk header, 2 paired rows
         let Some(DiffRow::SideBySide { left, right, .. }) = view.row(3) else {
             panic!("expected side-by-side row");
         };
