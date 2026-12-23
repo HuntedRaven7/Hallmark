@@ -266,9 +266,10 @@ fn anchor_for_finding(viewer: &DiffViewerState, location: &FindingLocation) -> L
 /// Record Hallmark's independently run verification next to agent findings.
 pub fn record_verification(s: &mut State, verification: &hallmark_review::verify::Verification) {
     let summary = FindingVerification::from_verification(verification);
+    let diff_key = s.agent_review.diff_key.clone();
     s.agent_review.verification = Some(summary.clone());
     for finding in &mut s.agent_review.metadata.findings.findings {
-        if s.agent_review.matches_diff(finding) {
+        if finding.diff_key == "*" || finding.diff_key == diff_key {
             finding.verification = Some(summary.clone());
         }
     }
