@@ -6,9 +6,7 @@
 
 use hallmark_test::headless::assert_png_eq;
 
-use crate::common::{
-    app, assert_snapshot, capture, capture_script, has_command, skip_planned, tree_text,
-};
+use crate::common::{app, assert_snapshot, capture, capture_script, has_command, skip_planned};
 
 #[test]
 fn m0_shell_palette_keyboard() {
@@ -66,7 +64,11 @@ fn m0_shell_palette_keyboard() {
         5,
     );
     assert_snapshot(&executed, "m0-shell", "palette-execute");
-    assert!(tree_text(&executed).contains("Command: Go to History"));
+    executed
+        .tree()
+        .expect("executed tree")
+        .assert_text("view-title", "History")
+        .expect("palette Enter ran Go to History");
 
     // Keyboard: Tab navigation, cmd+d side-by-side toggle, cmd+Down hunk nav, cmd+k keymap,
     // cmd+b sidebar toggle.

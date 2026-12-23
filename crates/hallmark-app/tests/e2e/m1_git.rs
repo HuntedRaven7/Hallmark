@@ -241,7 +241,16 @@ fn m1_file_hunk_line_staging() {
     // Find the mounted diff row for the added line from the app's own element tree so the
     // script stays robust against context-line counts.
     repo.unstage_all().expect("reset index for line scenario");
-    let probe = capture(&builder, "m1-staging", "stage-line-probe");
+    let mut probe_script = InputScript::new();
+    probe_script.wheel(0.10, "diff-viewport", 0.0, -800.0);
+    let probe = capture_with_script(
+        &builder,
+        "m1-staging",
+        "stage-line-probe",
+        &probe_script,
+        36,
+        6,
+    );
     let added_line = probe
         .tree()
         .expect("probe tree")
@@ -263,11 +272,12 @@ fn m1_file_hunk_line_staging() {
         .replace("diff-code-", "diff-line-");
     let mut line_script = InputScript::new();
     line_script
-        .step(json!({"t": 0.10, "type": "key", "name": "Down", "cmd": true}))
-        .tap(0.20, &row_key)
-        .step(json!({"t": 0.30, "type": "key", "name": "l", "alt": true}));
+        .wheel(0.10, "diff-viewport", 0.0, -800.0)
+        .step(json!({"t": 0.25, "type": "key", "name": "Down", "cmd": true}))
+        .tap(0.40, &row_key)
+        .step(json!({"t": 0.55, "type": "key", "name": "l", "alt": true}));
     let staged_line =
-        capture_with_script(&builder, "m1-staging", "stage-line", &line_script, 36, 6);
+        capture_with_script(&builder, "m1-staging", "stage-line", &line_script, 48, 6);
     assert_snapshot(&staged_line, "m1-staging", "stage-line");
     let cached = repo.git(["diff", "--cached"]).expect("cached diff");
     assert!(
