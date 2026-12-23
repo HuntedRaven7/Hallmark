@@ -1,5 +1,7 @@
 //! Window layout, command palette, and the built-in keybinding model.
 
+use std::path::Path;
+
 use rune::tok::{self, space, type_};
 use rune::{
     App, AppSpec, Chord, ChordKey, ChordMod, Color, Cx, El, Env, Key, KeyEvent, KeyPlatform, Mods,

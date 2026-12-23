@@ -12,13 +12,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hallmark_core::{
-    BinaryDiff, CapabilitySet, Diff, FileDiff, FileStatus, HunkSelection, RepoId, VcsBackend,
+    BinaryDiff, CapabilitySet, Diff, FileDiff, FileStatus, HunkSelection, OperationId, RepoId,
+    VcsBackend,
 };
 use hallmark_git::process::block_on;
 use hallmark_git::status::{StageStatus, Status, StatusEntry};
 use hallmark_git::{
-    DiscardApproval, ForcePushApproval, GitBackend, OperationId, PushOptions, SyncStatus,
-    UndoSnapshot,
+    DiscardApproval, ForcePushApproval, GitBackend, PushOptions, SyncStatus, UndoSnapshot,
 };
 use hallmark_review::risk::{RepoState, RiskConfig, RiskEngine, RiskReport};
 use hallmark_review::verify::{
@@ -693,10 +693,10 @@ fn push_event(backend: &GitBackend, repo: &RepoId, force: bool) -> RepoEvent {
         Ok(status) => status,
         Err(err) => return RepoEvent::Error(err.to_string()),
     };
-    let branch = match status.branch.as_deref() {
-        Some(branch) => branch.to_owned(),
-        None => return RepoEvent::Error("No branch checked out".to_owned()),
-    };
+    let branch = status.branch.clone();
+    if branch.is_empty() {
+        return RepoEvent::Error("No branch checked out".to_owned());
+    }
     let remote = status
         .upstream
         .as_deref()
@@ -746,7 +746,7 @@ pub fn latest_undo_description(git_dir: &Path) -> Option<String> {
 /// Undo operation id of the latest discard snapshot, for #27.
 #[must_use]
 pub fn latest_undo_id(git_dir: &Path) -> Option<OperationId> {
-    latest_undo_snapshot(git_dir).map(UndoSnapshot::operation_id)
+    latest_undo_snapshot(git_dir).map(|snapshot| snapshot.operation_id())
 }
 
 /// Sync [`crate::State::diff_view`] with the active Changes section and selection.
@@ -1292,10 +1292,6 @@ mod tests {
     fn file(path: &str, status: FileStatus, lines: usize) -> FileDiff {
         let raw: Vec<(LineKind, String)> = (0..lines)
             .map(|i| (LineKind::Added, format!("line {i}\n")))
-            .collect();
-        let refs: Vec<(LineKind, &str)> = raw
-            .iter()
-            .map(|(kind, text)| (*kind, text.as_str()))
             .collect();
         FileDiff {
             path: path.to_owned(),

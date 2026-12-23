@@ -147,12 +147,13 @@ impl State {
         state.repo_id = Some(repo.id.clone());
         state.changes.repo_root = Some(PathBuf::from(&repo.root));
         state.changes.capabilities = Some(backend.capabilities());
-        state.history = history::HistoryState::from_repo(path, history::LoadOptions::default())
-            .unwrap_or_else(|_| history::HistoryState::new(0));
+        state.history =
+            history::HistoryState::from_repo(path, hallmark_git::history::LoadOptions::default())
+                .unwrap_or_else(|_| history::HistoryState::new(0));
         state.pending_status = Some(format!("Opened {}", repo.name));
         state.handle_event(changes::RepoEvent::Loaded(Box::new(snapshot)));
         changes::sync_view(&mut state);
-        state
+        Ok(state)
     }
 
     /// Installs the runtime wakeup hook so off-thread Git work schedules a frame.
@@ -196,7 +197,7 @@ impl State {
         let spawned = rune::task::spawn("hallmark-repo", move || {
             let event = changes::perform(Some(&backend), repo.as_ref(), &risk_config, action);
             sink.lock().unwrap_or_else(|e| e.into_inner()).push(event);
-            if let Some(waker) = waker.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            if let Some(waker) = &waker {
                 waker();
             }
         });

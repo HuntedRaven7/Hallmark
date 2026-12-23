@@ -5,7 +5,7 @@
 //! `hallmark_review::risk::RiskEngine` become [`AnnotationKind::Flag`] annotations on stable
 //! [`LineAnchor`]s so they appear in the gutter of the same diff rows.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
@@ -415,7 +415,7 @@ pub fn load_verify_config(root: &Path) -> Option<VerifyConfig> {
         return Some(config);
     }
     let detected = VerifyConfig::detect(root);
-    detected.validate().ok().filter(|c| !c.commands.is_empty())
+    (!detected.commands.is_empty() && detected.validate().is_ok()).then_some(detected)
 }
 
 /// Sync [`crate::State::diff_view`] with the combined outgoing diff and its risk annotations.
@@ -904,6 +904,7 @@ mod tests {
     use hallmark_git::status::Status;
     use hallmark_review::risk::{Anchor, FlagKind, RiskFlag, Severity};
     use hallmark_review::verify::{CommandOutcome, CommandResult, Verification, VerifyTarget};
+    use std::collections::HashSet;
 
     fn sample_diff() -> Diff {
         Diff {
