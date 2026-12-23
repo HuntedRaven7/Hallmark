@@ -1101,7 +1101,7 @@ fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::C
                         }),
                 );
             }
-            let dismiss_id = finding_id.clone();
+            let dismiss_id = finding.id.clone();
             actions = actions.child(
                 row()
                     .key(format!("agent-dismiss-{i}"))
