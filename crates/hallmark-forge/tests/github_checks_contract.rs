@@ -7,16 +7,14 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hallmark_core::{
-    CheckRequirement, CheckStatus, Diff, FileDiff, FileStatus, Hunk, LineKind, Remote,
-};
+use hallmark_core::{CheckStatus, Diff, FileDiff, FileStatus, Hunk, LineKind, Remote};
 use hallmark_forge::accounts::AccountId;
 use hallmark_forge::credentials::{
     ForgeCredentials, MemoryCredentialStore, NoopCredentialObserver, SecretToken,
 };
 use hallmark_forge::github::checks::{
-    AnnotationLevel, CheckFetchOptions, ChecksClient, LogOptions, LogRow, LogViewport,
-    SearchOptions,
+    AnnotationLevel, CheckFetchOptions, CheckRequirement, ChecksClient, LogOptions, LogRow,
+    LogViewport, SearchOptions,
 };
 use hallmark_forge::github::{GitHubConfig, GitHubProvider};
 use hallmark_forge::http::{ForgeHttpClient, HttpConfig, RetryPolicy};
@@ -226,7 +224,7 @@ async fn ci_logs_parse_ansi_steps_search_and_redact_secrets() {
     mount_all(&server).await;
     let client = client(&server);
 
-    let view = client
+    let mut view = client
         .ci_logs(
             &repo(),
             "7001",
