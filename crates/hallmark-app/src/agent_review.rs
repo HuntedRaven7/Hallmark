@@ -14,9 +14,7 @@ use std::path::{Component, Path, PathBuf};
 use hallmark_review::annotations::{
     AgentReviewMetadata, ChangeGroup, Finding, FindingLocation, FindingVerification, GroupBy,
 };
-use hallmark_review::verify::{
-    VerifyConfig, VerifyRequest, VerifyRunner, VerifyTarget, diff_digest,
-};
+use hallmark_review::verify::{VerifyRequest, VerifyRunner, VerifyTarget, diff_digest};
 use rune::tok::{self, space, type_};
 use rune::{Chord, ChordKey, ChordMod, Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
 use serde::{Deserialize, Serialize};
