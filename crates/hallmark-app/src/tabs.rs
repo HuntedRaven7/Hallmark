@@ -1186,8 +1186,9 @@ fn render_tab(s: &State, i: usize) -> El {
                 .color(accent),
         );
     }
+    let press_id = id.clone();
     let inner = focus_ring(inner, accent).on_press(move |st: &mut State, tx: &mut Tx| {
-        activate(st, tx, &id);
+        activate(st, tx, &press_id);
     });
 
     let mut cell = row()
@@ -1228,7 +1229,6 @@ fn render_tab(s: &State, i: usize) -> El {
             ));
     }
 
-    let drop_id = session.id.clone();
     cell.accepts_payload(|_: &State, p: &DragPayload| p.is::<TabDrag>())
         .on_payload_hover(move |st: &mut State, hover, _tx| {
             if hover.entered() {
