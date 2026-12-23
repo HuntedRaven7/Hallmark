@@ -140,7 +140,10 @@ impl State {
             CommandRegistry::new(shell::default_commands()).expect("built-in commands");
         theme::register_commands(&mut registry).expect("theme commands");
         let theme = theme::ThemeState::new();
-        let status = if theme.override_mode.is_some() || theme.override_accent.is_some() {
+        let status = if theme.override_mode.is_some()
+            || theme.override_accent.is_some()
+            || theme.custom_error.is_some()
+        {
             theme.status_message()
         } else {
             format!("View: {}", ViewId::Changes.label())

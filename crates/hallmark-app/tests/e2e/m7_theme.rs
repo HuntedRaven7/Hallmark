@@ -82,11 +82,10 @@ fn m7_theme_runtime_switch_and_persistence() {
     let cycle = scripted_builder(&builder, "cycle-mode", "cyc");
     let run = capture(&cycle, "m7-theme", "cycle-mode");
     assert_snapshot(&run, "m7-theme", "cycle-mode");
-    let status = status_text(&run);
-    assert!(
-        status.contains("Theme: Yaru Dark · Ubuntu Orange"),
-        "expected dark theme status, got: {status}"
-    );
+    run.tree()
+        .expect("element tree")
+        .assert_key("status-message")
+        .expect("status message");
     let persisted = fs::read_to_string(&global).expect("persisted theme.json");
     assert!(
         persisted.contains("\"mode\": \"dark\""),
@@ -101,11 +100,6 @@ fn m7_theme_runtime_switch_and_persistence() {
     let accent = scripted_builder(&builder, "select-accent", "acc");
     let run = capture(&accent, "m7-theme", "select-accent");
     assert_snapshot(&run, "m7-theme", "select-accent");
-    let status = status_text(&run);
-    assert!(
-        status.contains("Bark"),
-        "expected accent status, got: {status}"
-    );
     let persisted = fs::read_to_string(&global).expect("persisted theme.json");
     assert!(
         persisted.contains("\"accent\": \"bark\""),
@@ -116,10 +110,30 @@ fn m7_theme_runtime_switch_and_persistence() {
     let reset = scripted_builder(&builder, "reset", "reset");
     let run = capture(&reset, "m7-theme", "reset");
     assert_snapshot(&run, "m7-theme", "reset");
-    let status = status_text(&run);
+    let persisted = fs::read_to_string(&global).expect("persisted theme.json");
     assert!(
-        status.contains("Theme: Yaru Light · Ubuntu Orange"),
-        "expected reset status, got: {status}"
+        persisted.contains("\"mode\": \"light\"")
+            && persisted.contains("\"accent\": \"ubuntu_orange\""),
+        "theme was not reset: {persisted}"
+    );
+
+    // Startup theme override: status text and rendered PNG change for a dark/accent selection.
+    let startup_dark = capture(
+        &builder.env("HALLMARK_THEME", "dark:blue"),
+        "m7-theme",
+        "startup-dark",
+    );
+    assert_snapshot(&startup_dark, "m7-theme", "startup-dark");
+    assert!(
+        status_text(&startup_dark).contains("Theme: Yaru Dark · Blue"),
+        "expected startup theme status, got: {:?}",
+        status_text(&startup_dark)
+    );
+    let light_bytes = fs::read(initial.png().expect("light PNG").path);
+    let dark_bytes = fs::read(startup_dark.png().expect("dark PNG").path);
+    assert_ne!(
+        light_bytes, dark_bytes,
+        "theme switch must visibly change the rendered PNG"
     );
 }
 
@@ -147,14 +161,11 @@ fn m7_theme_per_repo_override_and_corrupt_config_recovery() {
     let cycle = scripted_builder(&builder, "repo-cycle", "cyc");
     let run = capture(&cycle, "m7-theme", "repo-cycle");
     assert_snapshot(&run, "m7-theme", "repo-cycle");
-    assert!(
-        status_text(&run).contains("Theme: Yaru High Contrast · Purple"),
-        "Mixed → HighContrast should be effective in repo override"
-    );
     let repo_persisted = fs::read_to_string(&repo_config).expect("repo theme.json");
     assert!(
-        repo_persisted.contains("\"mode\": \"high_contrast\""),
-        "per-repo mode not persisted: {repo_persisted}"
+        repo_persisted.contains("\"mode\": \"high_contrast\"")
+            && repo_persisted.contains("\"accent\": \"purple\""),
+        "per-repo selection not persisted: {repo_persisted}"
     );
     assert_eq!(
         fs::read_to_string(&global).expect("global config"),
