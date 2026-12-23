@@ -7,8 +7,9 @@ use rune::{
 };
 
 use crate::State;
+use crate::changes;
 use crate::command::{Command, CommandId, CommandRegistry, SearchHit};
-use crate::{diff_view, history};
+use crate::{diff_view, history, pre_push};
 
 /// The active view in the main pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +155,8 @@ pub fn default_commands() -> Vec<Command> {
     ];
     commands.extend(diff_view::commands());
     commands.extend(history::commands());
+    commands.extend(changes::commands());
+    commands.extend(pre_push::commands());
     commands
 }
 
@@ -163,8 +166,13 @@ pub fn set_view(s: &mut State, tx: &mut Tx, view: ViewId) {
         close_palette(s, tx);
     }
     s.view = view;
-    if view == ViewId::History {
-        s.history.sync_filters();
+    match view {
+        ViewId::Changes => changes::sync_view(s),
+        ViewId::Review => pre_push::sync_view(s),
+        ViewId::History => {
+            s.history.sync_filters();
+        }
+        ViewId::Keymap => {}
     }
     s.status = format!("View: {}", view.label());
 }
@@ -275,21 +283,33 @@ pub fn toggle_sidebar(s: &mut State, _: &mut Tx) {
 }
 
 pub fn next_hunk(s: &mut State, _: &mut Tx) {
-    if s.hunk_lines.is_empty() {
+    let count = s.diff_view.hunks().len();
+    if count == 0 {
         return;
     }
-    s.selected_hunk = (s.selected_hunk + 1).min(s.hunk_lines.len() - 1);
+    s.selected_hunk = (s.selected_hunk + 1).min(count - 1);
     s.diff_view.select_hunk(s.selected_hunk);
-    s.status = format!("Hunk {} of {}", s.selected_hunk + 1, s.hunk_lines.len());
+    sync_hunk_selection(s);
+    s.status = format!("Hunk {} of {}", s.selected_hunk + 1, count);
 }
 
 pub fn previous_hunk(s: &mut State, _: &mut Tx) {
-    if s.hunk_lines.is_empty() {
+    let count = s.diff_view.hunks().len();
+    if count == 0 {
         return;
     }
     s.selected_hunk = s.selected_hunk.saturating_sub(1);
     s.diff_view.select_hunk(s.selected_hunk);
-    s.status = format!("Hunk {} of {}", s.selected_hunk + 1, s.hunk_lines.len());
+    sync_hunk_selection(s);
+    s.status = format!("Hunk {} of {}", s.selected_hunk + 1, count);
+}
+
+fn sync_hunk_selection(s: &mut State) {
+    match s.view {
+        ViewId::Changes => s.changes.selected_line = s.diff_view.selected_anchor().cloned(),
+        ViewId::Review => s.pre_push.selected_hunk = s.selected_hunk,
+        _ => {}
+    }
 }
 
 /// Runs a command by id, recording a human-readable status for accessibility and tests.
@@ -297,10 +317,12 @@ pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
     let Some(command) = s.registry.get(id).copied() else {
         return;
     };
+    s.status_pinned = false;
     (command.run)(s, tx);
-    if !s.status.starts_with("Focus: ") {
+    if !s.status_pinned && !s.status.starts_with("Focus: ") {
         s.status = format!("Command: {}", command.title);
     }
+    s.status_pinned = false;
     s.last_command = Some(id);
 }
 
@@ -347,7 +369,23 @@ fn is_text_editing_key(ev: &KeyEvent) -> bool {
 
 /// The Rune app spec used by both the windowed binary and headless tooling.
 pub fn app_spec() -> AppSpec<State> {
-    AppSpec::new("Hallmark", (900.0, 640.0), State::default, view)
+    AppSpec {
+        setup: Some(|s, waker| s.set_waker(waker)),
+        poll: Some(poll),
+        ..AppSpec::new("Hallmark", (900.0, 640.0), State::default, view)
+    }
+}
+
+/// Per-frame callback draining off-thread repository events without performing any I/O.
+fn poll(s: &mut State, _dt: f64, _tx: &mut Tx) -> bool {
+    let events = s.take_events();
+    if events.is_empty() {
+        return false;
+    }
+    for event in events {
+        s.handle_event(event);
+    }
+    true
 }
 
 /// Builds the Hallmark app with the global command key handler.
@@ -355,9 +393,75 @@ pub fn app() -> App<State> {
     App::new(app_spec()).on_key_capture(on_key_capture)
 }
 
+/// Builds the initial state from `--hallmark-repo` / `HALLMARK_REPO` and optional
+/// `--hallmark-view` / `HALLMARK_VIEW` startup overrides.
+///
+/// Unknown Rune flags (including these) are ignored by Rune's headless tooling parser and passed
+/// through as extra app arguments, so headless E2E captures can open real fixture repositories.
+pub fn state_from_args() -> State {
+    let args: Vec<String> = std::env::args().collect();
+    let mut repo = std::env::var("HALLMARK_REPO").ok();
+    let mut view = std::env::var("HALLMARK_VIEW").ok();
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--hallmark-repo" => {
+                if let Some(value) = args.get(i + 1) {
+                    repo = Some(value.clone());
+                    i += 1;
+                }
+            }
+            "--hallmark-view" => {
+                if let Some(value) = args.get(i + 1) {
+                    view = Some(value.clone());
+                    i += 1;
+                }
+            }
+            other if other.starts_with("--hallmark-repo=") => {
+                repo = Some(other.trim_start_matches("--hallmark-repo=").to_owned());
+            }
+            other if other.starts_with("--hallmark-view=") => {
+                view = Some(other.trim_start_matches("--hallmark-view=").to_owned());
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    let mut state = match repo {
+        Some(path) => State::open_repo(Path::new(&path)).unwrap_or_else(|err| {
+            let mut fallback = State::default();
+            fallback.status = format!("Could not open repository: {err}");
+            fallback
+        }),
+        None => State::default(),
+    };
+    if let Some(view_name) = view.as_deref() {
+        state.view = match view_name {
+            "review" => ViewId::Review,
+            "history" => ViewId::History,
+            "keymap" => ViewId::Keymap,
+            _ => ViewId::Changes,
+        };
+    }
+    state.headless = args.iter().any(|arg| {
+        arg == "--snap"
+            || arg == "--tree"
+            || arg == "--script"
+            || arg.starts_with("--snap=")
+            || arg.starts_with("--tree=")
+            || arg.starts_with("--script=")
+    });
+    if state.view == ViewId::Review {
+        pre_push::sync_view(&mut state);
+    } else {
+        changes::sync_view(&mut state);
+    }
+    state
+}
+
 /// Launches the Rune app (or processes headless CLI flags such as `--snap`, `--tree`, `--script`).
 pub fn run() {
-    app().run();
+    app().with_state(state_from_args()).run();
 }
 
 /// Builds a headless runtime with the same key handler as the windowed app.
@@ -537,7 +641,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let main_body = match s.view {
         ViewId::Keymap => keymap_view(s, &t, accent),
         ViewId::History => history::view(s, cx),
-        ViewId::Changes | ViewId::Review => diff_view::view(s, cx),
+        ViewId::Changes => changes::view(s, cx),
+        ViewId::Review => pre_push::view(s, cx),
     };
 
     let main = col()
