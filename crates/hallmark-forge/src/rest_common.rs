@@ -85,8 +85,12 @@ pub(crate) async fn resolve_token(
         .async_store()
         .get_token(account.as_str().to_owned())
         .await
-        .map_err(|error| CoreError::Backend(format!("credential store error: {error}")))?
-        .ok_or_else(|| CoreError::Backend(format!("no token available for account {account}")))
+        .map_err(|error| CoreError::Backend(format!("{provider} credential store error: {error}")))?
+        .ok_or_else(|| {
+            CoreError::Backend(format!(
+                "{provider}: no token available for account {account}"
+            ))
+        })
 }
 
 /// Perform a JSON `GET` through the shared client, with conditional caching.
@@ -106,6 +110,7 @@ pub(crate) async fn get_json<T: serde::de::DeserializeOwned>(
 }
 
 /// Perform a JSON mutation through the shared client, bypassing the conditional cache.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn send_json<B: serde::Serialize, T: serde::de::DeserializeOwned>(
     provider: &'static str,
     http: &ForgeHttpClient,
@@ -329,13 +334,12 @@ pub(crate) fn parse_remote(remote: &Remote) -> Result<ParsedRemote> {
         .filter(|s| !s.is_empty())
         .map(percent_decode)
         .collect();
-    if let Some(last) = segments.last_mut() {
-        if let Some(stripped) = last
+    if let Some(last) = segments.last_mut()
+        && let Some(stripped) = last
             .strip_suffix(".git")
             .or_else(|| last.strip_suffix(".GIT"))
-        {
-            *last = stripped.to_owned();
-        }
+    {
+        *last = stripped.to_owned();
     }
     let segments: Vec<String> = segments
         .into_iter()
@@ -354,12 +358,13 @@ fn percent_decode(input: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Some(byte) = hex_pair(bytes[i + 1], bytes[i + 2]) {
-                out.push(byte);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Some(byte) = hex_pair(bytes[i + 1], bytes[i + 2])
+        {
+            out.push(byte);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;
@@ -467,18 +472,18 @@ pub(crate) fn parse_unified_diff(text: &str) -> Diff {
 
     impl Builder {
         fn finish_hunk(&mut self) {
-            if let Some(hunk) = self.current.take() {
-                if !hunk.raw.is_empty() {
-                    let pairs: Vec<(LineKind, &str)> = hunk
-                        .raw
-                        .iter()
-                        .map(|(kind, text)| (*kind, text.as_str()))
-                        .collect();
-                    let built =
-                        Hunk::from_parts(hunk.old_start, hunk.new_start, Some(hunk.header), &pairs);
-                    if built.validate().is_ok() {
-                        self.hunks.push(built);
-                    }
+            if let Some(hunk) = self.current.take()
+                && !hunk.raw.is_empty()
+            {
+                let pairs: Vec<(LineKind, &str)> = hunk
+                    .raw
+                    .iter()
+                    .map(|(kind, text)| (*kind, text.as_str()))
+                    .collect();
+                let built =
+                    Hunk::from_parts(hunk.old_start, hunk.new_start, Some(hunk.header), &pairs);
+                if built.validate().is_ok() {
+                    self.hunks.push(built);
                 }
             }
         }
@@ -553,12 +558,12 @@ pub(crate) fn parse_unified_diff(text: &str) -> Diff {
         if !saw_header && (line.starts_with("--- ") || line.starts_with("+++ ")) {
             saw_header = true;
         }
-        if line.starts_with("--- ") {
-            builder.old_path = strip_diff_prefix(line[4..].trim());
+        if let Some(rest) = line.strip_prefix("--- ") {
+            builder.old_path = strip_diff_prefix(rest.trim());
             continue;
         }
-        if line.starts_with("+++ ") {
-            builder.new_path = strip_diff_prefix(line[4..].trim());
+        if let Some(rest) = line.strip_prefix("+++ ") {
+            builder.new_path = strip_diff_prefix(rest.trim());
             continue;
         }
         if let Some(rest) = line.strip_prefix("new file mode ") {

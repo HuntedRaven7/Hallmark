@@ -377,16 +377,7 @@ impl ForgeProvider for GiteaFamilyProvider {
                 }
                 true
             })
-            .map(|pr| {
-                parse_pr(
-                    pr,
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Diff::default(),
-                    Vec::new(),
-                )
-            })
+            .map(|pr| parse_pr(pr, Vec::new(), Vec::new(), Vec::new(), Diff::default(), &[]))
             .collect();
         if let Some(limit) = filter.limit {
             out.truncate(limit);
@@ -403,17 +394,15 @@ impl ForgeProvider for GiteaFamilyProvider {
         let gh_repo = GiteaFamilyRepo::from_remote(repo)?;
         let token = self.token().await?;
 
+        let pr_path = gh_repo.api_path(&format!("pulls/{number}"));
+        let diff_path = gh_repo.api_path(&format!("pulls/{number}.diff"));
+        let issue_comments_path = gh_repo.api_path(&format!("issues/{number}/comments"));
+        let reviews_path = gh_repo.api_path(&format!("pulls/{number}/reviews"));
         let (pr, diff_resp, issue_comments, reviews) = tokio::try_join!(
-            self.get_json::<PrWire>(&gh_repo.api_path(&format!("pulls/{number}")), &token),
-            self.get_text(&gh_repo.api_path(&format!("pulls/{number}.diff")), &token),
-            self.get_json::<Vec<IssueCommentWire>>(
-                &gh_repo.api_path(&format!("issues/{number}/comments")),
-                &token
-            ),
-            self.get_json::<Vec<ReviewWire>>(
-                &gh_repo.api_path(&format!("pulls/{number}/reviews")),
-                &token
-            ),
+            self.get_json::<PrWire>(&pr_path, &token),
+            self.get_text(&diff_path, &token),
+            self.get_json::<Vec<IssueCommentWire>>(&issue_comments_path, &token),
+            self.get_json::<Vec<ReviewWire>>(&reviews_path, &token),
         )?;
         let review_comments = self
             .review_comments(&gh_repo, number, &reviews.body, &token)
@@ -447,15 +436,11 @@ impl ForgeProvider for GiteaFamilyProvider {
         )?;
         let gh_repo = GiteaFamilyRepo::from_remote(repo)?;
         let token = self.token().await?;
+        let issue_comments_path = gh_repo.api_path(&format!("issues/{number}/comments"));
+        let reviews_path = gh_repo.api_path(&format!("pulls/{number}/reviews"));
         let (issue_comments, reviews) = tokio::try_join!(
-            self.get_json::<Vec<IssueCommentWire>>(
-                &gh_repo.api_path(&format!("issues/{number}/comments")),
-                &token
-            ),
-            self.get_json::<Vec<ReviewWire>>(
-                &gh_repo.api_path(&format!("pulls/{number}/reviews")),
-                &token
-            ),
+            self.get_json::<Vec<IssueCommentWire>>(&issue_comments_path, &token),
+            self.get_json::<Vec<ReviewWire>>(&reviews_path, &token),
         )?;
         let review_comments = self
             .review_comments(&gh_repo, number, &reviews.body, &token)
@@ -526,7 +511,7 @@ impl ForgeProvider for GiteaFamilyProvider {
                 )
                 .await?
                 .body;
-            comments
+            let created = comments
                 .into_iter()
                 .rev()
                 .find(|c| c.body == comment.body && c.path == path)
@@ -541,7 +526,8 @@ impl ForgeProvider for GiteaFamilyProvider {
                     pull_request_review_id: Some(review.id),
                     diff_hunk: None,
                     commit_id: None,
-                })
+                });
+            review_comment_to_comment(&created)
         } else {
             let note: IssueCommentWire = self
                 .post_json::<_, IssueCommentWire>(
@@ -820,21 +806,25 @@ fn normalize_comments(
         });
     }
     for note in review_comments {
-        let (line, side) = review_comment_line(note.line_num, note.old_line_num);
-        out.push(Comment {
-            id: note.id.to_string(),
-            author: note.user.author(),
-            body: note.body.clone(),
-            created_at: parse_timestamp(&note.created_at).unwrap_or(0),
-            thread_id: note.pull_request_review_id.map(|id| id.to_string()),
-            path: (!note.path.is_empty()).then(|| note.path.clone()),
-            line,
-            side,
-            suggestion: None,
-            resolved: None,
-        });
+        out.push(review_comment_to_comment(note));
     }
     out
+}
+
+fn review_comment_to_comment(note: &ReviewCommentWire) -> Comment {
+    let (line, side) = review_comment_line(note.line_num, note.old_line_num);
+    Comment {
+        id: note.id.to_string(),
+        author: note.user.author(),
+        body: note.body.clone(),
+        created_at: parse_timestamp(&note.created_at).unwrap_or(0),
+        thread_id: note.pull_request_review_id.map(|id| id.to_string()),
+        path: (!note.path.is_empty()).then(|| note.path.clone()),
+        line,
+        side,
+        suggestion: None,
+        resolved: None,
+    }
 }
 
 fn status_to_check_run(status: &StatusWire) -> CheckRun {

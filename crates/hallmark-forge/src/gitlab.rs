@@ -23,7 +23,7 @@ use hallmark_core::{
 
 use crate::accounts::AccountId;
 use crate::credentials::ForgeCredentials;
-use crate::http::{CacheMode, ForgeHttpClient};
+use crate::http::{CacheMode, ForgeHttpClient, HttpResponse};
 use crate::rest_common::{
     AuthScheme, get_json, get_text, join_url, parse_check_status, parse_remote, parse_timestamp,
     parse_unified_diff, percent_encode_segment, post_empty, resolve_token, send_json, trim_base,
@@ -391,19 +391,13 @@ impl ForgeProvider for GitLabProvider {
         let project = GitLabProject::from_remote(repo)?;
         let token = self.token().await?;
 
+        let mr_path = project.api_path(&format!("merge_requests/{number}"));
+        let diffs_path = project.api_path(&format!("merge_requests/{number}/diffs"));
+        let discussions_path = project.api_path(&format!("merge_requests/{number}/discussions"));
         let (mr, diffs, discussions) = tokio::try_join!(
-            self.get_json::<MrWire>(
-                &project.api_path(&format!("merge_requests/{number}")),
-                &token
-            ),
-            self.get_json::<Vec<MrDiffWire>>(
-                &project.api_path(&format!("merge_requests/{number}/diffs")),
-                &token
-            ),
-            self.get_json::<Vec<DiscussionWire>>(
-                &project.api_path(&format!("merge_requests/{number}/discussions")),
-                &token
-            ),
+            self.get_json::<MrWire>(&mr_path, &token),
+            self.get_json::<Vec<MrDiffWire>>(&diffs_path, &token),
+            self.get_json::<Vec<DiscussionWire>>(&discussions_path, &token),
         )?;
         let checks = self.mr_checks(&project, &mr.body, &token).await?;
         let comments = normalize_discussions(&discussions.body);
@@ -509,7 +503,7 @@ impl ForgeProvider for GitLabProvider {
                 .notes
                 .into_iter()
                 .next()
-                .map(|note| normalize_note(&note, discussion.id.as_str(), &discussion.id))
+                .map(|note| normalize_note(&note, &discussion.id))
                 .ok_or_else(|| {
                     CoreError::Backend("GitLab discussion response contained no notes".to_owned())
                 });
@@ -526,7 +520,7 @@ impl ForgeProvider for GitLabProvider {
         };
 
         self.invalidate_mr_cache(&project, number);
-        Ok(normalize_note(&note, "", ""))
+        Ok(normalize_note(&note, ""))
     }
 
     async fn submit_review(
@@ -917,7 +911,7 @@ fn normalize_discussions(discussions: &[DiscussionWire]) -> Vec<Comment> {
     for discussion in discussions {
         for note in &discussion.notes {
             if !note.system {
-                comments.push(normalize_note(note, &discussion.id, &discussion.id));
+                comments.push(normalize_note(note, &discussion.id));
             }
         }
     }
@@ -929,7 +923,7 @@ fn normalize_discussions(discussions: &[DiscussionWire]) -> Vec<Comment> {
     comments
 }
 
-fn normalize_note(note: &NoteWire, thread_id: &str, discussion_id: &str) -> Comment {
+fn normalize_note(note: &NoteWire, thread_id: &str) -> Comment {
     let (path, line, side) = match &note.position {
         Some(pos) => {
             let path = if !pos.new_path.is_empty() {
@@ -998,7 +992,7 @@ pub async fn server_version(
     account: &AccountId,
 ) -> Result<String> {
     let token = resolve_token("gitlab", credentials, account).await?;
-    let response: serde_json::Value = get_json(
+    let response: HttpResponse<serde_json::Value> = get_json(
         "gitlab",
         http,
         config.api_url("version"),

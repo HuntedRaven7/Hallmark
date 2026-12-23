@@ -225,9 +225,9 @@ fn maps_pipeline_jobs_to_check_runs() {
     let jobs = vec![
         JobWire {
             id: 500,
-            name: "unit",
-            stage: "test",
-            status: "success",
+            name: "unit".to_owned(),
+            stage: "test".to_owned(),
+            status: "success".to_owned(),
             web_url: "https://gitlab.com/acme/widget/-/jobs/500".to_owned(),
             created_at: "2026-12-21T14:00:00Z".to_owned(),
             started_at: Some("2026-12-21T14:01:00Z".to_owned()),
@@ -236,17 +236,17 @@ fn maps_pipeline_jobs_to_check_runs() {
         },
         JobWire {
             id: 501,
-            name: "lint",
-            stage: "test",
-            status: "failed",
+            name: "lint".to_owned(),
+            stage: "test".to_owned(),
+            status: "failed".to_owned(),
             failure_reason: Some("script_failure".to_owned()),
             ..JobWire::default()
         },
         JobWire {
             id: 502,
-            name: "deploy",
-            stage: "release",
-            status: "canceled",
+            name: "deploy".to_owned(),
+            stage: "release".to_owned(),
+            status: "canceled".to_owned(),
             ..JobWire::default()
         },
     ];
