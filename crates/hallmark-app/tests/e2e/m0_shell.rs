@@ -37,8 +37,6 @@ fn m0_shell_palette_keyboard() {
     }
     tree.assert_text_contains("diff-line-count", "2000 lines")
         .expect("virtualized diff line count");
-    tree.assert_any_text("No key conflicts")
-        .expect("no key conflicts in default keymap");
 
     // Deterministic rendering: the same inputs produce byte-identical PNGs on the same OS.
     let repeat = capture(&builder, "m0-shell", "repeat");

@@ -75,7 +75,9 @@ fn m1_clone_open_switch() {
         .clone_remote(&remote, "checkout")
         .expect("clone remote");
     assert_eq!(checkout.branch().expect("branch"), "main");
-    assert_eq!(checkout.log().expect("log"), vec!["initial"]);
+    let log = checkout.log().expect("log");
+    assert_eq!(log.len(), 1);
+    assert!(log[0].ends_with("initial"), "unexpected log: {log:?}");
 
     // Open via HALLMARK_REPO.
     let via_env = capture(
@@ -212,6 +214,7 @@ fn m1_file_hunk_line_staging() {
         .expect("staging a file updates the PNG");
 
     // Stage one hunk of src/hunks.txt with alt+h.
+    repo.unstage_all().expect("reset index for hunk scenario");
     let staged_hunk = capture_script(
         &builder,
         "m1-staging",
@@ -234,6 +237,7 @@ fn m1_file_hunk_line_staging() {
         .expect("hunk stage status");
 
     // Stage a single line inside the remaining hunk (cmd+Down, tap line, alt+l).
+    repo.unstage_all().expect("reset index for line scenario");
     let staged_line = capture_script(
         &builder,
         "m1-staging",
@@ -252,6 +256,8 @@ fn m1_file_hunk_line_staging() {
     );
 
     // Unstage the hunk again via alt+1 (staged section) + alt+r.
+    repo.unstage_all()
+        .expect("reset index for unstage scenario");
     let unstaged_hunk = capture_script(
         &builder,
         "m1-staging",
@@ -319,10 +325,15 @@ fn m1_sync_ahead_behind() {
     repo.push("origin", "main").expect("push");
     repo.fetch("origin").expect("fetch after push");
     assert_eq!(repo.ahead_behind().expect("ahead/behind"), (0, 0));
+    let pushed_head = repo.head().expect("rebased head");
+    assert_ne!(
+        local_head, pushed_head,
+        "rebase should replay local commits"
+    );
     assert_eq!(
         remote_head(&remote),
-        local_head,
-        "remote head did not advance"
+        pushed_head,
+        "remote head did not advance to the rebased push"
     );
     assert!(
         repo.path().join("peer.txt").is_file(),
@@ -465,7 +476,7 @@ fn m1_history_side_by_side() {
     assert!(tree_text(&history).contains("feature: add feature.txt"));
     assert!(tree_text(&history).contains("merge"));
 
-    // Filter by message via cmd+f + typing, then open the selected commit diff with alt+Enter.
+    // Filter by message via cmd+f + typing.
     let filtered = capture_script(
         &repo_app(repo.path(), Some("history")),
         "m1-history-side-by-side",
@@ -480,7 +491,20 @@ fn m1_history_side_by_side() {
         .assert_text_contains("history-match-count", "1/4")
         .expect("message filter reduces matches");
     assert!(tree_text(&filtered).contains("feature: add feature.txt"));
-    filtered_tree
+
+    // alt+Enter on the filtered history opens the selected commit diff in Review view.
+    let opened = capture_script(
+        &repo_app(repo.path(), Some("history")),
+        "m1-history-side-by-side",
+        "history-open-commit",
+        "m1_history_open_commit.json",
+        90,
+        10,
+    );
+    assert_snapshot(&opened, "m1-history-side-by-side", "history-open-commit");
+    opened
+        .tree()
+        .expect("opened tree")
         .assert_text("view-title", "Review")
         .expect("alt+Enter opens commit diff");
 
@@ -620,7 +644,7 @@ fn m1_plain_language_undo() {
     discarded
         .tree()
         .expect("discard tree")
-        .assert_text_contains("view-status", "Discarded a.txt")
+        .assert_text_contains("view-status", "Discard changes to a.txt")
         .expect("plain-language discard status");
     assert!(
         hallmark_app::changes::latest_undo_snapshot(&repo.git_dir().expect("git dir")).is_some(),
@@ -722,7 +746,11 @@ fn m1_pre_push_review_risk_verify() {
     assert_eq!(
         remote_head(&remote),
         outgoing,
-        "push reached the bare remote"
+        "push reached the bare remote; status: {:?}",
+        pushed
+            .tree()
+            .expect("pushed tree")
+            .text_for_key("view-status")
     );
     pushed
         .tree()

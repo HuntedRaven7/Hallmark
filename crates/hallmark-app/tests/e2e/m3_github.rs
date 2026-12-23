@@ -200,9 +200,7 @@ async fn m3_github_inbox_pr_detail_checkout_comments_ci_since_review() {
     main_repo
         .write_text("src/cache.rs", "base cache\nif-none-match fix\n")
         .expect("PR patch");
-    main_repo
-        .commit_all("Fix conditional request caching")
-        .expect("PR commit");
+    main_repo.commit_all("Fix ETag caching").expect("PR commit");
     main_repo.checkout("main").expect("back to main");
 
     let worktree = main_repo
@@ -237,7 +235,7 @@ async fn m3_github_inbox_pr_detail_checkout_comments_ci_since_review() {
     let tree = checked_out.tree().expect("PR worktree tree");
     tree.assert_key("history-viewport").expect("history view");
     assert!(
-        tree_text(&checked_out).contains("Fix conditional request caching"),
+        tree_text(&checked_out).contains("Fix ETag caching"),
         "PR commit missing from checked-out worktree"
     );
     assert_png_diff(&before.snap_path, &checked_out.snap_path)

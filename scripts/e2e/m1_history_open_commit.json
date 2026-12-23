@@ -1,0 +1,5 @@
+[
+  {"t": 0.10, "type": "key", "name": "f", "cmd": true},
+  {"t": 0.20, "type": "type", "text": "add feature.txt"},
+  {"t": 0.50, "type": "key", "name": "Enter", "alt": true}
+]

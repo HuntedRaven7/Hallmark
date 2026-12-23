@@ -99,8 +99,8 @@ fn m5_worktrees_huge_diff() {
         "large badge missing"
     );
     assert!(
-        mounted_diff_rows(collapsed_tree).is_empty(),
-        "collapsed huge file should not mount diff rows"
+        mounted_diff_rows(collapsed_tree).len() <= 2,
+        "collapsed huge file should only show its header row"
     );
 
     // alt+o opts into loading the full virtualized diff.

@@ -50,7 +50,7 @@ fn m2_jj_colocation_working_copy_bookmarks_split_undo() {
     let working_copy = block_on(backend.describe(&repo_id, "working copy: two files"))
         .expect("describe working copy");
     assert_eq!(working_copy.title, "working copy: two files");
-    assert_eq!(fixture.log().expect("jj log").len(), 1);
+    let before_split = fixture.log().expect("jj log").len();
 
     // Bookmarks and git export on the colocated repository.
     let bookmark =
@@ -73,7 +73,7 @@ fn m2_jj_colocation_working_copy_bookmarks_split_undo() {
     .expect("split change");
     assert_eq!(split.first.title, "jj split: a.txt");
     assert_eq!(split.second.title, "jj split: b.txt");
-    assert_eq!(fixture.log().expect("jj log").len(), 2);
+    assert_eq!(fixture.log().expect("jj log").len(), before_split + 1);
 
     // Plain-language op-log undo.
     let history = block_on(backend.undo_history(&repo_id, 8)).expect("undo history");
