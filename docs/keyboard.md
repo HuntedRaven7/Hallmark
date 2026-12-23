@@ -52,6 +52,7 @@ Commands are grouped by category in registration order.
 | Go to Changes | `mod+1` | `⌘1` | `Ctrl+1` | `view.changes` |
 | Go to Review | `mod+2` | `⌘2` | `Ctrl+2` | `view.review` |
 | Go to History | `mod+3` | `⌘3` | `Ctrl+3` | `view.history` |
+| Go to Worktrees | `mod+4` | `⌘4` | `Ctrl+4` | `view.worktrees` |
 | Show keybindings | `mod+k` | `⌘K` | `Ctrl+K` | `view.keymap` |
 
 ## Diff
@@ -77,6 +78,17 @@ Commands are grouped by category in registration order.
 | Next commit in history | `alt+down` | `⌥↓` | `Alt+↓` | `history.next_commit` |
 | Previous commit in history | `alt+up` | `⌥↑` | `Alt+↑` | `history.previous_commit` |
 | Open selected commit diff | `alt+enter` | `⌥↩` | `Alt+Enter` | `history.open_commit` |
+| Toggle drag mode (Reorder / Squash) | `alt+shift+m` | `⌥⇧M` | `Alt+Shift+M` | `reorder.mode` |
+| Preview moving commit up | `alt+shift+up` | `⌥⇧↑` | `Alt+Shift+↑` | `reorder.move_up` |
+| Preview moving commit down | `alt+shift+down` | `⌥⇧↓` | `Alt+Shift+↓` | `reorder.move_down` |
+| Preview squash with previous commit | `alt+shift+s` | `⌥⇧S` | `Alt+Shift+S` | `reorder.squash` |
+| Confirm rewriting published history | `alt+shift+c` | `⌥⇧C` | `Alt+Shift+C` | `reorder.confirm_published` |
+| Apply previewed history operation | `alt+shift+enter` | `⌥⇧↩` | `Alt+Shift+Enter` | `reorder.apply` |
+| Cancel preview or abort operation | `alt+shift+x` | `⌥⇧X` | `Alt+Shift+X` | `reorder.abort` |
+| Undo last history rewrite | `alt+shift+z` | `⌥⇧Z` | `Alt+Shift+Z` | `reorder.undo` |
+| Toggle commit for multi-commit cherry-pick | `alt+shift+t` | `⌥⇧T` | `Alt+Shift+T` | `cherry.toggle_selection` |
+| Next cherry-pick target branch | `alt+shift+b` | `⌥⇧B` | `Alt+Shift+B` | `cherry.cycle_target` |
+| Preview cherry-pick onto target branch | `alt+shift+p` | `⌥⇧P` | `Alt+Shift+P` | `cherry.preview` |
 
 ## Changes
 
@@ -109,6 +121,19 @@ Commands are grouped by category in registration order.
 | Suppress first risk flag with reason | `alt+x` | `⌥X` | `Alt+X` | `review.suppress_flag` |
 | Run configured verification | `mod+shift+v` | `⇧⌘V` | `Ctrl+Shift+V` | `review.run_verify` |
 | Push reviewed commits | `mod+shift+p` | `⇧⌘P` | `Ctrl+Shift+P` | `review.push` |
+
+## Worktrees
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Refresh worktree dashboard | `alt+shift+f` | `⌥⇧F` | `Alt+Shift+F` | `worktree.refresh` |
+| Next worktree | `alt+shift+j` | `⌥⇧J` | `Alt+Shift+J` | `worktree.next` |
+| Previous worktree | `alt+shift+k` | `⌥⇧K` | `Alt+Shift+K` | `worktree.previous` |
+| Open / switch to selected worktree | `alt+shift+o` | `⌥⇧O` | `Alt+Shift+O` | `worktree.switch` |
+| Create worktree from dashboard inputs | `alt+shift+w` | `⌥⇧W` | `Alt+Shift+W` | `worktree.create` |
+| Remove selected worktree | `alt+shift+d` | `⌥⇧D` | `Alt+Shift+D` | `worktree.remove` |
+| Confirm force removal of dirty worktree | `alt+shift+y` | `⌥⇧Y` | `Alt+Shift+Y` | `worktree.confirm_remove` |
+| Cancel pending worktree removal | `alt+shift+n` | `⌥⇧N` | `Alt+Shift+N` | `worktree.cancel_remove` |
 
 ## Agent Review
 
