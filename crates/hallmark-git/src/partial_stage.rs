@@ -500,12 +500,11 @@ fn parse_diff(data: &[u8]) -> Vec<RawFileDiff> {
             current_hunk = None;
             // Fallback path for header-only diffs (mode changes, empty new/deleted
             // files, binary patches) that have no `---` / `+++` lines.
-            let path = line_without_eol(&raw)
-                .strip_prefix(b"diff --git a/")
-                .and_then(|rest| rest.rsplit_once(b" b/"))
-                .map_or(String::new(), |(_, dest)| {
-                    String::from_utf8_lossy(dest).into_owned()
-                });
+            let path = std::str::from_utf8(line_without_eol(&raw))
+                .ok()
+                .and_then(|line| line.strip_prefix("diff --git a/"))
+                .and_then(|rest| rest.rsplit_once(" b/"))
+                .map_or(String::new(), |(_, dest)| dest.to_owned());
             files.push(RawFileDiff {
                 path,
                 header: vec![raw],
