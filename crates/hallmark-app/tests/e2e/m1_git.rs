@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use hallmark_core::VcsBackend;
 use hallmark_git::{GitBackend, process::block_on, stash::AutoStashOptions};
 use hallmark_test::git::{GitFixture, GitRepo, MergeOutcome};
 use hallmark_test::headless::{assert_png_diff, assert_png_eq};
