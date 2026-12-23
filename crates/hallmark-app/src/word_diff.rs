@@ -443,12 +443,12 @@ mod tests {
     #[test]
     fn word_highlights_use_semantic_token_colors() {
         let palette = WordDiffPalette::yaru_dark();
-        let ranges = [12..13];
+        let ranges = [12..13, 20..21];
         let add = palette.word_highlights(&ranges, '+');
-        assert_eq!(add.len(), 1);
+        assert_eq!(add.len(), 2);
         assert_eq!(palette.word_highlight_color('+'), palette.diff_add_word_bg);
         let remove = palette.word_highlights(&ranges, '-');
-        assert_eq!(remove.len(), 1);
+        assert_eq!(remove.len(), 2);
         assert_eq!(
             palette.word_highlight_color('-'),
             palette.diff_remove_word_bg
