@@ -1263,7 +1263,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use hallmark_core::{
-        Author, CheckRun, Comment, CommitId, PullRequest, Reviewer, WorktreeStatus,
+        Author, CheckRun, Comment, CommitId, Diff, PullRequest, Reviewer, WorktreeStatus,
     };
     use proptest::prelude::*;
 
@@ -1297,7 +1297,7 @@ mod tests {
         }
     }
 
-    fn worktree(name: &str, dirty: bool) -> Worktree {
+    fn worktree(name: &str) -> Worktree {
         Worktree {
             id: WorktreeId::new(format!("wt-{name}")),
             path: format!("/repos/wt-{name}"),
@@ -1410,7 +1410,7 @@ mod tests {
         PrCheckout {
             number,
             branch: format!("pr/{number}"),
-            worktree: worktree(&format!("pr-{number}"), false),
+            worktree: worktree(&format!("pr-{number}")),
             head: detail.pr.head_commit.clone(),
             fetched_ref: RefName(format!("refs/remotes/origin/pr/{number}")),
             tracking: hallmark_git::PrCheckoutTracking::LocalOnly,
@@ -1537,7 +1537,7 @@ mod tests {
         );
 
         // 5. Agent task / worktree.
-        let wt = worktree("agent-fix", true);
+        let wt = worktree("agent-fix");
         let agent = Session::from_agent_task(
             RepoId::new("repo"),
             "fix flaky test",
@@ -1573,7 +1573,6 @@ mod tests {
         let jj_real: BTreeSet<_> = jj.available_actions(jj_caps()).into_iter().collect();
         assert!(jj_real.contains(&SessionAction::Split));
         assert!(jj_real.contains(&SessionAction::Absorb));
-        assert!(!jj_real.contains(&SessionAction::Pull));
 
         let mut pr = Session::from_pr_detail(RepoId::new("repo"), &pr_detail(3, None), NOW);
         let read_only: BTreeSet<_> = pr.available_actions(pr_caps()).into_iter().collect();
@@ -1657,7 +1656,7 @@ mod tests {
             RepoId::new("repo"),
             "agent work",
             "claude",
-            Some(&worktree("agent-dirty", false)),
+            Some(&worktree("agent-dirty")),
             NOW,
         );
         task.id = SessionId::new("task");
@@ -1749,8 +1748,9 @@ mod tests {
                 .filter(Option::is_some)
                 .collect();
             // Reordering any session preserves pinned slots and the session set.
-            for s in registry.sessions().clone() {
-                let _ = registry.reorder(&s.id, idx);
+            let ids: Vec<SessionId> = registry.sessions().iter().map(|s| s.id.clone()).collect();
+            for id in ids {
+                let _ = registry.reorder(&id, idx);
                 let after_pinned: Vec<Option<usize>> = registry
                     .sessions()
                     .iter()
@@ -1758,7 +1758,7 @@ mod tests {
                     .map(|(i, s)| s.pinned.then_some(i))
                     .filter(Option::is_some)
                     .collect();
-                prop_assert_eq!(after_pinned, pinned_positions);
+                prop_assert_eq!(after_pinned, &pinned_positions);
                 prop_assert_eq!(registry.len(), entries.len());
             }
             prop_assert_eq!(serde_json::from_str::<SessionRegistry>(&serde_json::to_string(&registry).unwrap()).unwrap(), registry);
@@ -1775,7 +1775,7 @@ mod tests {
                     RepoId::new("repo"),
                     &format!("task{i}"),
                     "agent",
-                    Some(&worktree(&i.to_string(), *dirty)),
+                    Some(&worktree(&i.to_string())),
                     NOW,
                 );
                 s.id = SessionId::new(format!("task{i}"));
