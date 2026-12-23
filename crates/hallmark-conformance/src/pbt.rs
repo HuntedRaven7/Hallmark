@@ -125,13 +125,15 @@ pub fn text_edit() -> impl Strategy<Value = TextEdit> {
         .prop_filter("hunk must contain at least one line", |edit| {
             !edit.hunk.lines.is_empty()
         })
-        // `Hunk::apply_to_text` joins lines with LF without a trailing LF, so
-        // `""` is ambiguous between zero lines and one empty line with a final
-        // newline. Exclude single-empty-line sides from text-level properties;
-        // line-level properties still cover them via `apply_to_lines`.
-        .prop_filter("single empty side is ambiguous for apply_to_text", |edit| {
-            !((edit.old_lines.len() == 1 && edit.old_lines[0].is_empty())
-                || (edit.new_lines.len() == 1 && edit.new_lines[0].is_empty()))
+        // `Hunk::apply_to_text` treats `""` as zero lines, whereas a trailing LF
+        // requires a final empty element in `split('\n')`. Exclude empty sides
+        // and single-empty-line sides from text-level properties; line-level
+        // properties and real Git staging still cover those edge cases.
+        .prop_filter("empty side is ambiguous for apply_to_text", |edit| {
+            !edit.old.is_empty()
+                && !edit.new.is_empty()
+                && !((edit.old_lines.len() == 1 && edit.old_lines[0].is_empty())
+                    || (edit.new_lines.len() == 1 && edit.new_lines[0].is_empty()))
         })
 }
 
