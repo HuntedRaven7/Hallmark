@@ -125,7 +125,7 @@ fn commit_amend_signoff_hooks_signing_and_editor() {
                 fs::read_to_string(repo.path().join("staged.txt")).unwrap(),
                 "staged v4\n"
             );
-            assert_eq!(
+            assert!(
                 backend
                     .commit_with(
                         &id,
@@ -134,7 +134,6 @@ fn commit_amend_signoff_hooks_signing_and_editor() {
                     )
                     .await
                     .is_err(),
-                true,
                 "hook should still reject"
             );
             fs::remove_file(&hook).expect("remove hook");
@@ -285,12 +284,12 @@ fn fetch_pull_strategies_ahead_behind_and_force_with_lease() {
             .await
             .expect("diverged status");
         assert_eq!((diverged.ahead, diverged.behind), (1, 1));
-        assert!(matches!(
+        assert!(
             backend
                 .pull(&id_b, "origin", Some("main"), PullStrategy::FastForwardOnly)
-                .await,
-            Err(_)
-        ));
+                .await
+                .is_err()
+        );
         backend
             .pull(&id_b, "origin", Some("main"), PullStrategy::Rebase)
             .await
