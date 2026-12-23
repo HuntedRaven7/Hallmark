@@ -1,20 +1,31 @@
 //! Hallmark's Rune UI: app shell, command palette, keyboard model, and virtualized diff viewer.
 //!
-//! The M0 spike's 2,000-line generated unified diff remains the main pane's content, so CI can
-//! verify GPU text rendering, large-buffer scrolling, PNG snapshots and element-tree dumps
-//! without a display server. On top of it sits the shell: command registry, configurable keymap,
-//! fuzzy command palette, keyboard focus navigation, and accessible roles/labels.
+//! The M0 spike's 2,000-line generated unified diff remains the main pane's content when no
+//! repository is open, so CI can verify GPU text rendering, large-buffer scrolling, PNG snapshots
+//! and element-tree dumps without a display server. Once a repository is opened, the Changes view
+//! (#16) and Pre-push review view (#28) share [`diff_view`] while adding their own state and
+//! command groups.
 
 #![forbid(unsafe_code)]
 
+pub mod changes;
 pub mod command;
 pub mod diff_view;
 pub mod history;
+pub mod pre_push;
 pub mod shell;
 pub mod syntax;
 pub mod word_diff;
 
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
 use command::{CommandId, CommandRegistry};
+use hallmark_core::{RepoId, VcsBackend};
+use hallmark_git::GitBackend;
+use hallmark_git::process::block_on;
+use hallmark_review::risk::RiskConfig;
+use rune::Waker;
 use shell::{PaletteState, ViewId};
 
 pub use shell::{app, app_spec, headless_runtime, run};
@@ -42,6 +53,23 @@ pub struct State {
     pub registry: CommandRegistry,
     pub status: String,
     pub last_command: Option<CommandId>,
+    /// Changes view state (#16).
+    pub changes: changes::ChangesState,
+    /// Pre-push review view state (#28).
+    pub pre_push: pre_push::PrePushState,
+    /// Active Git backend, when a real repository is open.
+    pub backend: Option<Arc<GitBackend>>,
+    pub repo_id: Option<RepoId>,
+    /// Plain-language status applied once the next repository refresh finishes.
+    pub pending_status: Option<String>,
+    /// Set by handlers that supply their own status text so `shell::execute` keeps it.
+    pub status_pinned: bool,
+    /// Wakeup hook installed by `AppSpec::setup` for off-thread work.
+    pub waker: Option<Waker>,
+    /// Events emitted by off-thread repository tasks.
+    pub events: Arc<Mutex<Vec<changes::RepoEvent>>>,
+    /// Headless E2E runs perform repository work synchronously so captures are deterministic.
+    pub headless: bool,
 }
 
 impl Default for State {
@@ -92,6 +120,136 @@ impl State {
             registry: CommandRegistry::new(shell::default_commands()).expect("built-in commands"),
             status: format!("View: {}", ViewId::Changes.label()),
             last_command: None,
+            changes: changes::ChangesState::new(),
+            pre_push: pre_push::PrePushState::new(),
+            backend: None,
+            repo_id: None,
+            pending_status: None,
+            status_pinned: false,
+            waker: None,
+            events: Arc::new(Mutex::new(Vec::new())),
+            headless: false,
+        }
+    }
+
+    /// Opens a real Git repository at `path` and loads its status, diffs and outgoing review.
+    ///
+    /// Called once at startup (never in a frame), so the blocking reads and the initial verify
+    /// command happen before the first frame is rendered.
+    pub fn open_repo(path: &Path) -> Result<Self, String> {
+        let backend = Arc::new(GitBackend::new());
+        let repo = block_on(backend.open(path)).map_err(|e| e.to_string())?;
+        let snapshot = changes::load_snapshot(&backend, &repo.id, &RiskConfig::default())
+            .map_err(|e| e.to_string())?;
+        let mut state = Self::new(0);
+        state.title = format!("Hallmark — {}", repo.name);
+        state.backend = Some(Arc::clone(&backend));
+        state.repo_id = Some(repo.id.clone());
+        state.changes.repo_root = Some(PathBuf::from(&repo.root));
+        state.changes.capabilities = Some(backend.capabilities());
+        state.history =
+            history::HistoryState::from_repo(path, hallmark_git::history::LoadOptions::default())
+                .unwrap_or_else(|_| history::HistoryState::new(0));
+        state.pending_status = Some(format!("Opened {}", repo.name));
+        state.handle_event(changes::RepoEvent::Loaded(Box::new(snapshot)));
+        changes::sync_view(&mut state);
+        Ok(state)
+    }
+
+    /// Installs the runtime wakeup hook so off-thread Git work schedules a frame.
+    pub fn set_waker(&mut self, waker: Waker) {
+        self.waker = Some(waker);
+    }
+
+    /// Sets a custom status message that the shell's command executor will not overwrite.
+    pub fn set_status(&mut self, message: impl Into<String>) {
+        self.status = message.into();
+        self.status_pinned = true;
+    }
+
+    /// Drains events emitted by off-thread repository tasks.
+    pub fn take_events(&mut self) -> Vec<changes::RepoEvent> {
+        let mut events = self.events.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *events)
+    }
+
+    /// Queues a repository operation on Rune's task pool, or executes it synchronously in
+    /// headless E2E mode for deterministic snapshots.
+    pub fn dispatch(&mut self, action: changes::RepoAction) {
+        if self.headless {
+            let event = changes::perform(
+                self.backend.as_ref(),
+                self.repo_id.as_ref(),
+                &self.pre_push.risk_config,
+                action,
+            );
+            self.handle_event(event);
+            return;
+        }
+        let Some(backend) = self.backend.clone() else {
+            self.handle_event(changes::RepoEvent::Error("No repository open".to_owned()));
+            return;
+        };
+        let repo = self.repo_id.clone();
+        let risk_config = self.pre_push.risk_config.clone();
+        let sink = Arc::clone(&self.events);
+        let waker = self.waker.clone();
+        let spawned = rune::task::spawn("hallmark-repo", move || {
+            let event = changes::perform(Some(&backend), repo.as_ref(), &risk_config, action);
+            sink.lock().unwrap_or_else(|e| e.into_inner()).push(event);
+            if let Some(waker) = &waker {
+                waker();
+            }
+        });
+        if spawned.is_err() {
+            self.handle_event(changes::RepoEvent::Error(
+                "Could not start background repository task".to_owned(),
+            ));
+        }
+    }
+
+    /// Applies one off-thread repository event to both views and the shared diff viewer.
+    pub fn handle_event(&mut self, event: changes::RepoEvent) {
+        match event {
+            changes::RepoEvent::Loaded(snapshot) => {
+                self.changes.apply_snapshot(&snapshot);
+                self.pre_push.apply_snapshot(&snapshot);
+                if self.view == ViewId::Review {
+                    pre_push::sync_view(self);
+                } else {
+                    changes::sync_view(self);
+                }
+                let message = self
+                    .pending_status
+                    .take()
+                    .unwrap_or_else(|| format!("Loaded {} change(s)", self.changes.entries.len()));
+                self.set_status(message);
+                self.changes.last_error = None;
+                self.pre_push.last_error = None;
+            }
+            changes::RepoEvent::Action(message) => {
+                self.pending_status = Some(message.clone());
+                self.set_status(message);
+                self.dispatch(changes::RepoAction::Refresh);
+            }
+            changes::RepoEvent::Discard(snapshot) => {
+                self.changes.undo_stack.push(snapshot.clone());
+                let message = format!("Discarded {} — press alt+z to undo", snapshot.description);
+                self.pending_status = Some(message.clone());
+                self.set_status(message);
+                self.dispatch(changes::RepoAction::Refresh);
+            }
+            changes::RepoEvent::Verified(verification) => {
+                self.pending_status = None;
+                self.set_status(format!("Verify: {:?}", verification.status));
+                pre_push::record_verification(self, verification);
+            }
+            changes::RepoEvent::Error(err) => {
+                self.pending_status = None;
+                self.changes.last_error = Some(err.clone());
+                self.pre_push.last_error = Some(err.clone());
+                self.set_status(err);
+            }
         }
     }
 }

@@ -63,6 +63,22 @@ pub fn diff_args(staged: bool) -> Vec<&'static str> {
     args
 }
 
+/// Validate a commit-ish rev before passing it to `git diff` as an explicit argument.
+fn validate_rev(rev: &str) -> Result<()> {
+    if rev.is_empty()
+        || rev.len() > 256
+        || rev.starts_with('-')
+        || rev.contains("..")
+        || rev.contains(['\0', ' ', '\t', '\r', '\n', ';', '|', '&', '$', '`'])
+        || !rev
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | '^' | '~'))
+    {
+        return Err(GitError::backend(format!("invalid revision {rev:?}")));
+    }
+    Ok(())
+}
+
 /// Arguments passed to `git apply` when applying a synthesized index patch.
 const APPLY_ARGS: &[&str] = &[
     "apply",
@@ -106,6 +122,24 @@ impl PartialStaging {
         let out = self
             .pool
             .submit(CommandSpec::git(diff_args(true), repo_root)?)?
+            .await?;
+        Ok(into_core_diff(parse_diff(&out.stdout)))
+    }
+
+    /// Compute a normalized diff between two commit-ish revs (`from..to`) without
+    /// touching the index or working tree.
+    ///
+    /// Used by the pre-push review view to render the combined diff of all outgoing
+    /// commits. Neither rev may start with `-` or contain shell metacharacters; the
+    /// range is passed as a single explicit argument to `git diff`.
+    pub async fn diff_range(&self, repo_root: &Path, from: &str, to: &str) -> Result<Diff> {
+        validate_rev(from)?;
+        validate_rev(to)?;
+        let mut args: Vec<String> = diff_args(false).into_iter().map(str::to_owned).collect();
+        args.push(format!("{from}..{to}"));
+        let out = self
+            .pool
+            .submit(CommandSpec::git(args, repo_root)?)?
             .await?;
         Ok(into_core_diff(parse_diff(&out.stdout)))
     }
@@ -948,6 +982,18 @@ mod tests {
                 .expect("utf8")
                 .contains("@@ -0,0 +1,1 @@\n+\n")
         );
+    }
+
+    #[test]
+    fn validate_rev_rejects_unsafe_revisions() {
+        assert!(validate_rev("HEAD").is_ok());
+        assert!(validate_rev("origin/main").is_ok());
+        assert!(validate_rev("HEAD~3").is_ok());
+        assert!(validate_rev("abc1234").is_ok());
+        assert!(validate_rev("").is_err());
+        assert!(validate_rev("--help").is_err());
+        assert!(validate_rev("main..HEAD").is_err());
+        assert!(validate_rev("HEAD;rm").is_err());
     }
 
     #[test]

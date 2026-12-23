@@ -14,7 +14,9 @@ path = "src/main.rs"
 [dependencies]
 hallmark-core.workspace = true
 hallmark-git.workspace = true
+hallmark-review.workspace = true
 rune.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 hallmark-test.workspace = true

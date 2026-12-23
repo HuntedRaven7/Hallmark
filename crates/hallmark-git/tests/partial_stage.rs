@@ -885,3 +885,31 @@ proptest! {
         prop_assert_eq!(index_blob(&repo, "f.txt"), Some(base.into_bytes()));
     }
 }
+
+#[test]
+fn diff_range_combines_outgoing_commits_without_touching_index() {
+    let fixture = GitFixture::new().expect("fixture");
+    let repo = fixture.init("outgoing-range").expect("init");
+    repo.write_text("a.txt", "base\n").expect("write");
+    repo.commit_all("base").expect("commit");
+    let base = repo.head().expect("base oid");
+
+    repo.write_text("a.txt", "one\n").expect("write");
+    repo.commit_all("first").expect("commit");
+    repo.write_text("b.txt", "two\n").expect("write");
+    repo.commit_all("second").expect("commit");
+
+    let backend = GitBackend::new();
+    let id = block_on(backend.open(repo.path())).expect("open").id;
+    let diff = block_on(
+        backend
+            .partial_staging()
+            .diff_range(repo.path(), &base, "HEAD"),
+    )
+    .expect("combined diff");
+    diff.validate().expect("valid diff");
+    assert_eq!(diff.files.len(), 2);
+    assert!(diff.file("a.txt").is_some());
+    assert!(diff.file("b.txt").is_some());
+    assert!(block_on(backend.status(&id)).expect("status").is_clean());
+}
