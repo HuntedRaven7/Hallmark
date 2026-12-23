@@ -200,6 +200,10 @@ proptest! {
     fn hunk_patch_and_inverse_round_trip(edit in pbt::text_edit()) {
         prop_assert!(edit.hunk.validate().is_ok());
         prop_assert_eq!(
+            &edit.hunk.apply_to_lines(&edit.old_lines).expect("apply hunk lines"),
+            &edit.new_lines
+        );
+        prop_assert_eq!(
             &edit.hunk.apply_to_text(&edit.old).expect("apply hunk"),
             &edit.new
         );
@@ -243,6 +247,11 @@ proptest! {
         prop_assert!(hunk.validate().is_ok());
         let old_lines: Vec<String> = hunk.old_lines().into_iter().map(str::to_owned).collect();
         let new_lines: Vec<String> = hunk.new_lines().into_iter().map(str::to_owned).collect();
+        prop_assume!(
+            !(old_lines.len() == 1 && old_lines[0].is_empty())
+                && !(new_lines.len() == 1 && new_lines[0].is_empty()),
+            "single empty line is ambiguous for apply_to_text"
+        );
         let old = pbt::render_content(&old_lines, spec.line_ending, spec.no_newline_at_eof);
         let new = pbt::render_content(&new_lines, spec.line_ending, spec.no_newline_at_eof);
         if !old_lines.is_empty() || !new_lines.is_empty() {
