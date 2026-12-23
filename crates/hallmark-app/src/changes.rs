@@ -1289,8 +1289,22 @@ mod tests {
     use hallmark_git::status::StatusEntry;
 
     fn file(path: &str, status: FileStatus, lines: usize) -> FileDiff {
-        let raw: Vec<(LineKind, String)> = (0..lines)
-            .map(|i| (LineKind::Added, format!("line {i}\n")))
+        let is_deleted = status == FileStatus::Deleted;
+        let is_added = matches!(status, FileStatus::Added | FileStatus::Untracked);
+        let kind = if is_deleted {
+            LineKind::Removed
+        } else if is_added {
+            LineKind::Added
+        } else {
+            LineKind::Context
+        };
+        let diff_lines: Vec<DiffLine> = (0..lines)
+            .map(|i| DiffLine {
+                kind,
+                text: format!("line {i}\n"),
+                old_line: if is_added { None } else { Some(i as u64 + 1) },
+                new_line: if is_deleted { None } else { Some(i as u64 + 1) },
+            })
             .collect();
         FileDiff {
             path: path.to_owned(),
@@ -1303,18 +1317,10 @@ mod tests {
                 Vec::new()
             } else {
                 vec![hallmark_core::Hunk {
-                    old_range: LineRange::new(0, 0),
-                    new_range: LineRange::new(1, lines as u64),
+                    old_range: LineRange::new(1, if is_added { 0 } else { lines as u64 }),
+                    new_range: LineRange::new(1, if is_deleted { 0 } else { lines as u64 }),
                     header: None,
-                    lines: raw
-                        .into_iter()
-                        .map(|(kind, text)| DiffLine {
-                            kind,
-                            text,
-                            old_line: None,
-                            new_line: Some(1),
-                        })
-                        .collect(),
+                    lines: diff_lines,
                 }]
             },
             mode_change_only: false,
@@ -1374,12 +1380,12 @@ mod tests {
         for expected in ["added", "modified", "deleted", "untracked", "conflicted"] {
             assert!(labels.contains(&expected), "missing {expected}: {labels:?}");
         }
-        assert_eq!(changes.entries_in(ChangeSection::Staged).len(), 2);
+        assert_eq!(changes.entries_in(ChangeSection::Staged).len(), 3);
         assert_eq!(changes.entries_in(ChangeSection::Unstaged).len(), 4);
         assert!(
             changes
                 .display_rows
-                .contains(&ChangeListRow::Section(ChangeSection::Staged, 2))
+                .contains(&ChangeListRow::Section(ChangeSection::Staged, 3))
         );
         assert!(
             changes

@@ -1058,7 +1058,7 @@ mod tests {
             severity: Severity::Warning,
             message: "Skipped test".into(),
             detail: None,
-            anchors: vec![Anchor::new("src/lib.rs", None, Some(2))],
+            anchors: vec![Anchor::new("src/lib.rs", None, Some(10))],
             suppression: None,
         });
         state.apply_snapshot(&snapshot(diff, report, None));
@@ -1066,7 +1066,7 @@ mod tests {
         state.refresh_annotations(&mut viewer);
         assert_eq!(viewer.annotations.len(), 1);
         assert_eq!(viewer.annotations[0].kind, AnnotationKind::Flag);
-        assert_eq!(viewer.annotations[0].anchor.new_line, Some(2));
+        assert_eq!(viewer.annotations[0].anchor.new_line, Some(10));
         assert!(
             viewer
                 .annotation_marker(&viewer.annotations[0].anchor)
