@@ -313,34 +313,18 @@ impl VcsBackend for GitBackend {
 
     async fn stage_hunks(&self, repo: &RepoId, hunks: &[HunkSelection]) -> Result<()> {
         require_git_capability(VcsCapability::PartialStaging).map_err(CoreError::from)?;
-        if hunks.iter().any(|h| h.line_indices.is_some()) {
-            return Err(CoreError::Backend(
-                "hunk/line staging will land in #18; whole-file staging is available now"
-                    .to_owned(),
-            ));
-        }
-        for hunk in hunks {
-            self.stage_file(repo, &hunk.path)
-                .await
-                .map_err(CoreError::from)?;
-        }
-        Ok(())
+        let (root, _) = self.repo_paths(repo)?;
+        crate::partial_stage::stage_selections(&root, self.pool(), hunks)
+            .await
+            .map_err(CoreError::from)
     }
 
     async fn unstage_hunks(&self, repo: &RepoId, hunks: &[HunkSelection]) -> Result<()> {
         require_git_capability(VcsCapability::PartialStaging).map_err(CoreError::from)?;
-        if hunks.iter().any(|h| h.line_indices.is_some()) {
-            return Err(CoreError::Backend(
-                "hunk/line unstaging will land in #18; whole-file unstaging is available now"
-                    .to_owned(),
-            ));
-        }
-        for hunk in hunks {
-            self.unstage_file(repo, &hunk.path)
-                .await
-                .map_err(CoreError::from)?;
-        }
-        Ok(())
+        let (root, _) = self.repo_paths(repo)?;
+        crate::partial_stage::unstage_selections(&root, self.pool(), hunks)
+            .await
+            .map_err(CoreError::from)
     }
 
     async fn commit(&self, repo: &RepoId, message: &str) -> Result<Change> {
