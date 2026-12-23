@@ -1745,6 +1745,7 @@ dependencies = [
  "gix",
  "hallmark-core",
  "hallmark-test",
+ "proptest",
  "serde",
  "serde_json",
  "tokio",
