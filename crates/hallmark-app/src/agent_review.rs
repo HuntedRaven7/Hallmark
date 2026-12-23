@@ -1347,7 +1347,7 @@ mod tests {
             "f-1",
             "agent",
             FindingSeverity::Warning,
-            FindingLocation::new("src/lib.rs", DiffSide::New, 1),
+            FindingLocation::new("src/lib.rs", FindingDiffSide::New, 1),
             "replace",
             key,
         )
@@ -1407,7 +1407,7 @@ mod tests {
                 "f-dismiss",
                 "agent",
                 FindingSeverity::High,
-                FindingLocation::new("src/lib.rs", DiffSide::New, 1),
+                FindingLocation::new("src/lib.rs", FindingDiffSide::New, 1),
                 "bug",
                 key,
             ))

@@ -16,7 +16,7 @@ fn finding(id: &str, diff: &str, severity: RiskSeverity, message: &str) -> Findi
         id,
         "agent",
         severity,
-        FindingLocation::new("src/lib.rs", hallmark_app::diff_view::DiffSide::New, 3),
+        FindingLocation::new("src/lib.rs", hallmark_review::annotations::DiffSide::New, 3),
         message,
         diff,
     )

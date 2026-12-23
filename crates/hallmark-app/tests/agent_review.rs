@@ -63,7 +63,7 @@ fn setup(repo: &hallmark_test::git::GitRepo, suggestion: bool) -> String {
         "f-1",
         "codex",
         hallmark_review::risk::Severity::High,
-        FindingLocation::new("src/lib.rs", hallmark_app::diff_view::DiffSide::New, 6),
+        FindingLocation::new("src/lib.rs", hallmark_review::annotations::DiffSide::New, 6),
         "avoid unsafe edit",
         &diff_key,
     )
