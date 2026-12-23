@@ -816,6 +816,19 @@ pub fn seed_demo_sessions(s: &mut State, count: usize) {
         session.pinned = i == 0;
         let _ = s.sessions.add(session);
     }
+    // Seed per-tab states so running/failed agent and risk badges render in headless captures.
+    for (i, session) in s.sessions.sessions().iter().enumerate() {
+        if session.kind == SessionKind::WorktreeTask {
+            let state = s.tabs.state_mut(&session.id);
+            state.agent_state = if i % 2 == 0 {
+                AgentRunState::Running
+            } else {
+                AgentRunState::Failed
+            };
+            state.changed_count = i % 3;
+            state.risk_flags = usize::from(i % 5 == 0);
+        }
+    }
     let _ = s.sessions.switch(&SessionId::new("demo-00"));
     s.set_status(format!("{} session tabs", s.sessions.len()));
 }

@@ -127,8 +127,15 @@ fn m7_tabs_keyboard_switch_reorder_and_close() {
             || tree.assert_any_text("dirty isolated worktree").is_ok(),
         "closing a tab must report preserved work"
     );
+
+    let pinned = capture_script(&builder, "m7-tabs", "pin", "m7_tabs_pin.json", 60, 5);
+    assert_snapshot(&pinned, "m7-tabs", "pin");
     assert!(
-        tree.assert_any_text("Pinned session tab").is_ok(),
+        pinned
+            .tree()
+            .expect("pin tree")
+            .assert_any_text("Pinned session tab")
+            .is_ok(),
         "mod+shift+t should pin the active tab"
     );
 }
