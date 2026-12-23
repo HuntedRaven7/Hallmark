@@ -134,11 +134,18 @@ fn pr_diff() -> Diff {
             hunks: vec![Hunk::from_parts(
                 1,
                 1,
-                Some("@@ -1,3 +1,3 @@".to_owned()),
+                Some("@@ -1,10 +1,10 @@".to_owned()),
                 &[
                     (LineKind::Context, "fn get() {"),
                     (LineKind::Added, "    cached()"),
+                    (LineKind::Context, "    let mut etag = None;"),
+                    (LineKind::Context, "    if let Some(tag) = etag {"),
+                    (LineKind::Context, "        return tag;"),
+                    (LineKind::Context, "    }"),
+                    (LineKind::Context, "    None"),
                     (LineKind::Context, "}"),
+                    (LineKind::Context, "    // end of cache lookup"),
+                    (LineKind::Context, ""),
                 ],
             )],
             mode_change_only: false,
@@ -241,7 +248,7 @@ async fn ci_logs_parse_ansi_steps_search_and_redact_secrets() {
     assert!(view.steps[1].failed);
     assert_eq!(view.lines[1].plain_text(), "test inbox::etag_reuse ... ok");
     assert_eq!(view.lines[1].foreground(), Some(2));
-    assert!(view.lines[0].plain_text().starts_with("##[group]"));
+    assert_eq!(view.lines[0].plain_text(), "Run cargo test");
 
     let serialized = format!("{:?} {}", view, serde_json::to_string(&view).unwrap());
     assert!(!serialized.contains(TOKEN));
