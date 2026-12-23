@@ -27,7 +27,7 @@ Determinism comes from:
   empty global git config and no inherited `GIT_*` overrides.
 - `crates/hallmark-app/tests/e2e/common.rs`: sanitized app environment (`RUNE_CREDENTIALS=memory`,
   `TZ=UTC`, `NO_COLOR=1`, fixed author/committer identity and date, empty `GIT_CONFIG_GLOBAL`),
-  fixed viewport `900x640` at scale 1 (`1800x1280` PNG) and dark theme.
+  fixed viewport `900x640` with Rune's default scale 2 (`1800x1280` PNG) and dark theme.
 - Recorded forge fixtures with example-only tokens served by local wiremock servers and an
   in-memory credential store — no real credentials, network calls or keyring access.
 

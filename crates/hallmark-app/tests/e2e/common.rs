@@ -89,7 +89,6 @@ pub fn app() -> HeadlessApp {
         .expect("built hallmark-app binary (cargo build -p hallmark-app)")
         .size(VIEW_WIDTH, VIEW_HEIGHT)
         .settle(true)
-        .scale(1.0)
         .theme("dark")
         .env("HALLMARK_E2E", "1")
         .env("RUNE_CREDENTIALS", "memory")

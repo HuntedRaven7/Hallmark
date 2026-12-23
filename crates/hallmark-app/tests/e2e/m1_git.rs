@@ -64,6 +64,7 @@ fn m1_clone_open_switch() {
     let fixture = GitFixture::new().expect("fixture");
     let remote = fixture.bare_remote("origin.git").expect("bare remote");
     let seed = fixture.init("seed").expect("seed");
+    seed.add_remote("origin", &remote).expect("add remote");
     seed.write_text("README.md", "seed\n").expect("write");
     seed.commit_all("initial").expect("commit");
     seed.push("origin", "main").expect("push main");

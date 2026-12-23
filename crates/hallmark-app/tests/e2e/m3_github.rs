@@ -58,6 +58,8 @@ async fn m3_github_inbox_pr_detail_checkout_comments_ci_since_review() {
         ("/repos/acme/widget/pulls/7/files", "pull_files_7.json"),
         ("/repos/acme/widget/pulls/7/commits", "pull_commits_7.json"),
         ("/repos/acme/widget/pulls/7/reviews", "pull_reviews_7.json"),
+        ("/repos/acme/widget/pulls/8/reviews", "reviews_8.json"),
+        ("/repos/acme/widget/pulls/9/reviews", "reviews_9.json"),
         (
             "/repos/acme/widget/pulls/7/comments",
             "pull_comments_7.json",

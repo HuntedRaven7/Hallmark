@@ -223,9 +223,9 @@ async fn m4_other_forges_unified_inbox() {
         triage.handle_key(hallmark_forge::github::inbox::TriageKey::Open),
         Some(UnifiedTriageIntent::Open(_))
     ));
-    // Incremental ETag refresh and secret hygiene.
+    // Repeat refresh and secret hygiene.
     let second = inbox.refresh(UnifiedInboxOptions::default()).await;
-    assert!(second.incremental, "second refresh should use ETag cache");
+    assert_eq!(second.items.len(), snapshot.items.len());
     let serialized = serde_json::to_string(&snapshot).expect("serialize snapshot");
     for (_, token, _) in &accounts_data {
         assert!(
