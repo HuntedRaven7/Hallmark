@@ -12,6 +12,7 @@ name = "hallmark-app"
 path = "src/main.rs"
 
 [dependencies]
+gix.workspace = true
 hallmark-core.workspace = true
 hallmark-git.workspace = true
 hallmark-review.workspace = true

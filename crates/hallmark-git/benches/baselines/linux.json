@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "platform": "linux",
+  "tolerance": {
+    "timing_factor": 2.0,
+    "count_delta": 0
+  },
+  "cases": {
+    "huge_diff_parse_gix": {
+      "median_ms": 6000.0,
+      "max_ms": 12000.0,
+      "deterministic": {
+        "hunks": 10000,
+        "additions": 10000,
+        "window_rows": 48,
+        "byte_ranges_read": 1
+      }
+    },
+    "huge_diff_render_window": {
+      "median_ms": 30.0,
+      "max_ms": 48.0,
+      "deterministic": {
+        "row_count": 100000,
+        "window_loads": 3,
+        "window_rows": 384,
+        "bytes_loaded": 24576,
+        "mounted_rows_per_frame": 48,
+        "index_bytes": 48128
+      }
+    },
+    "staging_patch_synthesis": {
+      "median_ms": 2000.0,
+      "max_ms": 4000.0,
+      "deterministic": {
+        "hunks_selected": 10,
+        "total_hunks": 200,
+        "patch_iterations": 3,
+        "staged_entries": 1
+      }
+    },
+    "status_refresh": {
+      "median_ms": 1000.0,
+      "max_ms": 2000.0,
+      "deterministic": {
+        "entries": 200,
+        "porcelain_bytes": 3600
+      }
+    },
+    "history_graph_120k": {
+      "median_ms": 2000.0,
+      "max_ms": 4000.0,
+      "deterministic": {
+        "nodes": 120000,
+        "window_rows": 48
+      }
+    }
+  }
+}

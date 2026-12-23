@@ -12,6 +12,7 @@ pub mod changes;
 pub mod command;
 pub mod diff_view;
 pub mod history;
+pub mod huge_diff;
 pub mod pre_push;
 pub mod shell;
 pub mod syntax;
@@ -57,6 +58,8 @@ pub struct State {
     pub changes: changes::ChangesState,
     /// Pre-push review view state (#28).
     pub pre_push: pre_push::PrePushState,
+    /// Streaming huge-diff model for 100k+ line diffs (#63), set by `--hallmark-huge-diff`.
+    pub huge_diff: Option<huge_diff::HugeDiffModel>,
     /// Active Git backend, when a real repository is open.
     pub backend: Option<Arc<GitBackend>>,
     pub repo_id: Option<RepoId>,
@@ -122,6 +125,7 @@ impl State {
             last_command: None,
             changes: changes::ChangesState::new(),
             pre_push: pre_push::PrePushState::new(),
+            huge_diff: None,
             backend: None,
             repo_id: None,
             pending_status: None,

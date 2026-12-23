@@ -25,5 +25,9 @@ serde_json.workspace = true
 name = "history"
 harness = false
 
+[[bench]]
+name = "huge_diff"
+harness = false
+
 [lints]
 workspace = true

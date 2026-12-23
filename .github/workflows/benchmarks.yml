@@ -1,0 +1,50 @@
+name: Benchmarks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Cancel superseded runs on the same PR/branch so runner capacity is not wasted.
+concurrency:
+  group: benchmarks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  performance-gate:
+    name: Performance regression gate (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux runtime libraries for Rune
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon0 libwayland-client0 libxkbcommon-x11-0 mesa-vulkan-drivers
+      - uses: ./.github/actions/setup-jj
+      - name: Build benchmark targets
+        run: cargo bench -p hallmark-git --bench huge_diff --no-run --locked
+      - name: Run performance suite and check stored baseline
+        run: |
+          cargo bench -p hallmark-git --bench huge_diff --locked -- \
+            --iterations 3 \
+            --json "${RUNNER_TEMP}/perf-actual.json" \
+            --check crates/hallmark-git/benches/baselines/linux.json
+      - name: Existing 120k history benchmark gate
+        run: cargo bench -p hallmark-git --bench history --locked
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-report-linux
+          path: ${{ runner.temp }}/perf-actual.json
+          if-no-files-found: warn
