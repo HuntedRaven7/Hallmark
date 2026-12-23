@@ -246,7 +246,8 @@ fn rebase_conflict_continue_and_abort() {
         let feature_before = abort_repo
             .git(["rev-parse", "refs/heads/feature"])
             .expect("feature oid")
-            .stdout_trimmed();
+            .stdout_trimmed()
+            .to_owned();
         backend
             .resolve_conflict_view(&id, "shared.txt", ConflictResolution::Ours)
             .await
