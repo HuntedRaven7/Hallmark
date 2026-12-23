@@ -16,6 +16,7 @@ use std::sync::OnceLock;
 use hallmark_test::headless::{
     HeadlessApp, HeadlessRun, InputScript, assert_png_eq, assert_png_size,
 };
+use hallmark_test::{Result as TestResult, TestError};
 
 /// Fixed fixture identity used for every git/jj commit.
 pub const AUTHOR_NAME: &str = "Hallmark Test";
@@ -140,12 +141,46 @@ pub fn script(name: &str) -> InputScript {
     InputScript::from_json(&text).unwrap_or_else(|e| panic!("parse {}: {e}", path.display()))
 }
 
+/// Recognizes the intermittent Windows Rune headless crash (`0xC0000005`) that the packaging
+/// smoke workflow also retries (see `.github/workflows/packaging-smoke.yml`).
+fn is_windows_headless_flake(err: &TestError) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    let TestError::Command(failure) = err else {
+        return false;
+    };
+    let Some(status) = failure.status else {
+        return false;
+    };
+    let text = format!("{status:?} {status}").to_ascii_lowercase();
+    text.contains("0xc0000005") || text.contains("3221225477") || text.contains("-1073741819")
+}
+
+/// Runs a headless capture, retrying up to three times on the intermittent Windows Rune crash.
+fn capture_retry(
+    scenario: &str,
+    name: &str,
+    mut run: impl FnMut() -> TestResult<HeadlessRun>,
+) -> HeadlessRun {
+    for attempt in 1..=3 {
+        match run() {
+            Ok(result) => return result,
+            Err(err) if attempt < 3 && is_windows_headless_flake(&err) => {
+                eprintln!(
+                    "RETRY [windows headless flake] {scenario}/{name} (attempt {attempt}): {err}"
+                );
+            }
+            Err(err) => panic!("capture {scenario}/{name}: {err}"),
+        }
+    }
+    unreachable!("capture_retry always returns or panics")
+}
+
 /// Captures `--snap` and `--tree` into `<artifact_root>/<scenario>/<os>/<name>/`.
 pub fn capture(builder: &HeadlessApp, scenario: &str, name: &str) -> HeadlessRun {
     let dir = artifact_root(scenario).join(name);
-    builder
-        .capture(&dir)
-        .unwrap_or_else(|e| panic!("capture {scenario}/{name}: {e}"))
+    capture_retry(scenario, name, || builder.capture(&dir))
 }
 
 /// Captures a committed script under `scripts/e2e/` with `--frames` / `--every`.
@@ -162,13 +197,12 @@ pub fn capture_script(
     steps
         .write(&dir.join("script.json"))
         .expect("write scenario script");
-    builder
+    let app = builder
         .clone()
         .script_file(dir.join("script.json"))
         .frames(frames)
-        .every(every)
-        .capture(&dir)
-        .unwrap_or_else(|e| panic!("capture {scenario}/{name}: {e}"))
+        .every(every);
+    capture_retry(scenario, name, || app.capture(&dir))
 }
 
 /// Validates a capture (PNG size, no layout warnings) and compares it against the committed

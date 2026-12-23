@@ -33,7 +33,9 @@ Determinism comes from:
 
 Scenarios whose UI is still marked planned print `SKIP [planned] <feature>: <reason>` with
 `--nocapture` instead of failing. M2 additionally skips with `SKIP [planned] M2 jj scenario` when
-`jj` is not on `PATH`.
+`jj` is not on `PATH`. On Windows, headless captures retry up to three times on the intermittent
+Rune `0xC0000005` startup crash (printing `RETRY [windows headless flake]`), matching the retry in
+`.github/workflows/packaging-smoke.yml`.
 
 ## Regenerating PNG baselines
 
