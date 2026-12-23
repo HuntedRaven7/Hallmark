@@ -72,13 +72,6 @@ fn jj_working_copy_view_explains_auto_snapshot_and_hides_staging() {
         .expect("jj capture");
     assert_png_size(&run.png().expect("jj PNG").path, 1800, 1280).expect("Rune scale 2");
     let tree = run.tree().expect("jj element tree");
-    println!(
-        "jj tree keys: {:?}; section: {:?}; notice: {:?}; status: {:?}",
-        tree.keys(),
-        tree.text_for_key("jj-section-label"),
-        tree.text_for_key("jj-notice-text"),
-        tree.text_for_key("view-status")
-    );
     tree.assert_no_warnings().expect("no layout warnings");
 
     for key in [

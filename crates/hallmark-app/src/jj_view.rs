@@ -787,7 +787,6 @@ fn render_file_row(s: &State, row_index: usize) -> El {
         _ => accent,
     };
     let mut r = row()
-        .key(format!("jj-file-{entry_index}"))
         .role("option")
         .label(format!("{} {}", entry.status_label(), entry.path))
         .checked(selected)
@@ -811,7 +810,7 @@ fn render_file_row(s: &State, row_index: usize) -> El {
         )
         .child(
             text(entry.path.as_str())
-                .key(format!("jj-path-{entry_index}"))
+                .key(format!("jj-file-{entry_index}"))
                 .font(type_::BODY)
                 .color(t.text)
                 .truncate_fade(),

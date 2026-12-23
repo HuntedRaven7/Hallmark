@@ -11,9 +11,7 @@ use rune::{
 use crate::State;
 use crate::changes;
 use crate::command::{Command, CommandId, CommandRegistry, SearchHit};
-use crate::{
-    diff_view, history, huge_diff, jj_view, pre_push, reorder, worktree_dashboard,
-};
+use crate::{diff_view, history, huge_diff, jj_view, pre_push, reorder, worktree_dashboard};
 
 /// The active view in the main pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
