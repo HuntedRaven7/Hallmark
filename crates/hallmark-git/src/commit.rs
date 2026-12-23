@@ -296,12 +296,8 @@ async fn latest_commit(
     root: &Path,
     fallback_message: &str,
 ) -> Result<(Change, Option<String>)> {
-    let out = pool
-        .git(
-            ["log", "-1", format!("--format={COMMIT_META_FORMAT}")],
-            root,
-        )
-        .await?;
+    let format_arg = format!("--format={COMMIT_META_FORMAT}");
+    let out = pool.git(["log", "-1", &format_arg], root).await?;
     parse_commit_meta(&out.stdout_utf8(), fallback_message)
 }
 

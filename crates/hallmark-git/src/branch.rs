@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::backend::GitBackend;
 use crate::detect::{require_git_capability, safe_name};
 use crate::error::{GitError, Result};
-use crate::process::{CommandSpec, ProcessPool};
+use crate::process::ProcessPool;
 
 /// Explicit approval gate for deleting an unmerged branch.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -281,21 +281,22 @@ impl Branches {
         // When creating from HEAD with tracking requested, mirror the current branch's
         // remote if that remote already has a branch of the same name (e.g. after fetch).
         if track && start_point.is_none() {
-            let remote = crate::sync::Sync::new(Arc::clone(&self.pool))
+            let current_remote = match crate::sync::Sync::new(Arc::clone(&self.pool))
                 .current_branch(root)
                 .await?
-                .and_then(|current| {
+            {
+                Some(current) => {
+                    let key = format!("branch.{current}.remote");
                     self.pool
-                        .git(
-                            ["config", "--get", &format!("branch.{current}.remote")],
-                            root,
-                        )
+                        .git(["config", "--get", &key], root)
                         .await
                         .ok()
                         .map(|out| out.stdout_trimmed())
                         .filter(|s| !s.is_empty())
-                })
-                .unwrap_or_else(|| "origin".to_owned());
+                }
+                None => None,
+            };
+            let remote = current_remote.unwrap_or_else(|| "origin".to_owned());
             let candidate = format!("refs/remotes/{remote}/{name}");
             if ref_exists(&self.pool, root, &candidate).await? {
                 self.pool

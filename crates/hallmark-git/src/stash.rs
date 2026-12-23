@@ -161,7 +161,7 @@ impl StashManager {
         }
         crate::branch::safe_rev(target)?;
         let from_branch = self.branch_key(root).await?;
-        let to_branch = if target == from_branch.as_deref() {
+        let to_branch = if from_branch.as_deref() == Some(target) {
             from_branch.clone()
         } else {
             None
@@ -176,7 +176,7 @@ impl StashManager {
         let is_dirty = !dirty_paths.is_empty();
 
         let mut stashed: Option<AutoStashEntry> = None;
-        let mut backup: Option<Backup> = None;
+        let mut backup: Option<BackupHandle> = None;
 
         if is_dirty && to_branch.is_none() {
             let token = next_token();
@@ -773,7 +773,7 @@ async fn write_backup(
         }
         let mut files = Vec::with_capacity(paths.len());
         for path in paths {
-            let rel = validate_rel_path(path)?;
+            let rel = validate_rel_path(&path)?;
             let target = root.join(rel);
             match fs::symlink_metadata(&target) {
                 Ok(meta) if !meta.is_dir() => {
@@ -842,8 +842,8 @@ async fn restore_backup(
         }
         for file in meta.files {
             let rel = validate_rel_path(&file.path)?;
-            let target = root.join(rel);
-            let saved = dir.join("worktree").join(rel);
+            let target = root.join(&rel);
+            let saved = dir.join("worktree").join(&rel);
             if file.existed {
                 if let Some(parent) = target.parent() {
                     fs::create_dir_all(parent)?;

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::backend::GitBackend;
 use crate::detect::{require_git_capability, safe_name};
 use crate::error::{GitError, Result};
-use crate::process::{CommandOutput, CommandSpec, ProcessPool};
+use crate::process::{CommandSpec, ProcessPool};
 
 /// How `git pull` integrates fetched commits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,7 +120,8 @@ impl Sync {
             )
             .await
             .map_err(|_| GitError::backend(format!("cannot compare {local} with {upstream}")))?;
-        let mut counts = out.stdout_trimmed().split_whitespace();
+        let stdout = out.stdout_trimmed();
+        let mut counts = stdout.split_whitespace();
         let ahead = counts
             .next()
             .and_then(|s| s.parse::<u64>().ok())
@@ -410,7 +411,7 @@ impl GitBackend {
 impl Sync {
     async fn upstream_for(&self, root: &std::path::Path, branch: &str) -> Result<Option<String>> {
         let key = format!("branch.{branch}.merge");
-        let merge = match self.pool.git(["config", "--get", key], root).await {
+        let merge = match self.pool.git(["config", "--get", &key], root).await {
             Ok(out) => out.stdout_trimmed(),
             Err(GitError::CommandFailed {
                 status: Some(1), ..
@@ -418,7 +419,7 @@ impl Sync {
             Err(_) => return Ok(None),
         };
         let remote_key = format!("branch.{branch}.remote");
-        let remote = match self.pool.git(["config", "--get", remote_key], root).await {
+        let remote = match self.pool.git(["config", "--get", &remote_key], root).await {
             Ok(out) => out.stdout_trimmed(),
             Err(_) => return Ok(None),
         };
