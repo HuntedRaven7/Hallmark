@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hallmark_core::{ForgeKind, Remote, VcsBackend};
+use hallmark_core::{ForgeKind, Remote};
 use hallmark_forge::accounts::{AccountId, AccountSource, AccountStore};
 use hallmark_forge::credentials::{
     ForgeCredentials, MemoryCredentialStore, NoopCredentialObserver, SecretToken,

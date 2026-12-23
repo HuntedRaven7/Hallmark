@@ -6,7 +6,6 @@
 
 use std::path::Path;
 
-use hallmark_core::VcsBackend;
 use hallmark_git::{GitBackend, process::block_on, stash::AutoStashOptions};
 use hallmark_test::git::{GitFixture, GitRepo, MergeOutcome};
 use hallmark_test::headless::{assert_png_diff, assert_png_eq};
@@ -128,8 +127,12 @@ fn m1_clone_open_switch() {
 
     // Backend recent/quick-switcher/switch paths against the same real repositories.
     let backend = GitBackend::new();
-    let first_id = block_on(backend.open(checkout.path())).expect("register checkout");
-    let second_id = block_on(backend.open(other.path())).expect("register other");
+    let first_id = block_on(backend.open(checkout.path()))
+        .expect("register checkout")
+        .id;
+    let second_id = block_on(backend.open(other.path()))
+        .expect("register other")
+        .id;
     assert_eq!(backend.recent_repos().len(), 2);
     assert!(
         backend
@@ -363,7 +366,7 @@ fn m1_branch_autostash() {
         .assert_text_contains("changes-notice-text", "shared.txt")
         .expect("working copy shows shared.txt change");
     let backend = GitBackend::new();
-    let repo_id = block_on(backend.open(repo.path())).expect("open repo");
+    let repo_id = block_on(backend.open(repo.path())).expect("open repo").id;
     let switched =
         block_on(backend.switch_with_autostash(&repo_id, "feature", AutoStashOptions::default()))
             .expect("switch with autostash");
@@ -533,7 +536,7 @@ fn m1_conflict_resolver() {
 
     // Concrete conflict-marker parsing over the real conflicted file.
     let backend = GitBackend::new();
-    let repo_id = block_on(backend.open(repo.path())).expect("open repo");
+    let repo_id = block_on(backend.open(repo.path())).expect("open repo").id;
     let conflicts = block_on(backend.conflicts(&repo_id)).expect("parse conflicts");
     assert_eq!(conflicts.len(), 1);
     assert_eq!(conflicts[0].path, "shared.txt");

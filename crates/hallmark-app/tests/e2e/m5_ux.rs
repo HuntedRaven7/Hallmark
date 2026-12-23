@@ -48,7 +48,7 @@ fn m5_worktrees_huge_diff() {
     ])
     .expect("worktree add");
     let backend = GitBackend::new();
-    let repo_id = block_on(backend.open(repo.path())).expect("open repo");
+    let repo_id = block_on(backend.open(repo.path())).expect("open repo").id;
     let worktrees = block_on(backend.worktrees(&repo_id)).expect("list worktrees");
     assert_eq!(worktrees.len(), 2, "expected main worktree + pr worktree");
 
