@@ -37,8 +37,8 @@ fn merge_conflict_ours_theirs_both_custom_continue_and_abort() {
         assert_eq!(view.path, "shared.txt");
         assert_eq!(view.status, ConflictStatus::Unresolved);
         assert_eq!(view.kind, ConflictKind::Content);
-        assert_eq!(view.marker_start, Some(1));
-        assert_eq!(view.marker_end, Some(9));
+        assert_eq!(view.marker_start, Some(2));
+        assert_eq!(view.marker_end, Some(6));
         assert_eq!(view.marker_count, 1);
         assert_eq!(view.ours.as_deref(), Some("line 1\nmain change\nline 3\n"));
         assert_eq!(
@@ -169,7 +169,11 @@ fn merge_conflict_ours_theirs_both_custom_continue_and_abort() {
     });
 }
 
-fn rebase_conflict_repo(fixture: &GitFixture, name: &str) -> GitRepo {
+fn rebase_conflict_repo(
+    backend: &GitBackend,
+    fixture: &GitFixture,
+    name: &str,
+) -> (GitRepo, hallmark_core::RepoId) {
     let repo = fixture.init(name).expect("init");
     repo.write_text("shared.txt", "base\n").expect("write");
     repo.commit_all("base").expect("commit base");
@@ -184,12 +188,14 @@ fn rebase_conflict_repo(fixture: &GitFixture, name: &str) -> GitRepo {
     repo.commit_all("main: edit shared.txt")
         .expect("commit main");
     repo.checkout("feature").expect("back to feature");
+    // Open before starting the rebase: HEAD is detached while a rebase is in progress.
+    let id = open(backend, &repo);
     assert!(
         !repo.git_raw(["rebase", "main"]).expect("rebase").success(),
         "expected a rebase conflict"
     );
     assert!(!repo.conflicting_files().expect("conflicting").is_empty());
-    repo
+    (repo, id)
 }
 
 #[test]
@@ -197,8 +203,7 @@ fn rebase_conflict_continue_and_abort() {
     block_on(async {
         let backend = GitBackend::new();
         let fixture = GitFixture::new().expect("fixture");
-        let repo = rebase_conflict_repo(&fixture, "rebase-continue");
-        let id = open(&backend, &repo);
+        let (repo, id) = rebase_conflict_repo(&backend, &fixture, "rebase-continue");
 
         let session = backend.conflict_session(&id).await.expect("session");
         assert!(
@@ -237,9 +242,8 @@ fn rebase_conflict_continue_and_abort() {
                 .exists()
         );
 
-        let abort_repo = rebase_conflict_repo(&fixture, "rebase-abort");
+        let (abort_repo, id) = rebase_conflict_repo(&backend, &fixture, "rebase-abort");
         let before = abort_repo.head().expect("head");
-        let id = open(&backend, &abort_repo);
         backend
             .resolve_conflict_view(&id, "shared.txt", ConflictResolution::Ours)
             .await
@@ -437,11 +441,11 @@ fn binary_and_delete_modify_conflicts_are_explained_and_resolvable() {
         repo.write_binary("blob.bin", &[0, 1, 2]).expect("write");
         repo.commit_all("base").expect("commit base");
         repo.checkout_new("other").expect("checkout other");
-        repo.write_binary("blob.bin", &[9, 8, 7])
+        repo.write_binary("blob.bin", &[0, 9, 8])
             .expect("write other");
         repo.commit_all("other: binary").expect("commit other");
         repo.checkout("main").expect("checkout main");
-        repo.write_binary("blob.bin", &[3, 4, 5])
+        repo.write_binary("blob.bin", &[0, 3, 4])
             .expect("write main");
         repo.commit_all("main: binary").expect("commit main");
         assert_eq!(
@@ -473,7 +477,7 @@ fn binary_and_delete_modify_conflicts_are_explained_and_resolvable() {
             .expect("choose theirs binary");
         assert_eq!(
             fs::read(repo.path().join("blob.bin")).unwrap(),
-            vec![9, 8, 7]
+            vec![0, 9, 8]
         );
         assert!(
             backend

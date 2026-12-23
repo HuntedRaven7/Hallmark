@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use hallmark_core::{
@@ -1179,8 +1180,16 @@ struct ConflictSnapshot {
     files: Vec<crate::staging::SnapshotFile>,
 }
 
+static SNAPSHOT_COUNTER: AtomicU64 = AtomicU64::new(0);
+
 fn write_snapshot(root: &Path, git_dir: &Path) -> Result<String> {
-    let id = format!("stash-pop-{:013}-{:08x}", now_unix(), std::process::id());
+    let counter = SNAPSHOT_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let id = format!(
+        "stash-pop-{:013}-{:08x}-{:08x}",
+        now_unix(),
+        std::process::id(),
+        counter
+    );
     let snap = git_dir.join("hallmark-undo").join(&id);
     fs::create_dir_all(snap.join("worktree"))?;
     let index = git_dir.join("index");
