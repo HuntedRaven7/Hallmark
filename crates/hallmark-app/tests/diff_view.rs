@@ -81,8 +81,8 @@ fn diff_viewer_renders_unified_and_side_by_side_png_snapshots() {
     assert_png_diff(&styled.snap_path, &unified.snap_path).expect("toggles change PNG");
     let styled_tree = styled.tree().expect("toggles tree");
     styled_tree
-        .assert_text_contains("view-status", "Syntax highlighting: off")
-        .expect("syntax toggle status");
+        .assert_text_contains("view-status", "Toggle syntax highlighting")
+        .expect("syntax toggle command status");
 }
 
 #[test]
