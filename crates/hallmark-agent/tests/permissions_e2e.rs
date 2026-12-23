@@ -116,7 +116,8 @@ async fn mcp_mutation_approval_flow_is_per_repo_single_use_and_audited() {
     let mut approved_args = args.clone();
     approved_args["approval_id"] = json!(approval_id);
     let ok = call(&server, 4, "hallmark.comment", approved_args.clone()).await;
-    assert_eq!(payload(&ok)["status"], "ok");
+    assert_eq!(ok["result"]["_meta"]["hallmark"]["status"], "ok");
+    assert_eq!(payload(&ok)["body"], "inline finding");
     let replay = call(&server, 5, "hallmark.comment", approved_args).await;
     assert_eq!(replay["error"]["code"], -32602);
 
@@ -136,7 +137,7 @@ async fn mcp_mutation_approval_flow_is_per_repo_single_use_and_audited() {
             .iter()
             .any(|e| e.event == AuditEvent::ApprovalGranted)
     );
-    assert!(manager.render_ui().contains("audit"));
+    assert!(manager.render_ui().contains("Audit:"));
     assert!(audit_path.exists(), "audit log persisted");
     assert!(config.exists(), "permission config persisted");
 }
