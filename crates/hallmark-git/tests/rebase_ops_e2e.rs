@@ -412,7 +412,7 @@ proptest! {
                 &git_pool, repo.path(), &preview, PublishedApproval::Refuse, None,
             ).await_or_panic();
             prop_assert!(matches!(outcome, RewriteOutcome::Applied { .. }), "{outcome:?}");
-            prop_assert_eq!(head_tree(&repo), before_tree);
+            prop_assert_eq!(head_tree(&repo), before_tree.clone());
         }
 
         // Re-load history after the reorder and squash one adjacent pair.
