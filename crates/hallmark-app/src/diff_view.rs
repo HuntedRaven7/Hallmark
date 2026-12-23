@@ -241,6 +241,7 @@ pub struct DiffViewerState {
     hunks: Vec<HunkAnchor>,
     selected_anchor: Option<LineAnchor>,
     selected_hunk: usize,
+    show_file_headers: bool,
     theme: SyntaxTheme,
 }
 
@@ -263,6 +264,7 @@ impl DiffViewerState {
             hunks: Vec::new(),
             selected_anchor: None,
             selected_hunk: 0,
+            show_file_headers: true,
             theme: SyntaxTheme::default(),
         };
         state.rebuild();
@@ -346,10 +348,15 @@ impl DiffViewerState {
             hunks,
             mode_change_only: false,
         };
-        Self::new(Diff {
+        let mut view = Self::new(Diff {
             files: vec![file],
             truncated: false,
-        })
+        });
+        // Legacy synthetic diffs already carry hunk headers; omit the extra file header so one
+        // input line maps to one virtual row.
+        view.show_file_headers = false;
+        view.rebuild();
+        view
     }
 
     /// Number of virtual rows (one per visual line).
@@ -496,14 +503,16 @@ impl DiffViewerState {
                     format!("moved from {} ({}% similar)", m.from, m.similarity)
                 }
             });
-            self.rows.push(DiffRow::FileHeader {
-                anchor: header_anchor,
-                path: file.path.clone(),
-                status,
-                badge,
-                additions,
-                deletions,
-            });
+            if self.show_file_headers {
+                self.rows.push(DiffRow::FileHeader {
+                    anchor: header_anchor,
+                    path: file.path.clone(),
+                    status,
+                    badge,
+                    additions,
+                    deletions,
+                });
+            }
 
             for (hunk_index, hunk) in file.hunks.iter().enumerate() {
                 let hunk_anchor = HunkAnchor {
@@ -1294,10 +1303,14 @@ mod tests {
         assert_eq!(view.row_count(), 5); // file header, hunk header, 3 lines
         assert!(matches!(
             view.row(2),
-            Some(DiffRow::Unified { sign: '-', .. })
+            Some(DiffRow::Unified { sign: ' ', .. })
         ));
         assert!(matches!(
             view.row(3),
+            Some(DiffRow::Unified { sign: '-', .. })
+        ));
+        assert!(matches!(
+            view.row(4),
             Some(DiffRow::Unified { sign: '+', .. })
         ));
 
