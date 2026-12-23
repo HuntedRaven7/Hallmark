@@ -52,6 +52,7 @@ Commands are grouped by category in registration order.
 | Go to Changes | `mod+1` | `⌘1` | `Ctrl+1` | `view.changes` |
 | Go to Review | `mod+2` | `⌘2` | `Ctrl+2` | `view.review` |
 | Go to History | `mod+3` | `⌘3` | `Ctrl+3` | `view.history` |
+| Go to Worktrees | `mod+4` | `⌘4` | `Ctrl+4` | `view.worktrees` |
 | Show keybindings | `mod+k` | `⌘K` | `Ctrl+K` | `view.keymap` |
 
 ## Diff
