@@ -460,11 +460,10 @@ fn approved_mutation_completes_through_cli_and_is_single_use() {
         id,
     ]);
     assert!(!ok, "approval id must be single-use");
-    runtime
-        .block_on(tokio::time::timeout(
-            Duration::from_secs(10),
-            listener.shutdown(),
-        ))
-        .expect("listener shutdown exceeded 10s")
-        .unwrap();
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), listener.shutdown())
+            .await
+            .expect("listener shutdown exceeded 10s")
+            .unwrap();
+    });
 }
