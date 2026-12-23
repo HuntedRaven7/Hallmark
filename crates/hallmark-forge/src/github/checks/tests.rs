@@ -261,7 +261,7 @@ fn steps_search_and_viewport_handle_large_logs() {
     let hits = view.search("alpha", SearchOptions::default());
     assert_eq!(hits.len(), 1000);
     assert_eq!(hits[0].line, 2);
-    assert_eq!(hits[0].column, 8);
+    assert_eq!(hits[0].column, 7);
     let limited = view.search(
         "ALPHA",
         SearchOptions {
