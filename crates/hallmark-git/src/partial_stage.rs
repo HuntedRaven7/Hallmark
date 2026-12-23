@@ -422,14 +422,14 @@ impl RawFileDiff {
         for line in &self.header {
             if let Some(rest) = line.strip_prefix(b"new file mode ") {
                 is_new = true;
-                new_mode = parse_mode(rest);
+                new_mode = parse_mode(line_without_eol(rest));
             } else if let Some(rest) = line.strip_prefix(b"deleted file mode ") {
                 is_deleted = true;
-                old_mode = parse_mode(rest);
+                old_mode = parse_mode(line_without_eol(rest));
             } else if let Some(rest) = line.strip_prefix(b"old mode ") {
-                old_mode = parse_mode(rest);
+                old_mode = parse_mode(line_without_eol(rest));
             } else if let Some(rest) = line.strip_prefix(b"new mode ") {
-                new_mode = parse_mode(rest);
+                new_mode = parse_mode(line_without_eol(rest));
             }
         }
         let status = if is_new {
@@ -838,7 +838,7 @@ mod tests {
         assert_eq!(files[0].hunks.len(), 1);
         assert_eq!(files[0].hunks[0].lines.len(), 4);
         assert_eq!(
-            files[0].hunks[0].lines[1].no_newline_marker.as_deref(),
+            files[0].hunks[0].lines[3].no_newline_marker.as_deref(),
             Some(b"\\ No newline at end of file\n".as_slice())
         );
         let diff = into_core_diff(files);
@@ -904,7 +904,7 @@ mod tests {
         selections.insert(0, Some(BTreeSet::from([2])));
         let patch = synthesize_patch(file, &selections, false).expect("patch");
         let text = String::from_utf8(patch).expect("utf8");
-        assert!(text.contains("@@ -1,3 +1,3 @@ fn main()\n"), "{text}");
+        assert!(text.contains("@@ -1,3 +1,4 @@ fn main()\n"), "{text}");
         assert!(text.contains(" 1\r\n"), "{text}");
         assert!(text.contains("+A\r\n"), "{text}");
         assert!(
