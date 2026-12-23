@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::State;
 use crate::changes;
 use crate::command::Command;
-use crate::diff_view::{self, Annotation, AnnotationKind, DiffSide, DiffViewerState, LineAnchor};
+use crate::diff_view::{self, Annotation, AnnotationKind, DiffViewerState, LineAnchor};
 use crate::pre_push;
 
 /// Two-step confirmation before a suggested patch touches the working tree.
@@ -628,17 +628,14 @@ pub fn cleanup_worktree(s: &mut State, task: &str, agent: &str) {
         return;
     };
     let branch = format!("hallmark/agent/{task}/{agent}");
-    let worktree = root
-        .parent()
-        .and_then(|parent| root.file_name())
-        .map(|name| {
-            parent.join(format!(
-                "{}-agent-{}-{}",
-                name.to_string_lossy(),
-                task,
-                agent
-            ))
-        });
+    let worktree = root.parent().zip(root.file_name()).map(|(parent, name)| {
+        parent.join(format!(
+            "{}-agent-{}-{}",
+            name.to_string_lossy(),
+            task,
+            agent
+        ))
+    });
     let mut failure = None;
     if let Some(path) = worktree {
         if let Err(err) = std::process::Command::new("git")

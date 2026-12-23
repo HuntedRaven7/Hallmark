@@ -1684,6 +1684,7 @@ dependencies = [
  "proptest",
  "rune",
  "rune-fs-watch",
+ "serde",
  "serde_json",
 ]
 
