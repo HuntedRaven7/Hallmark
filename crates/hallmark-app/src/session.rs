@@ -265,7 +265,7 @@ impl Session {
         let title = ref_name.short_name().to_owned();
         let mut session = Self::new(SessionKind::BranchLane, title.clone(), repo_id, now);
         session.target_branch = target_branch;
-        let mut lane = SessionLane::new(short.to_owned(), title);
+        let mut lane = SessionLane::new(title.clone(), title);
         lane.ref_name = Some(ref_name);
         session.lanes.push(lane);
         session
