@@ -801,8 +801,9 @@ impl LogAccumulator {
             let line = line.trim_end_matches(['\r', '\n']);
             let number = self.next_line;
             self.next_line += 1;
-            let parsed = parse_log_line(number, line);
+            let mut parsed = parse_log_line(number, line);
             self.tracker.record(&parsed);
+            parsed.step = self.tracker.current_title();
             self.view.lines.push(parsed);
         }
         self.view.steps = self.tracker.steps.clone();
@@ -816,8 +817,9 @@ impl LogAccumulator {
         if !self.pending.is_empty() {
             let safe = redact_tokens(&self.pending, secrets);
             let number = self.next_line;
-            let parsed = parse_log_line(number, safe.trim_end_matches(['\r', '\n']));
+            let mut parsed = parse_log_line(number, safe.trim_end_matches(['\r', '\n']));
             self.tracker.record(&parsed);
+            parsed.step = self.tracker.current_title();
             self.view.lines.push(parsed);
             self.pending.clear();
         }
@@ -912,6 +914,12 @@ impl StepTracker {
 
     fn close_all(&mut self, last_line: usize) {
         self.close_open(last_line.max(1));
+    }
+
+    fn current_title(&self) -> Option<String> {
+        self.open
+            .and_then(|id| self.steps.get(id))
+            .map(|step| step.title.clone())
     }
 }
 
