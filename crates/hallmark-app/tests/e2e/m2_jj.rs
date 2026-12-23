@@ -87,8 +87,7 @@ fn m2_jj_colocation_working_copy_bookmarks_split_undo() {
 
     // The GitBackend capability guard refuses colocated jj repos with a clear message.
     let git_error = block_on(GitBackend::new().open(fixture.repo()))
-        .err()
-        .expect("GitBackend must refuse a colocated jj repo");
+        .expect_err("GitBackend must refuse a colocated jj repo");
     assert!(
         git_error
             .to_string()
