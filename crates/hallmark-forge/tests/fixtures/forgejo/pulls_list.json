@@ -1,0 +1,29 @@
+[
+  {
+    "number": 7,
+    "title": "Cache conditional requests",
+    "body": "Reuse validated GET bodies on 304.",
+    "state": "open",
+    "draft": false,
+    "user": { "id": 12, "login": "bob", "full_name": "Bob Builder" },
+    "head": { "label": "feature/etag", "ref": "feature/etag", "sha": "head7" },
+    "base": { "label": "main", "ref": "main", "sha": "base7" },
+    "html_url": "https://codeberg.org/acme/widget/pulls/7",
+    "updated_at": "2026-12-21T14:03:11Z",
+    "mergeable": true,
+    "requested_reviewers": [{ "id": 11, "login": "alice", "full_name": "Alice Example" }]
+  },
+  {
+    "number": 8,
+    "title": "WIP: refactor status mapping",
+    "body": "Work in progress.",
+    "state": "open",
+    "draft": true,
+    "user": { "id": 13, "login": "carol", "full_name": "Carol" },
+    "head": { "label": "wip-status", "ref": "wip-status", "sha": "head8" },
+    "base": { "label": "main", "ref": "main", "sha": "base7" },
+    "html_url": "https://codeberg.org/acme/widget/pulls/8",
+    "updated_at": "2026-12-20T10:00:00Z",
+    "mergeable": null
+  }
+]

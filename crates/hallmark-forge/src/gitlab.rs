@@ -193,6 +193,10 @@ impl GitLabProvider {
         &self.account
     }
 
+    pub fn credentials(&self) -> &Arc<ForgeCredentials> {
+        &self.credentials
+    }
+
     async fn token(&self) -> Result<crate::credentials::SecretToken> {
         resolve_token("gitlab", &self.credentials, &self.account).await
     }
@@ -618,11 +622,7 @@ impl ForgeProvider for GitLabProvider {
 #[derive(Clone, Debug, Default, Deserialize)]
 struct UserWire {
     #[serde(default)]
-    id: u64,
-    #[serde(default)]
     username: String,
-    #[serde(default)]
-    name: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -657,12 +657,6 @@ struct ReviewerWire {
 struct PipelineSummaryWire {
     #[serde(default)]
     id: u64,
-    #[serde(default)]
-    status: String,
-    #[serde(default)]
-    sha: String,
-    #[serde(default)]
-    web_url: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -760,8 +754,6 @@ struct DiscussionWire {
     #[serde(default)]
     id: String,
     #[serde(default)]
-    individual_note: bool,
-    #[serde(default)]
     notes: Vec<NoteWire>,
 }
 
@@ -779,8 +771,6 @@ struct JobWire {
     failure_reason: Option<String>,
     #[serde(default)]
     web_url: String,
-    #[serde(default)]
-    created_at: String,
     #[serde(default)]
     started_at: Option<String>,
     #[serde(default)]

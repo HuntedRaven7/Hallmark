@@ -1,0 +1,7 @@
+{
+  "id": 900,
+  "body": "Looks good to me",
+  "author": { "id": 11, "username": "alice", "name": "Alice Example" },
+  "created_at": "2026-12-21T15:00:00Z",
+  "system": false
+}

@@ -1,0 +1,7 @@
+{
+  "id": 70,
+  "user": { "id": 21, "login": "alice", "full_name": "Alice Example" },
+  "body": "LGTM",
+  "state": "APPROVED",
+  "submitted_at": "2026-12-21T15:05:00Z"
+}

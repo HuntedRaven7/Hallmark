@@ -1,0 +1,44 @@
+[
+  {
+    "id": 7001,
+    "iid": 7,
+    "project_id": 123,
+    "title": "Cache conditional requests",
+    "description": "Reuse validated GET bodies on 304.",
+    "state": "opened",
+    "draft": false,
+    "work_in_progress": false,
+    "author": { "id": 12, "username": "bob", "name": "Bob Builder" },
+    "source_branch": "feature/etag",
+    "target_branch": "main",
+    "sha": "head7",
+    "diff_refs": { "base_sha": "base7", "start_sha": "base7", "head_sha": "head7" },
+    "web_url": "https://gitlab.acme.example.com/acme/widget/-/merge_requests/7",
+    "updated_at": "2026-12-21T14:03:11Z",
+    "merge_status": "can_be_merged",
+    "assignees": [{ "id": 11, "username": "alice", "name": "Alice Example" }],
+    "reviewers": [
+      { "id": 11, "username": "alice", "name": "Alice Example", "state": "unreviewed" }
+    ]
+  },
+  {
+    "id": 7002,
+    "iid": 8,
+    "project_id": 123,
+    "title": "Already merged cleanup",
+    "description": "Remove stale imports.",
+    "state": "merged",
+    "draft": false,
+    "work_in_progress": false,
+    "author": { "id": 13, "username": "carol", "name": "Carol" },
+    "source_branch": "cleanup",
+    "target_branch": "main",
+    "sha": "head8",
+    "diff_refs": { "base_sha": "base8", "start_sha": "base8", "head_sha": "head8" },
+    "web_url": "https://gitlab.acme.example.com/acme/widget/-/merge_requests/8",
+    "updated_at": "2026-12-20T10:00:00Z",
+    "merge_status": "can_be_merged",
+    "assignees": [],
+    "reviewers": []
+  }
+]

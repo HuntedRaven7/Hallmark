@@ -1,0 +1,19 @@
+[
+  {
+    "id": 701,
+    "state": "success",
+    "context": "gitea/unit",
+    "description": "all green",
+    "target_url": "https://gitea.com/acme/widget/actions/701",
+    "created_at": "2026-12-21T14:00:00Z",
+    "updated_at": "2026-12-21T14:02:00Z"
+  },
+  {
+    "id": 702,
+    "state": "error",
+    "context": "gitea/lint",
+    "description": "clippy failed",
+    "created_at": "2026-12-21T14:00:00Z",
+    "updated_at": "2026-12-21T14:02:10Z"
+  }
+]

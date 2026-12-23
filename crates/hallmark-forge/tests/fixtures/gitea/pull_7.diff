@@ -1,0 +1,15 @@
+diff --git a/src/http.rs b/src/http.rs
+index 4444444..5555555 100644
+--- a/src/http.rs
++++ b/src/http.rs
+@@ -10,4 +10,5 @@
+ pub fn send_if_none_match(etag: &str) {
+-    let header = etag.to_string();
++    let header = etag.trim().to_string();
++    debug_assert!(!header.is_empty());
+     apply(header);
+ }
+diff --git a/old.txt b/renamed.txt
+similarity index 100%
+rename from old.txt
+rename to renamed.txt

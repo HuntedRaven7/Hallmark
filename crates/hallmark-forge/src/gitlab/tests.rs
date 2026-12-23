@@ -222,7 +222,7 @@ fn maps_discussions_positions_resolution_and_suggestions() {
 
 #[test]
 fn maps_pipeline_jobs_to_check_runs() {
-    let jobs = vec![
+    let jobs = [
         JobWire {
             id: 500,
             name: "unit".to_owned(),

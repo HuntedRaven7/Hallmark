@@ -524,8 +524,6 @@ impl ForgeProvider for GiteaFamilyProvider {
                     line_num: new_line_num,
                     old_line_num,
                     pull_request_review_id: Some(review.id),
-                    diff_hunk: None,
-                    commit_id: None,
                 });
             review_comment_to_comment(&created)
         } else {
@@ -677,11 +675,7 @@ struct ReviewWire {
     #[serde(default)]
     user: GiteaFamilyUserWire,
     #[serde(default)]
-    body: String,
-    #[serde(default)]
     state: String,
-    #[serde(default)]
-    submitted_at: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -714,10 +708,6 @@ struct ReviewCommentWire {
     old_line_num: Option<u64>,
     #[serde(default)]
     pull_request_review_id: Option<u64>,
-    #[serde(default)]
-    diff_hunk: Option<String>,
-    #[serde(default)]
-    commit_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
