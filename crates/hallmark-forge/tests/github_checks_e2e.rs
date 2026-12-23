@@ -283,6 +283,14 @@ async fn streaming_pr_job_logs_stops_when_check_is_terminal() {
         url: "https://github.com/acme/widget.git".to_owned(),
         forge: None,
     };
+    let runs = provider
+        .check_runs(&remote, 7)
+        .await
+        .expect("provider check_runs");
+    assert!(
+        runs.iter().any(|run| run.id == "7001"),
+        "missing check 7001 in {runs:?}"
+    );
 
     let (tx, rx) = mpsc::channel();
     let view = client
