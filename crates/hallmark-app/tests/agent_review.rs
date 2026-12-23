@@ -129,6 +129,11 @@ fn setup(repo: &hallmark_test::git::GitRepo, suggestion: bool) {
         &repo.path().join(".hallmark/agent-review.json"),
         &serde_json::to_value(&metadata).expect("metadata json"),
     );
+    // Track only the fixture metadata so the sole unstaged change is `src/lib.rs`,
+    // where the structured finding is anchored.
+    repo.git(["add", ".hallmark"]).expect("stage fixtures");
+    repo.git(["commit", "-m", "agent review fixtures"])
+        .expect("commit fixtures");
 }
 
 #[test]
