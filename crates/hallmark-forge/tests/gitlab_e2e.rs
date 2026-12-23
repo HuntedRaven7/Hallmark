@@ -43,6 +43,14 @@ fn fixture(name: &str) -> ResponseTemplate {
         .insert_header("etag", format!("W/\"e2e-{name}\""))
 }
 
+fn fixture_created(name: &str) -> ResponseTemplate {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/gitlab")
+        .join(name);
+    let bytes = fs::read(&file).unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
+    ResponseTemplate::new(201).set_body_raw(bytes, "application/json")
+}
+
 fn fast_client() -> ForgeHttpClient {
     ForgeHttpClient::new(HttpConfig {
         retry: RetryPolicy {
@@ -127,7 +135,7 @@ async fn full_gitlab_review_workflow_with_conditional_refresh() {
     Mock::given(method("POST"))
         .and(path(format!("{PROJECT}/merge_requests/7/notes")))
         .and(header("private-token", TOKEN))
-        .respond_with(fixture("created_note.json").set_status(201))
+        .respond_with(fixture_created("created_note.json"))
         .mount(&server)
         .await;
     Mock::given(method("POST"))

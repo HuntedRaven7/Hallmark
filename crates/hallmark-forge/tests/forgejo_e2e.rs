@@ -44,6 +44,14 @@ fn fixture(name: &str) -> ResponseTemplate {
         .insert_header("etag", format!("W/\"e2e-{name}\""))
 }
 
+fn fixture_created(name: &str) -> ResponseTemplate {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/forgejo")
+        .join(name);
+    let bytes = fs::read(&file).unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
+    ResponseTemplate::new(201).set_body_raw(bytes, "application/json")
+}
+
 fn fast_client() -> ForgeHttpClient {
     ForgeHttpClient::new(HttpConfig {
         retry: RetryPolicy {
@@ -134,7 +142,7 @@ async fn full_forgejo_review_workflow_with_conditional_refresh() {
         .await;
     Mock::given(method("POST"))
         .and(path(format!("{REPO}/issues/7/comments")))
-        .respond_with(fixture("created_comment.json").set_status(201))
+        .respond_with(fixture_created("created_comment.json"))
         .mount(&server)
         .await;
 

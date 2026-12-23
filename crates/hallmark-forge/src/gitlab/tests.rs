@@ -168,7 +168,6 @@ fn maps_mr_state_draft_and_mergeability() {
 fn maps_discussions_positions_resolution_and_suggestions() {
     let discussions = vec![DiscussionWire {
         id: "disc-1".to_owned(),
-        individual_note: false,
         notes: vec![
             NoteWire {
                 id: 101,
@@ -229,7 +228,6 @@ fn maps_pipeline_jobs_to_check_runs() {
             stage: "test".to_owned(),
             status: "success".to_owned(),
             web_url: "https://gitlab.com/acme/widget/-/jobs/500".to_owned(),
-            created_at: "2026-12-21T14:00:00Z".to_owned(),
             started_at: Some("2026-12-21T14:01:00Z".to_owned()),
             finished_at: Some("2026-12-21T14:02:00Z".to_owned()),
             ..JobWire::default()

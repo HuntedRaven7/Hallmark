@@ -44,6 +44,14 @@ fn fixture(name: &str) -> ResponseTemplate {
         .insert_header("etag", format!("W/\"gitea-{name}\""))
 }
 
+fn fixture_created(name: &str) -> ResponseTemplate {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/gitea")
+        .join(name);
+    let bytes = fs::read(&file).unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
+    ResponseTemplate::new(201).set_body_raw(bytes, "application/json")
+}
+
 fn fast_client() -> ForgeHttpClient {
     ForgeHttpClient::new(HttpConfig {
         retry: RetryPolicy {
@@ -246,7 +254,7 @@ async fn posts_comment_and_submits_review_decisions() {
         .and(path(format!("{REPO}/issues/7/comments")))
         .and(header("authorization", &format!("token {TOKEN}")))
         .and(body_json(json!({ "body": "Thanks!" })))
-        .respond_with(fixture("created_comment.json").set_status(201))
+        .respond_with(fixture_created("created_comment.json"))
         .expect(1)
         .mount(&server)
         .await;
