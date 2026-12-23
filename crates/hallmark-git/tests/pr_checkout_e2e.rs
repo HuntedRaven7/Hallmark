@@ -105,11 +105,10 @@ fn pull_ref_checkout_creates_tracked_worktree_and_cleans_up() {
         assert!(!target.join("untracked-notes.txt").exists());
         let listed = manager.worktrees(main.path()).await.expect("worktree list");
         assert_eq!(listed.len(), 2);
-        assert!(
-            listed
-                .iter()
-                .any(|(p, h)| p == &target && h.as_deref() == Some("refs/heads/pr/7"))
-        );
+        assert!(listed.iter().any(|(p, h)| {
+            hallmark_git::paths::canonical(p) == hallmark_git::paths::canonical(&target)
+                && h.as_deref() == Some("refs/heads/pr/7")
+        }));
 
         manager
             .cleanup(main.path(), &checkout)
