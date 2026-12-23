@@ -50,7 +50,7 @@ fn branched_repo(fixture: &GitFixture, name: &str, branches: usize) -> GitRepo {
         repo.create_branch(&side).expect("create branch");
         repo.checkout(&side).expect("checkout side");
         repo.write_text(
-            &format!("src/feature_{i}.rs"),
+            format!("src/feature_{i}.rs"),
             &format!("pub fn feature_{i}() {{}}\n"),
         )
         .expect("write feature file");
@@ -58,7 +58,7 @@ fn branched_repo(fixture: &GitFixture, name: &str, branches: usize) -> GitRepo {
             .expect("feature commit");
 
         repo.checkout("main").expect("checkout main");
-        repo.write_text(&format!("docs/note_{i}.md"), &format!("note {i}\n"))
+        repo.write_text(format!("docs/note_{i}.md"), &format!("note {i}\n"))
             .expect("write docs");
         repo.commit_all(&format!("main: document {i}"))
             .expect("main commit");

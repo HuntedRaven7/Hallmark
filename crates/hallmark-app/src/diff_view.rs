@@ -621,9 +621,9 @@ impl DiffViewerState {
                                 .into()
                             });
                             let anchor = right
-                                .as_ref()
+                                .as_deref()
                                 .map(|c| c.anchor.clone())
-                                .or_else(|| left.as_ref().map(|c| c.anchor.clone()))
+                                .or_else(|| left.as_deref().map(|c| c.anchor.clone()))
                                 .unwrap_or_else(|| LineAnchor {
                                     path: file.path.clone(),
                                     side: DiffSide::New,
