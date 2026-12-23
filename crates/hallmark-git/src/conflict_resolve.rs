@@ -723,7 +723,7 @@ impl ConflictResolver {
                     Err(_) => continue,
                 }
             } else {
-                fs::read_to_string(root.join(&path)).unwrap_or_default()
+                fs::read_to_string(root.join(path)).unwrap_or_default()
             };
             let Some(bounds) = parse_conflict_markers(&text) else {
                 continue;
@@ -735,7 +735,7 @@ impl ConflictResolver {
                 change_id: ChangeId(rev.unwrap_or("working-copy").to_owned()),
                 status: ConflictStatus::Unresolved,
                 kind: ConflictKind::Content,
-                explanation: ConflictKind::Content.explanation(&path, "ours", "theirs"),
+                explanation: ConflictKind::Content.explanation(path, "ours", "theirs"),
                 marker_start: Some(bounds.0),
                 marker_end: Some(bounds.1),
                 marker_count: count_conflict_blocks(&text),
