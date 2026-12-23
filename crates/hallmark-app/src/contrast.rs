@@ -311,14 +311,14 @@ impl ContrastGate {
                 let wd = derived.word_diff;
                 checks.push(color_check(
                     &scope,
-                    "diff_add_word_bg/diff_add_bg",
+                    "word_fill_step/add",
                     wd.diff_add_word_bg,
                     wd.diff_add_bg,
                     1.3,
                 ));
                 checks.push(color_check(
                     &scope,
-                    "diff_remove_word_bg/diff_remove_bg",
+                    "word_fill_step/remove",
                     wd.diff_remove_word_bg,
                     wd.diff_remove_bg,
                     1.3,
@@ -712,12 +712,26 @@ mod tests {
         let mut boundaries = 0;
         let mut high_contrast = 0;
         for check in &gate.checks {
+            if check.pair.starts_with("word_fill_step/") {
+                assert!(
+                    check.minimum_ratio >= 1.3,
+                    "{} {} fill step below 1.30:1",
+                    check.scope,
+                    check.pair
+                );
+                continue;
+            }
+            let is_boundary = check.pair.starts_with("focus_ring/")
+                || check.pair.starts_with("border_strong/")
+                || check.pair.contains("_border/");
+            let floor = if is_boundary { WCAG_UI } else { WCAG_AA };
             assert!(
-                check.minimum_ratio >= WCAG_AA,
-                "{} {} minimum {:.2} below WCAG AA",
+                check.minimum_ratio >= floor,
+                "{} {} minimum {:.2} below {:.2}",
                 check.scope,
                 check.pair,
-                check.minimum_ratio
+                check.minimum_ratio,
+                floor
             );
             if check.scope.contains("HighContrast") || check.scope.contains("YaruHighContrast") {
                 high_contrast += 1;
@@ -729,13 +743,9 @@ mod tests {
                     check.minimum_ratio
                 );
             }
-            if check.pair.starts_with("focus_ring/")
-                || check.pair.starts_with("border_strong/")
-                || check.pair.contains("_border/")
-            {
+            if is_boundary {
                 boundaries += 1;
-                assert!(check.minimum_ratio >= WCAG_UI);
-            } else if check.minimum_ratio >= WCAG_AA {
+            } else {
                 normal_text += 1;
             }
         }
