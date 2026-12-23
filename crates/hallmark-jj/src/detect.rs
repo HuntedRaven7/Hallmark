@@ -93,7 +93,7 @@ impl ColocationPrompt {
                 "git".to_owned(),
                 "init".to_owned(),
                 "--colocate".to_owned(),
-                root.clone(),
+                git_root.display().to_string(),
             ],
             changes: format!(
                 "Creates a `.jj/` directory in {root} and imports the existing Git history into \
@@ -219,7 +219,7 @@ pub fn convert_to_colocated(
             root.display()
         )));
     }
-    let arg = forward_slash(&root);
+    let arg = root.display().to_string();
     cli.write(&root, &["git", "init", "--colocate", &arg])?;
     find_jj_root(&root).ok_or_else(|| {
         CoreError::Backend(format!(
@@ -248,7 +248,7 @@ pub fn init_colocated(cli: &JjCli, path: &Path) -> Result<PathBuf> {
     std::fs::create_dir_all(path)
         .map_err(|e| CoreError::Backend(format!("cannot create {}: {e}", path.display())))?;
     let root = canonical(path)?;
-    let arg = forward_slash(&root);
+    let arg = root.display().to_string();
     cli.write(&root, &["git", "init", "--colocate", &arg])?;
     Ok(root)
 }
@@ -267,7 +267,13 @@ mod tests {
         assert!(text.contains("revert"));
         assert_eq!(
             prompt.command,
-            vec!["jj", "git", "init", "--colocate", "/tmp/demo"]
+            vec![
+                "jj",
+                "git",
+                "init",
+                "--colocate",
+                &Path::new("/tmp/demo").display().to_string()
+            ]
         );
         assert_eq!(prompt.approve().root(), Path::new("/tmp/demo"));
     }

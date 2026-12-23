@@ -43,7 +43,8 @@ async fn plain_git_repo_is_never_colocated_without_explicit_consent() {
     assert_eq!(backend.detect(root).await.unwrap(), None);
     let report = DetectionReport::inspect(root);
     assert!(!report.is_jj());
-    assert_eq!(report.git_root.as_deref(), Some(root));
+    let canonical_root = std::fs::canonicalize(root).unwrap();
+    assert_eq!(report.git_root.as_deref(), Some(canonical_root.as_path()));
     assert!(report.can_offer_colocation());
     let prompt: ColocationPrompt = report.colocation_prompt.expect("colocation offer");
     assert_eq!(
@@ -53,7 +54,7 @@ async fn plain_git_repo_is_never_colocated_without_explicit_consent() {
             "git",
             "init",
             "--colocate",
-            &prompt.git_root.display().to_string().replace('\\', "/")
+            &prompt.git_root.display().to_string()
         ]
     );
     assert!(prompt.text().contains("Convert to colocated jj"));
