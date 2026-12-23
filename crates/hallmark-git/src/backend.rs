@@ -7,8 +7,8 @@ use std::sync::{Arc, mpsc};
 use async_trait::async_trait;
 use hallmark_core::{
     Bookmark, Branch, CapabilitySet, Change, ChangeId, ChangeKind, ChangeStatus, CommitId,
-    Conflict, ConflictResolution, CoreError, Diff, HunkSelection, Operation, OperationId, RefName,
-    Repo, RepoId, Result, VcsBackend, VcsCapability, Worktree,
+    Conflict, ConflictResolution, CoreError, Diff, Operation, OperationId, RefName, Repo, RepoId,
+    Result, VcsBackend, VcsCapability, Worktree,
 };
 
 use crate::detect::{detect_git, git_capabilities, require_git_capability};
@@ -311,37 +311,7 @@ impl VcsBackend for GitBackend {
         ))
     }
 
-    async fn stage_hunks(&self, repo: &RepoId, hunks: &[HunkSelection]) -> Result<()> {
-        require_git_capability(VcsCapability::PartialStaging).map_err(CoreError::from)?;
-        if hunks.iter().any(|h| h.line_indices.is_some()) {
-            return Err(CoreError::Backend(
-                "hunk/line staging will land in #18; whole-file staging is available now"
-                    .to_owned(),
-            ));
-        }
-        for hunk in hunks {
-            self.stage_file(repo, &hunk.path)
-                .await
-                .map_err(CoreError::from)?;
-        }
-        Ok(())
-    }
-
-    async fn unstage_hunks(&self, repo: &RepoId, hunks: &[HunkSelection]) -> Result<()> {
-        require_git_capability(VcsCapability::PartialStaging).map_err(CoreError::from)?;
-        if hunks.iter().any(|h| h.line_indices.is_some()) {
-            return Err(CoreError::Backend(
-                "hunk/line unstaging will land in #18; whole-file unstaging is available now"
-                    .to_owned(),
-            ));
-        }
-        for hunk in hunks {
-            self.unstage_file(repo, &hunk.path)
-                .await
-                .map_err(CoreError::from)?;
-        }
-        Ok(())
-    }
+    // `stage_hunks` / `unstage_hunks` are implemented in `crate::partial_stage`.
 
     async fn commit(&self, repo: &RepoId, message: &str) -> Result<Change> {
         require_git_capability(VcsCapability::StagingIndex).map_err(CoreError::from)?;

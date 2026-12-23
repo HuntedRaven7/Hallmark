@@ -11,6 +11,7 @@
 //! | [`commit`] | Commit, amend, sign-off, GPG/SSH signing, hooks and message templates |
 //! | [`detect`] | Git/jj/bare/worktree detection, binary lookup and capability guard |
 //! | [`error`] | [`GitError`] and result alias |
+//! | [`partial_stage`] | Hunk- and line-level staging via `git apply --cached` on synthesized patches |
 //! | [`paths`] | Cross-platform path normalization and repository ids |
 //! | [`process`] | Bounded `git` CLI process pool, cancellation and progress streaming |
 //! | [`repos`] | Open/init/clone, add many, recent list, quick switcher, worktrees |
@@ -31,6 +32,7 @@ pub mod branch;
 pub mod commit;
 pub mod detect;
 pub mod error;
+pub mod partial_stage;
 pub mod paths;
 pub mod process;
 pub mod repos;
@@ -55,6 +57,7 @@ pub use detect::{
     git_capabilities, missing_vcs_binary_error,
 };
 pub use error::{GitError, Result};
+pub use partial_stage::{PartialStaging, diff_args};
 pub use process::{
     CancelToken, CommandOutput, CommandSpec, ProcessPool, ProcessPoolConfig, ProcessTicket,
 };
