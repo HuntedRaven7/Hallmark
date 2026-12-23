@@ -359,6 +359,10 @@ fn fetch_pull_strategies_ahead_behind_and_force_with_lease() {
             .await
             .expect("create topic");
         backend
+            .switch_branch(&id_b, "topic")
+            .await
+            .expect("switch to topic");
+        backend
             .push_branch(
                 &id_b,
                 "origin",
