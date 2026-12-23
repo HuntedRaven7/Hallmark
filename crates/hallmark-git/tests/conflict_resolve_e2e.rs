@@ -243,7 +243,10 @@ fn rebase_conflict_continue_and_abort() {
         );
 
         let (abort_repo, id) = rebase_conflict_repo(&backend, &fixture, "rebase-abort");
-        let before = abort_repo.head().expect("head");
+        let feature_before = abort_repo
+            .git(["rev-parse", "refs/heads/feature"])
+            .expect("feature oid")
+            .stdout_trimmed();
         backend
             .resolve_conflict_view(&id, "shared.txt", ConflictResolution::Ours)
             .await
@@ -253,7 +256,8 @@ fn rebase_conflict_continue_and_abort() {
             aborted.operation,
             ConflictOperation::Rebase { .. }
         ));
-        assert_eq!(abort_repo.head().expect("head after abort"), before);
+        assert_eq!(abort_repo.branch().expect("branch"), "feature");
+        assert_eq!(abort_repo.head().expect("head after abort"), feature_before);
         assert_eq!(
             fs::read_to_string(abort_repo.path().join("shared.txt")).unwrap(),
             "feature change\n"
