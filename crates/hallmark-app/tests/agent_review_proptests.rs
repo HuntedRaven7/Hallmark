@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use hallmark_app::agent_review::{self, ApprovalItem};
 use hallmark_review::annotations::{
@@ -33,16 +33,16 @@ proptest! {
         ], 1..12),
     ) {
         let mut store = FindingStore::new();
+        let mut expected: BTreeMap<String, String> = BTreeMap::new();
         for (i, id) in ids.iter().enumerate() {
             let diff = &diffs[i % diffs.len()];
             let message = &messages[i % messages.len()];
             let severity = severities[i % severities.len()];
             store.record(finding(id, diff, severity, message)).unwrap();
+            expected.insert(id.clone(), diff.clone());
         }
-        let unique: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
-        prop_assert_eq!(store.findings.len(), unique.len());
-        for (i, id) in ids.iter().enumerate() {
-            let diff = &diffs[i % diffs.len()];
+        prop_assert_eq!(store.findings.len(), expected.len());
+        for (id, diff) in &expected {
             let recorded = store.get(id).unwrap();
             prop_assert_eq!(&recorded.diff_key, diff);
             prop_assert!(store.for_diff(diff).iter().any(|f| f.id == *id));
