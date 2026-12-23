@@ -6,7 +6,8 @@ use hallmark_core::{ForgeKind, Remote};
 
 use super::{
     AccountError, AccountId, AccountInfo, AccountMappingRule, AccountSource, AccountStore,
-    RemoteIdentity, forge_for_host,
+    Permission, PermissionGrants, PermissionLevel, PermissionOrigin, RemoteIdentity,
+    forge_for_host,
 };
 use crate::credentials::{
     ForgeCredentials, MemoryCredentialStore, NoopCredentialObserver, SecretToken,
@@ -156,15 +157,18 @@ fn mapping_rules_match_hosts_repos_and_orgs() {
         host: "GitHub.COM.".to_owned(),
         repo: "ACME/Widget".to_owned(),
         account: account_id("github/github.com/alice"),
+        permissions: None,
     };
     let org = AccountMappingRule::Org {
         host: "github.com".to_owned(),
         org: "acme".to_owned(),
         account: account_id("github/github.com/bob"),
+        permissions: None,
     };
     let host = AccountMappingRule::Host {
         host: "github.com".to_owned(),
         account: account_id("github/github.com/carol"),
+        permissions: None,
     };
     assert!(repo.matches(&identity));
     assert!(org.matches(&identity));
@@ -396,6 +400,197 @@ async fn ambiguous_host_and_url_user_matching() {
     accounts.sign_out().await.unwrap();
     assert!(accounts.list().is_empty());
     assert!(accounts.mappings().is_empty());
+}
+
+#[tokio::test]
+async fn least_privilege_defaults_and_explicit_overrides() {
+    let accounts = store();
+    let alice = account_id("github/github.com/alice");
+    let bob = account_id("gitlab/gitlab.com/bob");
+    accounts
+        .add_account(
+            alice.clone(),
+            SecretToken::new(ALICE_TOKEN),
+            AccountSource::Manual,
+            false,
+        )
+        .await
+        .unwrap();
+    accounts
+        .add_account(
+            bob.clone(),
+            SecretToken::new(BOB_TOKEN),
+            AccountSource::Manual,
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        accounts.account_permissions(&alice),
+        PermissionGrants::least_privilege()
+    );
+    assert_eq!(
+        accounts.forge_permissions(ForgeKind::GitLab),
+        PermissionGrants::least_privilege()
+    );
+    assert_eq!(accounts.permission_rows()[0].summary, "read-only review");
+    for row in accounts.forge_permission_rows() {
+        assert_eq!(row.summary, "read-only review");
+    }
+
+    accounts
+        .set_account_permissions(&alice, PermissionLevel::Comment)
+        .unwrap();
+    assert!(
+        accounts
+            .account_permissions(&alice)
+            .allows(Permission::Comment)
+    );
+    assert!(
+        !accounts
+            .account_permissions(&alice)
+            .allows(Permission::Approve)
+    );
+    assert_eq!(
+        accounts.permission_rows()[0].origin,
+        PermissionOrigin::Account
+    );
+    assert_eq!(accounts.permission_rows()[0].summary, "review + comment");
+
+    accounts.set_forge_permissions(ForgeKind::GitLab, PermissionLevel::Approve);
+    assert!(
+        accounts
+            .account_permissions(&bob)
+            .allows(Permission::Approve)
+    );
+    assert!(!accounts.account_permissions(&bob).allows(Permission::Push));
+    assert_eq!(
+        accounts.forge_permission_rows()[1].summary,
+        "review + comment + approve"
+    );
+
+    accounts
+        .set_account_permission_flags(
+            &alice,
+            PermissionGrants {
+                read: true,
+                comment: true,
+                approve: true,
+                push: true,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        accounts.account_permissions(&alice).summary(),
+        "review + comment + approve + push"
+    );
+}
+
+#[tokio::test]
+async fn remote_scoped_rules_and_permission_overrides() {
+    let accounts = store();
+    let alice = account_id("github/github.com/alice");
+    let bob = account_id("github/github.com/bob");
+    accounts
+        .add_account(
+            alice.clone(),
+            SecretToken::new(ALICE_TOKEN),
+            AccountSource::Manual,
+            false,
+        )
+        .await
+        .unwrap();
+    accounts
+        .add_account(
+            bob.clone(),
+            SecretToken::new(BOB_TOKEN),
+            AccountSource::Manual,
+            false,
+        )
+        .await
+        .unwrap();
+    let url = "https://github.com/acme/widget.git";
+    let target = remote("https://github.com/acme/widget.git", None);
+
+    accounts
+        .select_account_for_remote(url, bob.clone(), Some(PermissionLevel::Approve))
+        .unwrap();
+    assert_eq!(accounts.account_for_remote(&target).unwrap().id, bob);
+    let (info, grants, origin) = accounts.permission_details_for_remote(&target).unwrap();
+    assert_eq!(info.id, bob);
+    assert!(grants.allows(Permission::Approve));
+    assert_eq!(origin, PermissionOrigin::Rule);
+    assert!(
+        accounts
+            .check_permission(&target, Permission::Approve)
+            .is_ok()
+    );
+    assert!(matches!(
+        accounts.check_permission(&target, Permission::Push),
+        Err(AccountError::PermissionDenied { .. })
+    ));
+
+    // A Remote rule overrides a Repo rule and can be serialized/deserialized.
+    accounts
+        .select_account_for_repo(&RemoteIdentity::parse(url).unwrap(), alice.clone())
+        .unwrap();
+    assert_eq!(accounts.account_for_remote(&target).unwrap().id, bob);
+    let json = serde_json::to_string(&accounts.mappings()).unwrap();
+    let rules: Vec<AccountMappingRule> = serde_json::from_str(&json).unwrap();
+    assert_eq!(rules.len(), 2);
+    assert_eq!(rules[0].permissions(), Some(PermissionLevel::Approve));
+
+    // Legacy rules without a permissions field still deserialize.
+    let legacy: AccountMappingRule = serde_json::from_str(
+        r#"{"scope":"host","host":"github.com","account":"github/github.com/alice"}"#,
+    )
+    .unwrap();
+    assert_eq!(legacy.permissions(), None);
+
+    // Explicit account/forge overrides apply when no rule permission is set.
+    accounts
+        .select_account_for_remote(url, bob.clone(), None)
+        .unwrap();
+    accounts
+        .set_account_permissions(&bob, PermissionLevel::Comment)
+        .unwrap();
+    assert_eq!(
+        accounts.permissions_for_remote(&target),
+        Some(PermissionLevel::Comment.grants())
+    );
+    assert_eq!(
+        accounts.permission_details_for_remote(&target).unwrap().2,
+        PermissionOrigin::Account
+    );
+
+    // Least-privilege capable selection chooses the narrowest eligible account.
+    let carol = account_id("github/github.com/carol");
+    accounts
+        .add_account(
+            carol.clone(),
+            SecretToken::new("gho_carol_unit_example"),
+            AccountSource::Manual,
+            false,
+        )
+        .await
+        .unwrap();
+    accounts
+        .set_account_permissions(&carol, PermissionLevel::Approve)
+        .unwrap();
+    let comment_remote = remote("https://github.com/other/project.git", None);
+    accounts.set_active(Some(alice.clone())).unwrap();
+    assert_eq!(
+        accounts
+            .account_for_remote_with_permission(&comment_remote, Permission::Approve)
+            .unwrap()
+            .0
+            .id,
+        carol
+    );
+    assert_eq!(
+        accounts.account_for_remote_with_permission(&comment_remote, Permission::Push),
+        None
+    );
 }
 
 #[test]

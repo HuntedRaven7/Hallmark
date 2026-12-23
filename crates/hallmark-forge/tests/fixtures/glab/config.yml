@@ -1,0 +1,12 @@
+# Sanitized fixture: placeholder tokens only, never real credentials.
+hosts:
+    gitlab.com:
+        token: glpat-EXAMPLE_ONLY_NOT_A_SECRET
+        user: alice
+        api_host: gitlab.com
+        git_protocol: https
+    gitlab.corp.example:
+        token: glpat-SECOND_EXAMPLE_ONLY
+        user: bob
+        api_host: gitlab.corp.example
+        git_protocol: ssh

@@ -18,6 +18,8 @@ use hallmark_core::{ForgeKind, Remote};
 
 use crate::auth::{GhImportError, GhImporter, GhTokenSource};
 use crate::credentials::{CredentialError, ForgeCredentials, SecretToken};
+use crate::glab_import::{GlabImportConfirmation, GlabImportError, GlabImporter, GlabTokenSource};
+use crate::tea_import::{TeaImportConfirmation, TeaImportError, TeaImporter, TeaTokenSource};
 
 /// Errors from account management. Never contain token values.
 #[derive(Debug, Error)]
@@ -34,6 +36,23 @@ pub enum AccountError {
     /// `gh` credential import failed.
     #[error("gh credential import failed: {0}")]
     GhImport(#[from] GhImportError),
+    /// `glab` credential import failed.
+    #[error("glab credential import failed: {0}")]
+    GlabImport(#[from] GlabImportError),
+    /// `tea` credential import failed.
+    #[error("tea credential import failed: {0}")]
+    TeaImport(#[from] TeaImportError),
+    /// No account is mapped to a repository.
+    #[error("no account available for remote {0}")]
+    NoAccountForRemote(String),
+    /// The selected account does not grant a required permission.
+    #[error("permission denied: requires {required}, granted {granted}")]
+    PermissionDenied {
+        /// Plain-language description of the granted permissions.
+        granted: String,
+        /// Plain-language name of the required permission.
+        required: &'static str,
+    },
 }
 
 /// Infer a forge kind from a well-known host.
@@ -137,7 +156,7 @@ fn parse_forge_slug(slug: &str) -> Result<ForgeKind, AccountError> {
     }
 }
 
-fn normalize_host(host: &str) -> String {
+pub(crate) fn normalize_host(host: &str) -> String {
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
     if host.starts_with('[') {
         // IPv6 literal: keep it intact, including an optional port.
@@ -164,6 +183,14 @@ pub enum AccountSource {
     GhCli,
     /// Added programmatically (for example from a fine-grained token).
     Manual,
+    /// Imported from `glab`'s `config.yml`.
+    GlabConfig,
+    /// Imported via read-only `glab auth token`.
+    GlabCli,
+    /// Imported from `tea`'s `config.yml`.
+    TeaConfig,
+    /// Login resolved via read-only `tea whoami`.
+    TeaCli,
 }
 
 impl From<GhTokenSource> for AccountSource {
@@ -173,6 +200,256 @@ impl From<GhTokenSource> for AccountSource {
             GhTokenSource::Cli => Self::GhCli,
         }
     }
+}
+
+impl From<GlabTokenSource> for AccountSource {
+    fn from(source: GlabTokenSource) -> Self {
+        match source {
+            GlabTokenSource::ConfigFile => Self::GlabConfig,
+            GlabTokenSource::Cli => Self::GlabCli,
+        }
+    }
+}
+
+impl From<TeaTokenSource> for AccountSource {
+    fn from(source: TeaTokenSource) -> Self {
+        match source {
+            TeaTokenSource::ConfigFile => Self::TeaConfig,
+            TeaTokenSource::Cli => Self::TeaCli,
+        }
+    }
+}
+
+/// A single permission Hallmark may exercise on a forge.
+///
+/// Ordered from least to most privileged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Permission {
+    /// Read PRs/MRs, diffs, comments and CI status.
+    Read,
+    /// Post review comments and inline suggestions.
+    Comment,
+    /// Submit approvals (implies `Comment`).
+    Approve,
+    /// Push branches via local Git (implies `Approve`; never granted by default).
+    Push,
+}
+
+impl Permission {
+    /// Plain-language label for permission errors and UI display.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Read => "read-only review",
+            Self::Comment => "comment",
+            Self::Approve => "approve",
+            Self::Push => "push",
+        }
+    }
+}
+
+/// A named least-privilege level, used as a user-facing override.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionLevel {
+    /// Read PRs/MRs and diffs only (the default for every account and forge).
+    #[default]
+    ReadOnly,
+    /// Read and comment.
+    Comment,
+    /// Read, comment and approve.
+    Approve,
+    /// Read, comment, approve and push (explicit opt-in only).
+    Push,
+}
+
+impl PermissionLevel {
+    /// Expand this level into explicit permission flags.
+    pub const fn grants(self) -> PermissionGrants {
+        match self {
+            Self::ReadOnly => PermissionGrants::least_privilege(),
+            Self::Comment => PermissionGrants {
+                read: true,
+                comment: true,
+                approve: false,
+                push: false,
+            },
+            Self::Approve => PermissionGrants {
+                read: true,
+                comment: true,
+                approve: true,
+                push: false,
+            },
+            Self::Push => PermissionGrants::all(),
+        }
+    }
+
+    /// Smallest level that satisfies `permission`.
+    pub const fn for_permission(permission: Permission) -> Self {
+        match permission {
+            Permission::Read => Self::ReadOnly,
+            Permission::Comment => Self::Comment,
+            Permission::Approve => Self::Approve,
+            Permission::Push => Self::Push,
+        }
+    }
+
+    /// Tightest level that grants every flag in `grants`.
+    pub const fn from_grants(grants: PermissionGrants) -> Self {
+        if grants.push {
+            Self::Push
+        } else if grants.approve {
+            Self::Approve
+        } else if grants.comment {
+            Self::Comment
+        } else {
+            Self::ReadOnly
+        }
+    }
+}
+
+/// Explicit permission flags for one account, forge or mapping rule.
+///
+/// `read` is always required for inbox review; write flags default to `false`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PermissionGrants {
+    /// Read PRs/MRs, diffs, comments and CI status.
+    pub read: bool,
+    /// Post review comments.
+    pub comment: bool,
+    /// Approve a review.
+    pub approve: bool,
+    /// Push local branches to the forge.
+    pub push: bool,
+}
+
+impl PermissionGrants {
+    /// Least-privilege default: read-only review.
+    pub const fn least_privilege() -> Self {
+        Self {
+            read: true,
+            comment: false,
+            approve: false,
+            push: false,
+        }
+    }
+
+    /// Every permission enabled (only after explicit opt-in).
+    pub const fn all() -> Self {
+        Self {
+            read: true,
+            comment: true,
+            approve: true,
+            push: true,
+        }
+    }
+
+    /// Whether `permission` is granted. Higher permissions imply lower ones.
+    pub const fn allows(self, permission: Permission) -> bool {
+        match permission {
+            Permission::Read => self.read,
+            Permission::Comment => self.read && self.comment,
+            Permission::Approve => self.read && self.comment && self.approve,
+            Permission::Push => self.read && self.comment && self.approve && self.push,
+        }
+    }
+
+    /// Plain-language list of granted permissions for UI display.
+    pub fn labels(self) -> Vec<&'static str> {
+        let mut labels = Vec::new();
+        if self.read {
+            labels.push(if self.comment || self.approve || self.push {
+                "review"
+            } else {
+                "read-only review"
+            });
+        }
+        if self.comment {
+            labels.push("comment");
+        }
+        if self.approve {
+            labels.push("approve");
+        }
+        if self.push {
+            labels.push("push");
+        }
+        labels
+    }
+
+    /// One-line summary of the granted permissions for the account switcher.
+    pub fn summary(self) -> String {
+        self.labels().join(" + ")
+    }
+
+    /// Intersect two grant sets (used to clamp an account to a forge's ceiling).
+    pub const fn intersect(self, other: Self) -> Self {
+        Self {
+            read: self.read && other.read,
+            comment: self.comment && other.comment,
+            approve: self.approve && other.approve,
+            push: self.push && other.push,
+        }
+    }
+}
+
+/// Where an effective permission grant came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionOrigin {
+    /// An explicit mapping rule for this repo, org, host or remote.
+    Rule,
+    /// An explicit per-account override.
+    Account,
+    /// An explicit per-forge override.
+    Forge,
+    /// Least-privilege default.
+    Default,
+}
+
+impl PermissionOrigin {
+    /// Plain-language explanation for the UI.
+    pub const fn explanation(self) -> &'static str {
+        match self {
+            Self::Rule => "mapping rule",
+            Self::Account => "account override",
+            Self::Forge => "forge override",
+            Self::Default => "least-privilege default",
+        }
+    }
+}
+
+/// UI-serializable row explaining one account's granted permissions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountPermissionRow {
+    /// Canonical account ID.
+    pub account_id: AccountId,
+    /// Forge kind.
+    pub forge: ForgeKind,
+    /// Normalized host.
+    pub host: String,
+    /// Login, when known.
+    pub login: Option<String>,
+    /// Effective granted flags.
+    pub grants: PermissionGrants,
+    /// Effective named level.
+    pub level: PermissionLevel,
+    /// Where the effective grant came from.
+    pub origin: PermissionOrigin,
+    /// Plain-language display of granted permissions.
+    pub summary: String,
+}
+
+/// UI-serializable row explaining the default granted permissions for a forge.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgePermissionRow {
+    /// Forge kind.
+    pub forge: ForgeKind,
+    /// Effective granted flags for accounts with no explicit override.
+    pub grants: PermissionGrants,
+    /// Plain-language display of granted permissions.
+    pub summary: String,
 }
 
 /// UI-serializable account metadata. Never contains a token.
@@ -294,10 +571,26 @@ impl RemoteIdentity {
     }
 }
 
-/// A configurable account mapping rule for a repo, org or host.
+/// A configurable account mapping rule for a remote, repo, org or host.
+///
+/// Every rule can carry an explicit [`PermissionLevel`] override; when absent,
+/// the account's or forge's configured permissions apply. Rules are ordered by
+/// precedence: `Remote` > `Repo` > `Org` > `Host`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "scope", rename_all = "snake_case")]
 pub enum AccountMappingRule {
+    /// One exact remote URL (HTTPS, SSH or scp-like), normalized for comparison.
+    Remote {
+        /// Normalized host.
+        host: String,
+        /// Remote URL or `owner/name`; compared by parsed host and repository.
+        remote: String,
+        /// Account to use.
+        account: AccountId,
+        /// Explicit permission override for this remote.
+        #[serde(default)]
+        permissions: Option<PermissionLevel>,
+    },
     /// Exact repository: `host` + `owner/name`.
     Repo {
         /// Normalized host.
@@ -306,6 +599,9 @@ pub enum AccountMappingRule {
         repo: String,
         /// Account to use.
         account: AccountId,
+        /// Explicit permission override for this repository.
+        #[serde(default)]
+        permissions: Option<PermissionLevel>,
     },
     /// Every repository owned by an org/user on a host.
     Org {
@@ -315,6 +611,9 @@ pub enum AccountMappingRule {
         org: String,
         /// Account to use.
         account: AccountId,
+        /// Explicit permission override for this org.
+        #[serde(default)]
+        permissions: Option<PermissionLevel>,
     },
     /// Every repository on a host.
     Host {
@@ -322,6 +621,9 @@ pub enum AccountMappingRule {
         host: String,
         /// Account to use.
         account: AccountId,
+        /// Explicit permission override for this host.
+        #[serde(default)]
+        permissions: Option<PermissionLevel>,
     },
 }
 
@@ -329,16 +631,30 @@ impl AccountMappingRule {
     /// The account this rule selects.
     pub fn account(&self) -> &AccountId {
         match self {
-            Self::Repo { account, .. } | Self::Org { account, .. } | Self::Host { account, .. } => {
-                account
-            }
+            Self::Remote { account, .. }
+            | Self::Repo { account, .. }
+            | Self::Org { account, .. }
+            | Self::Host { account, .. } => account,
         }
     }
 
     /// The normalized host this rule applies to.
     pub fn host(&self) -> &str {
         match self {
-            Self::Repo { host, .. } | Self::Org { host, .. } | Self::Host { host, .. } => host,
+            Self::Remote { host, .. }
+            | Self::Repo { host, .. }
+            | Self::Org { host, .. }
+            | Self::Host { host, .. } => host,
+        }
+    }
+
+    /// Explicit permission override carried by this rule, if any.
+    pub fn permissions(&self) -> Option<PermissionLevel> {
+        match self {
+            Self::Remote { permissions, .. }
+            | Self::Repo { permissions, .. }
+            | Self::Org { permissions, .. }
+            | Self::Host { permissions, .. } => *permissions,
         }
     }
 
@@ -348,6 +664,9 @@ impl AccountMappingRule {
             return false;
         }
         match self {
+            Self::Remote { remote, .. } => RemoteIdentity::parse(remote)
+                .map(|parsed| parsed.host == identity.host && parsed.repo() == identity.repo())
+                .unwrap_or_else(|| remote.eq_ignore_ascii_case(&identity.repo())),
             Self::Repo { repo, .. } => repo.eq_ignore_ascii_case(&identity.repo()),
             Self::Org { org, .. } => org.eq_ignore_ascii_case(&identity.org()),
             Self::Host { .. } => true,
@@ -363,6 +682,10 @@ struct AccountState {
     defaults: BTreeMap<HostKey, AccountId>,
     sources: BTreeMap<AccountId, AccountSource>,
     mappings: Vec<AccountMappingRule>,
+    /// Explicit per-account permission overrides (least privilege by default).
+    account_permissions: BTreeMap<AccountId, PermissionGrants>,
+    /// Explicit per-forge permission overrides, keyed by [`forge_slug`].
+    forge_permissions: BTreeMap<&'static str, PermissionGrants>,
 }
 
 fn host_key(forge: ForgeKind, host: &str) -> HostKey {
@@ -425,6 +748,7 @@ impl AccountStore {
             .await?;
         let mut state = self.write_state();
         state.sources.remove(id);
+        state.account_permissions.remove(id);
         state.mappings.retain(|rule| rule.account() != id);
         state.defaults.retain(|_, value| value != id);
         if state.active.as_ref() == Some(id) {
@@ -511,6 +835,7 @@ impl AccountStore {
             host: identity.host.clone(),
             repo: identity.repo(),
             account,
+            permissions: None,
         };
         self.upsert_rule(rule)
     }
@@ -526,6 +851,7 @@ impl AccountStore {
             host: normalize_host(host),
             org: org.to_ascii_lowercase(),
             account,
+            permissions: None,
         })
     }
 
@@ -538,6 +864,7 @@ impl AccountStore {
         self.upsert_rule(AccountMappingRule::Host {
             host: normalize_host(host),
             account,
+            permissions: None,
         })
     }
 
@@ -577,13 +904,14 @@ impl AccountStore {
         let host = identity.host.as_str();
         let forge = remote.forge.unwrap_or(identity.forge);
 
-        for kind in [0, 1, 2] {
+        for kind in [0, 1, 2, 3] {
             for rule in &state.mappings {
                 let matches_kind = matches!(
                     (kind, rule),
-                    (0, AccountMappingRule::Repo { .. })
-                        | (1, AccountMappingRule::Org { .. })
-                        | (2, AccountMappingRule::Host { .. })
+                    (0, AccountMappingRule::Remote { .. })
+                        | (1, AccountMappingRule::Repo { .. })
+                        | (2, AccountMappingRule::Org { .. })
+                        | (3, AccountMappingRule::Host { .. })
                 );
                 if matches_kind
                     && rule.matches(&identity)
@@ -656,6 +984,360 @@ impl AccountStore {
         Ok(self.list())
     }
 
+    /// One-click read-only `glab` import after the person confirmed the preview.
+    pub async fn import_glab(
+        &self,
+        importer: &GlabImporter,
+        confirmation: GlabImportConfirmation,
+    ) -> Result<Vec<AccountInfo>, AccountError> {
+        let candidates = importer.discover()?;
+        let preview = crate::glab_import::GlabImportPreview::from_candidates(&candidates);
+        if !confirmation.allows(&preview) {
+            return Err(GlabImportError::ImportNotConfirmed.into());
+        }
+        for candidate in &candidates {
+            if !confirmation
+                .account_ids()
+                .iter()
+                .any(|id| id == candidate.account_id().as_str())
+            {
+                continue;
+            }
+            self.add_account(
+                candidate.account_id(),
+                candidate.token.clone(),
+                candidate.source.into(),
+                false,
+            )
+            .await?;
+        }
+        Ok(self.list())
+    }
+
+    /// One-click read-only `tea` import after the person confirmed the preview.
+    pub async fn import_tea(
+        &self,
+        importer: &TeaImporter,
+        confirmation: TeaImportConfirmation,
+    ) -> Result<Vec<AccountInfo>, AccountError> {
+        let candidates = importer.discover()?;
+        let preview = crate::tea_import::TeaImportPreview::from_candidates(&candidates);
+        if !confirmation.allows(&preview) {
+            return Err(TeaImportError::ImportNotConfirmed.into());
+        }
+        for candidate in &candidates {
+            if !confirmation
+                .account_ids()
+                .iter()
+                .any(|id| id == candidate.account_id().as_str())
+            {
+                continue;
+            }
+            self.add_account(
+                candidate.account_id(),
+                candidate.token.clone(),
+                candidate.source.into(),
+                false,
+            )
+            .await?;
+        }
+        Ok(self.list())
+    }
+
+    /// Set an explicit permission override for one account.
+    pub fn set_account_permissions(
+        &self,
+        id: &AccountId,
+        level: PermissionLevel,
+    ) -> Result<(), AccountError> {
+        let mut state = self.write_state();
+        if !self.known_ids().contains(id) {
+            return Err(AccountError::UnknownAccount(id.to_string()));
+        }
+        state.account_permissions.insert(id.clone(), level.grants());
+        Ok(())
+    }
+
+    /// Set explicit permission flags for one account.
+    pub fn set_account_permission_flags(
+        &self,
+        id: &AccountId,
+        grants: PermissionGrants,
+    ) -> Result<(), AccountError> {
+        let mut state = self.write_state();
+        if !self.known_ids().contains(id) {
+            return Err(AccountError::UnknownAccount(id.to_string()));
+        }
+        state.account_permissions.insert(id.clone(), grants);
+        Ok(())
+    }
+
+    /// Set an explicit permission override for every account on one forge.
+    pub fn set_forge_permissions(&self, forge: ForgeKind, level: PermissionLevel) {
+        self.write_state()
+            .forge_permissions
+            .insert(forge_slug(forge), level.grants());
+    }
+
+    /// Set explicit permission flags for every account on one forge.
+    pub fn set_forge_permission_flags(&self, forge: ForgeKind, grants: PermissionGrants) {
+        self.write_state()
+            .forge_permissions
+            .insert(forge_slug(forge), grants);
+    }
+
+    /// Effective grants for one account when no remote-specific rule applies.
+    pub fn account_permissions(&self, id: &AccountId) -> PermissionGrants {
+        let state = self.read_state();
+        self.base_grants(&state, id).0
+    }
+
+    /// Effective grants for accounts on `forge` with no explicit account override.
+    pub fn forge_permissions(&self, forge: ForgeKind) -> PermissionGrants {
+        self.read_state()
+            .forge_permissions
+            .get(forge_slug(forge))
+            .copied()
+            .unwrap_or_else(PermissionGrants::least_privilege)
+    }
+
+    /// Resolve the account for `remote` and its effective permissions.
+    pub fn permission_details_for_remote(
+        &self,
+        remote: &Remote,
+    ) -> Option<(AccountInfo, PermissionGrants, PermissionOrigin)> {
+        let identity = RemoteIdentity::from_remote(remote)?;
+        let info = self.account_for_remote(remote)?;
+        let state = self.read_state();
+        let (grants, origin) = self.effective_grants(&state, &identity, &info.id);
+        Some((info, grants, origin))
+    }
+
+    /// Effective grants for the account that would be selected for `remote`.
+    pub fn permissions_for_remote(&self, remote: &Remote) -> Option<PermissionGrants> {
+        self.permission_details_for_remote(remote)
+            .map(|(_, grants, _)| grants)
+    }
+
+    /// Check that the account selected for `remote` grants `required`.
+    pub fn check_permission(
+        &self,
+        remote: &Remote,
+        required: Permission,
+    ) -> Result<PermissionGrants, AccountError> {
+        let Some((_, grants, _)) = self.permission_details_for_remote(remote) else {
+            return Err(AccountError::NoAccountForRemote(remote.url.clone()));
+        };
+        if grants.allows(required) {
+            Ok(grants)
+        } else {
+            Err(AccountError::PermissionDenied {
+                granted: grants.summary(),
+                required: required.label(),
+            })
+        }
+    }
+
+    /// Select an account for one remote URL with an optional explicit permission
+    /// override (highest-precedence mapping rule).
+    pub fn select_account_for_remote(
+        &self,
+        remote_url: &str,
+        account: AccountId,
+        permissions: Option<PermissionLevel>,
+    ) -> Result<(), AccountError> {
+        let identity = RemoteIdentity::parse(remote_url)
+            .ok_or_else(|| AccountError::NoAccountForRemote(remote_url.to_owned()))?;
+        self.upsert_rule(AccountMappingRule::Remote {
+            host: identity.host.clone(),
+            remote: remote_url.to_owned(),
+            account,
+            permissions,
+        })
+    }
+
+    /// Override permissions for the account currently mapped to `remote`.
+    pub fn override_permissions_for_remote(
+        &self,
+        remote: &Remote,
+        permissions: PermissionLevel,
+    ) -> Result<(), AccountError> {
+        let info = self
+            .account_for_remote(remote)
+            .ok_or_else(|| AccountError::NoAccountForRemote(remote.url.clone()))?;
+        let rule = AccountMappingRule::Remote {
+            host: info.host.clone(),
+            remote: remote.url.clone(),
+            account: info.id,
+            permissions: Some(permissions),
+        };
+        self.upsert_rule(rule)
+    }
+
+    /// Pick the least-privilege account matching `remote` that grants `required`.
+    ///
+    /// When the default account is already sufficient it is returned unchanged;
+    /// otherwise this searches other accounts on the same host and forge and
+    /// chooses the narrowest one that satisfies the requirement.
+    pub fn account_for_remote_with_permission(
+        &self,
+        remote: &Remote,
+        required: Permission,
+    ) -> Option<(AccountInfo, PermissionGrants)> {
+        let identity = RemoteIdentity::from_remote(remote)?;
+        let (default, state) = self.account_and_state_for_remote(remote)?;
+        let default_grants = self.effective_grants(&state, &identity, &default.id);
+        if default_grants.0.allows(required) {
+            return Some((default, default_grants.0));
+        }
+        let ids = self.known_ids();
+        let forge = remote.forge.unwrap_or(identity.forge);
+        let mut eligible: Vec<(PermissionGrants, AccountInfo)> = ids
+            .iter()
+            .filter(|id| {
+                id.forge() == forge
+                    && normalize_host(id.host()) == identity.host
+                    && **id != default.id
+            })
+            .filter_map(|id| {
+                let grants = self.effective_grants(&state, &identity, id).0;
+                grants
+                    .allows(required)
+                    .then_some((grants, account_info(id, &ids, &state)))
+            })
+            .collect();
+        eligible.sort_by(|a, b| {
+            PermissionLevel::from_grants(a.0)
+                .cmp(&PermissionLevel::from_grants(b.0))
+                .then_with(|| a.1.id.cmp(&b.1.id))
+        });
+        eligible
+            .into_iter()
+            .next()
+            .map(|(grants, info)| (info, grants))
+    }
+
+    /// Display rows for every signed-in account's granted permissions.
+    pub fn permission_rows(&self) -> Vec<AccountPermissionRow> {
+        let ids = self.known_ids();
+        let state = self.read_state();
+        ids.iter()
+            .map(|id| {
+                let (base, base_origin) = self.base_grants(&state, id);
+                // Surface rule-level permission overrides so the UI clearly shows
+                // the widest grant an account can receive through a mapping rule.
+                let rule_level = state
+                    .mappings
+                    .iter()
+                    .filter(|rule| rule.account() == id)
+                    .filter_map(AccountMappingRule::permissions)
+                    .max();
+                let (grants, origin) = match rule_level {
+                    Some(level)
+                        if base_origin == PermissionOrigin::Default
+                            || level > PermissionLevel::from_grants(base) =>
+                    {
+                        (level.grants(), PermissionOrigin::Rule)
+                    }
+                    _ => (base, base_origin),
+                };
+                AccountPermissionRow {
+                    account_id: id.clone(),
+                    forge: id.forge(),
+                    host: id.host().to_owned(),
+                    login: id.login().map(str::to_owned),
+                    level: PermissionLevel::from_grants(grants),
+                    grants,
+                    origin,
+                    summary: grants.summary(),
+                }
+            })
+            .collect()
+    }
+
+    /// Display rows describing the default granted permissions per forge.
+    pub fn forge_permission_rows(&self) -> Vec<ForgePermissionRow> {
+        [
+            ForgeKind::GitHub,
+            ForgeKind::GitLab,
+            ForgeKind::Forgejo,
+            ForgeKind::Gitea,
+        ]
+        .into_iter()
+        .map(|forge| {
+            let grants = self.forge_permissions(forge);
+            ForgePermissionRow {
+                forge,
+                grants,
+                summary: grants.summary(),
+            }
+        })
+        .collect()
+    }
+
+    fn account_and_state_for_remote(
+        &self,
+        remote: &Remote,
+    ) -> Option<(AccountInfo, std::sync::RwLockReadGuard<'_, AccountState>)> {
+        let info = self.account_for_remote(remote)?;
+        let state = self.read_state();
+        Some((info, state))
+    }
+
+    fn base_grants(
+        &self,
+        state: &AccountState,
+        id: &AccountId,
+    ) -> (PermissionGrants, PermissionOrigin) {
+        if let Some(grants) = state.account_permissions.get(id) {
+            return (*grants, PermissionOrigin::Account);
+        }
+        if let Some(grants) = state.forge_permissions.get(forge_slug(id.forge())) {
+            return (*grants, PermissionOrigin::Forge);
+        }
+        (
+            PermissionGrants::least_privilege(),
+            PermissionOrigin::Default,
+        )
+    }
+
+    fn effective_grants(
+        &self,
+        state: &AccountState,
+        identity: &RemoteIdentity,
+        id: &AccountId,
+    ) -> (PermissionGrants, PermissionOrigin) {
+        if let Some(rule) = self.matching_rule(state, identity)
+            && rule.account() == id
+            && let Some(level) = rule.permissions()
+        {
+            return (level.grants(), PermissionOrigin::Rule);
+        }
+        self.base_grants(state, id)
+    }
+
+    fn matching_rule<'a>(
+        &self,
+        state: &'a AccountState,
+        identity: &RemoteIdentity,
+    ) -> Option<&'a AccountMappingRule> {
+        for kind in [0, 1, 2, 3] {
+            for rule in &state.mappings {
+                let matches_kind = matches!(
+                    (kind, rule),
+                    (0, AccountMappingRule::Remote { .. })
+                        | (1, AccountMappingRule::Repo { .. })
+                        | (2, AccountMappingRule::Org { .. })
+                        | (3, AccountMappingRule::Host { .. })
+                );
+                if matches_kind && rule.matches(identity) {
+                    return Some(rule);
+                }
+            }
+        }
+        None
+    }
+
     /// Sign out of every forge and clear all mappings and selections.
     pub async fn sign_out(&self) -> Result<(), AccountError> {
         self.credentials.async_store().clear().await?;
@@ -691,6 +1373,23 @@ impl AccountStore {
 
 fn same_target(a: &AccountMappingRule, b: &AccountMappingRule) -> bool {
     match (a, b) {
+        (
+            AccountMappingRule::Remote {
+                host: h1,
+                remote: r1,
+                ..
+            },
+            AccountMappingRule::Remote {
+                host: h2,
+                remote: r2,
+                ..
+            },
+        ) => {
+            normalize_host(h1) == normalize_host(h2)
+                && RemoteIdentity::parse(r1)
+                    .zip(RemoteIdentity::parse(r2))
+                    .is_some_and(|(l, r)| l.host == r.host && l.repo() == r.repo())
+        }
         (
             AccountMappingRule::Repo {
                 host: h1, repo: r1, ..

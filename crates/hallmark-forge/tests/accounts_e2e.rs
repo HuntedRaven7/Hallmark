@@ -248,6 +248,7 @@ async fn end_to_end_sign_in_import_switch_and_repo_account_mapping() {
     assert!(accounts.remove_mapping(&AccountMappingRule::Host {
         host: "github.com".to_owned(),
         account: alice.clone(),
+        permissions: None,
     }));
     accounts.set_active(Some(carol.clone())).unwrap();
     assert_eq!(accounts.active_account().unwrap().id, carol);
