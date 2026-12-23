@@ -392,6 +392,12 @@ pub fn apply_confirmed(s: &mut State) {
         return;
     }
     let target = root.join(&pending.path);
+    if let Some(parent) = target.parent()
+        && let Err(err) = std::fs::create_dir_all(parent)
+    {
+        s.set_status(format!("Could not prepare suggestion path: {err}"));
+        return;
+    }
     if let Err(err) = std::fs::write(&target, &pending.replacement) {
         s.set_status(format!("Could not apply suggestion: {err}"));
         return;
