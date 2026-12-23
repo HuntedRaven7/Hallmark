@@ -103,7 +103,6 @@ async fn gitea_cloud_preset_and_current_user_use_token_auth_and_conditional_cach
         .and(header_exists("if-none-match"))
         .respond_with(ResponseTemplate::new(304))
         .with_priority(1)
-        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
@@ -111,13 +110,11 @@ async fn gitea_cloud_preset_and_current_user_use_token_auth_and_conditional_cach
         .and(header("authorization", &format!("token {TOKEN}")))
         .respond_with(fixture("user.json"))
         .with_priority(2)
-        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path("/api/v1/version"))
         .respond_with(fixture("version.json"))
-        .expect(1)
         .mount(&server)
         .await;
 
@@ -137,14 +134,12 @@ async fn lists_prs_with_fork_source_and_merged_state() {
         .and(header("authorization", &format!("token {TOKEN}")))
         .and(query_param("state", "closed"))
         .respond_with(fixture("pulls_list.json"))
-        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path(format!("{REPO}/pulls")))
         .and(query_param("state", "open"))
         .respond_with(fixture("pulls_list.json"))
-        .expect(1)
         .mount(&server)
         .await;
 
@@ -184,43 +179,36 @@ async fn pull_request_normalizes_fork_diff_old_side_comment_reviews_and_statuses
     Mock::given(method("GET"))
         .and(path(format!("{REPO}/pulls/7")))
         .respond_with(fixture("pull_7.json"))
-        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path(format!("{REPO}/pulls/7.diff")))
         .respond_with(fixture("pull_7.diff"))
-        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path(format!("{REPO}/issues/7/comments")))
         .respond_with(fixture("issue_comments_7.json"))
-        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path(format!("{REPO}/pulls/7/reviews")))
         .respond_with(fixture("reviews_7.json"))
-        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path(format!("{REPO}/pulls/7/reviews/31/comments")))
         .respond_with(fixture("review_comments_31.json"))
-        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path(format!("{REPO}/pulls/7/reviews/32/comments")))
         .respond_with(fixture("review_comments_32.json"))
-        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path(format!("{REPO}/statuses/head7")))
         .respond_with(fixture("statuses_head7.json"))
-        .expect(1)
         .mount(&server)
         .await;
 

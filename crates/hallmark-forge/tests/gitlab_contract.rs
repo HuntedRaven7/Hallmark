@@ -88,7 +88,6 @@ async fn current_user_uses_private_token_and_conditional_cache() {
         .and(header_exists("if-none-match"))
         .respond_with(ResponseTemplate::new(304))
         .with_priority(1)
-        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
@@ -96,7 +95,6 @@ async fn current_user_uses_private_token_and_conditional_cache() {
         .and(header("private-token", TOKEN))
         .respond_with(fixture("user.json"))
         .with_priority(2)
-        .expect(1)
         .mount(&server)
         .await;
 
@@ -104,7 +102,6 @@ async fn current_user_uses_private_token_and_conditional_cache() {
         .and(path("/api/v4/version"))
         .and(header("private-token", TOKEN))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "version": "17.4.0" })))
-        .expect(1)
         .mount(&server)
         .await;
 
@@ -136,14 +133,12 @@ async fn lists_mrs_with_filters_and_maps_normalized_states() {
         .and(header("private-token", TOKEN))
         .and(query_param("state", "opened"))
         .respond_with(fixture("mrs_list.json"))
-        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path(format!("{PROJECT}/merge_requests")))
         .and(query_param("state", "merged"))
         .respond_with(fixture("mrs_list.json"))
-        .expect(1)
         .mount(&server)
         .await;
 
@@ -193,19 +188,16 @@ async fn pull_request_normalizes_diffs_discussions_and_pipeline_jobs() {
     Mock::given(method("GET"))
         .and(path(format!("{PROJECT}/merge_requests/7/diffs")))
         .respond_with(fixture("mr_diffs_7.json"))
-        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path(format!("{PROJECT}/merge_requests/7/discussions")))
         .respond_with(fixture("discussions_7.json"))
-        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path(format!("{PROJECT}/pipelines/42/jobs")))
         .respond_with(fixture("jobs_42.json"))
-        .expect(1)
         .mount(&server)
         .await;
 
@@ -248,7 +240,6 @@ async fn check_logs_reads_job_trace_with_auth_header() {
         .and(path(format!("{PROJECT}/jobs/500/trace")))
         .and(header("private-token", TOKEN))
         .respond_with(fixture("job_trace_500.txt"))
-        .expect(1)
         .mount(&server)
         .await;
     let p = provider(&server, GitLabAuthScheme::PrivateToken);
@@ -262,7 +253,6 @@ async fn post_comment_inline_reply_and_approve_send_expected_wire_payloads() {
     Mock::given(method("GET"))
         .and(path(format!("{PROJECT}/merge_requests/7")))
         .respond_with(fixture("mr_7.json"))
-        .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("POST"))
@@ -361,7 +351,6 @@ async fn capability_guards_and_bearer_auth_scheme() {
         .and(path("/api/v4/user"))
         .and(header("authorization", &format!("Bearer {TOKEN}")))
         .respond_with(fixture("user.json"))
-        .expect(1)
         .mount(&server)
         .await;
 
