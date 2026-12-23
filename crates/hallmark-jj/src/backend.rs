@@ -16,7 +16,7 @@ use hallmark_core::{
 };
 use serde::Deserialize;
 
-use crate::bookmarks::{bookmark_from_ref, check_bookmark_name, check_remote_name};
+use crate::bookmarks::{bookmark_from_ref, check_remote_name};
 use crate::cli::JjCli;
 use crate::conflict;
 use crate::detect::{self, ColocationApproval, DetectionReport};
@@ -33,7 +33,7 @@ use crate::version::VersionCheck;
 /// returns `Ok(None)` on plain Git repos without requiring `jj` at all).
 #[derive(Clone, Debug, Default)]
 pub struct JjBackend {
-    cli: JjCli,
+    pub(crate) cli: JjCli,
 }
 
 impl JjBackend {
@@ -70,7 +70,7 @@ impl JjBackend {
         self.repo_from_root(&root)
     }
 
-    fn require_version(&self) -> Result<()> {
+    pub(crate) fn require_version(&self) -> Result<()> {
         self.cli.require_version().map(|_| ())
     }
 
@@ -116,7 +116,7 @@ impl JjBackend {
         Ok(rev)
     }
 
-    fn log_rows(
+    pub(crate) fn log_rows(
         &self,
         root: &Path,
         revset: Option<&str>,
@@ -525,7 +525,7 @@ impl VcsBackend for JjBackend {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-struct LogRow {
+pub(crate) struct LogRow {
     change_id: String,
     commit_id: String,
     description: String,

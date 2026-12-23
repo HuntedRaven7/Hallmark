@@ -9,7 +9,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use hallmark_core::{Author, CoreError, Operation, OperationId, OperationKind, RepoId, Result};
+use hallmark_core::{
+    Author, CoreError, Operation, OperationId, OperationKind, RepoId, Result, VcsBackend,
+};
 
 use crate::JjBackend;
 
@@ -86,18 +88,21 @@ fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
 
 fn positional_names(args: &[String], skip: usize) -> Vec<&str> {
     let mut names = Vec::new();
+    let mut skip_next = false;
     for arg in args.iter().skip(skip) {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         if arg == "--" {
             continue;
         }
         if arg.starts_with('-') {
             // A flag that takes a value consumes the next word.
-            if matches!(
+            skip_next = matches!(
                 arg.as_str(),
                 "-r" | "--revision" | "-m" | "--message" | "--remote" | "-t" | "--to"
-            ) {
-                continue;
-            }
+            );
             continue;
         }
         names.push(arg.as_str());
@@ -292,7 +297,7 @@ pub fn plain_language_operation(
             OperationKind::Restore,
             "Restore the repository to an earlier operation".to_owned(),
         )
-    } else if let Some(rest) = description
+    } else if let Some((rest, _)) = description
         .strip_prefix("create bookmark ")
         .and_then(|s| s.split_once(" pointing to"))
     {

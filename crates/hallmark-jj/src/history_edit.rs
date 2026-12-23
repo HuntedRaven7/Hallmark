@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use hallmark_core::{
     Change, ChangeId, CoreError, Hunk, HunkSelection, LineKind, LineRange, RepoId, Result,
-    VcsCapability, require_vcs,
+    VcsBackend, VcsCapability, require_vcs,
 };
 
 use crate::JjBackend;
@@ -385,7 +385,7 @@ impl JjBackend {
                 }
 
                 for (path, desired) in &selected_states {
-                    Self::write_working_file(&root, path, desired.as_deref())?;
+                    Self::write_working_file(&root, path, desired.as_deref().map(str::as_bytes))?;
                 }
                 if let Some(msg) = &request.selected_message {
                     self.cli
@@ -557,7 +557,7 @@ impl JjBackend {
         Ok(stdout.lines().any(|line| line.trim() == path))
     }
 
-    fn write_working_file(root: &Path, path: &str, content: Option<&str>) -> Result<()> {
+    fn write_working_file(root: &Path, path: &str, content: Option<&[u8]>) -> Result<()> {
         let full = root.join(path);
         match content {
             Some(text) => {

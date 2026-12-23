@@ -8,7 +8,8 @@
 use serde::{Deserialize, Serialize};
 
 use hallmark_core::{
-    Bookmark, CoreError, Operation, OperationKind, RefName, Result, VcsCapability, require_vcs,
+    Bookmark, CoreError, Operation, OperationKind, RefName, Result, VcsBackend, VcsCapability,
+    require_vcs,
 };
 
 use crate::JjBackend;
