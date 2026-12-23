@@ -1530,7 +1530,7 @@ impl ChecksClient {
             let status = provider.check_runs(repo, number).await.ok().map(|runs| {
                 runs.iter()
                     .find(|run| run.id == check_id)
-                    .map(|run| !is_blocking(run.status))
+                    .map(|run| !matches!(run.status, CheckStatus::Pending | CheckStatus::Running))
                     .unwrap_or(true)
             });
             let raw = self.fetch_log_bytes(repo, check_id).await?;
