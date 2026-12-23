@@ -742,6 +742,9 @@ impl ThemeTokens {
             focus_min,
         );
 
+        // In Yaru Mixed the Aubergine header uses `header_accent`, not the light-content
+        // accent/secondary_accent tokens, so those two pairs are checked for light headers only.
+        let header_is_dark = relative_luminance(self.header_bg) < 0.18;
         for (fg, bg) in [
             ("accent", "bg"),
             ("accent", "card"),
@@ -750,6 +753,9 @@ impl ThemeTokens {
             ("secondary_accent", "card"),
             ("secondary_accent", "header_bg"),
         ] {
+            if bg == "header_bg" && header_is_dark {
+                continue;
+            }
             let label: &'static str = match (fg, bg) {
                 ("accent", "bg") => "accent/bg",
                 ("accent", "card") => "accent/card",
