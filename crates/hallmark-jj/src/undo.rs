@@ -58,7 +58,7 @@ impl UndoEntry {
 }
 
 /// Extract the argv words from jj's `attributes` field (`args: jj ...`),
-/// stripping surrounding single or double quotes from individual arguments.
+/// handling single- and double-quoted arguments with spaces.
 #[must_use]
 pub fn parse_operation_args(attributes: &str) -> Vec<String> {
     let rest = attributes
@@ -66,17 +66,35 @@ pub fn parse_operation_args(attributes: &str) -> Vec<String> {
         .strip_prefix("args:")
         .unwrap_or(attributes.trim());
     let mut args: Vec<String> = Vec::new();
-    for word in rest.split_whitespace() {
-        let word = word
-            .strip_prefix('\'')
-            .and_then(|w| w.strip_suffix('\''))
-            .or_else(|| word.strip_prefix('"').and_then(|w| w.strip_suffix('"')))
-            .unwrap_or(word);
-        if word != "jj" || !args.is_empty() {
-            args.push(word.to_owned());
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut has_token = false;
+    for ch in rest.chars() {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => current.push(ch),
+            None => match ch {
+                '\'' | '"' => {
+                    quote = Some(ch);
+                    has_token = true;
+                }
+                c if c.is_whitespace() => {
+                    if has_token {
+                        args.push(std::mem::take(&mut current));
+                        has_token = false;
+                    }
+                }
+                c => {
+                    current.push(c);
+                    has_token = true;
+                }
+            },
         }
     }
-    args
+    if has_token {
+        args.push(current);
+    }
+    args.into_iter().skip_while(|arg| arg == "jj").collect()
 }
 
 fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
@@ -122,6 +140,28 @@ fn capitalize(text: &str) -> String {
 /// and a plain-language sentence suitable for the undo UI.
 #[must_use]
 pub fn plain_language_operation(
+    description: &str,
+    attributes: &str,
+    snapshot: bool,
+) -> (OperationKind, String) {
+    let (kind, text) = plain_language_operation_inner(description, attributes, snapshot);
+    let cleaned: String = text
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .to_owned();
+    (
+        kind,
+        if cleaned.is_empty() {
+            "Apply an operation".to_owned()
+        } else {
+            cleaned
+        },
+    )
+}
+
+fn plain_language_operation_inner(
     description: &str,
     attributes: &str,
     snapshot: bool,

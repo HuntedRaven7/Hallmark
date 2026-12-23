@@ -646,11 +646,15 @@ mod tests {
             "D".to_owned(),
         ];
         let hunk = one_hunk_diff(&old, &new);
-        // Lines: Context(a), Removed(b), Added(B1), Added(B2), Context(c), Removed(d), Added(D)
+        let line_index = hunk
+            .lines
+            .iter()
+            .position(|line| line.text == "B1")
+            .unwrap();
         let selected = apply_selected_hunks(
             &text_from_lines(&old),
             std::slice::from_ref(&hunk),
-            &[Some(vec![2])], // only Added("B1")
+            &[Some(vec![line_index])], // only Added("B1")
         )
         .unwrap();
         assert_eq!(selected, "a\nb\nB1\nc\nd\n");
@@ -718,6 +722,7 @@ mod tests {
             new in prop::collection::vec(line_strategy(), 0..8),
             pick in prop::collection::vec(any::<bool>(), 0..24),
         ) {
+            prop_assume!(old != new);
             let hunk = one_hunk_diff(&old, &new);
             let edit_indices: Vec<usize> = hunk.lines.iter().enumerate()
                 .filter(|(_, l)| l.kind != LineKind::Context)

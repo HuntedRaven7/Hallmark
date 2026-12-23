@@ -611,14 +611,17 @@ async fn jj_split_by_file_hunk_and_line() {
 
     // Hunk-level split: two distant hunks in one file.
     fixture
-        .write_text("a.txt", "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n")
+        .write_text(
+            "a.txt",
+            "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n",
+        )
         .unwrap();
     backend.describe(&repo.id, "hunk base").await.unwrap();
     backend
         .new_change(&repo.id, Some("two hunks"))
         .await
         .unwrap();
-    let original = "ONE\ntwo\nthree\nfour\nfive\nsix\nseven\nEIGHT\n";
+    let original = "ONE\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN\n";
     fixture.write_text("a.txt", original).unwrap();
     let before = backend.diff(&repo.id, &ChangeId::new("@")).await.unwrap();
     assert_eq!(before.file("a.txt").unwrap().hunks.len(), 2);
