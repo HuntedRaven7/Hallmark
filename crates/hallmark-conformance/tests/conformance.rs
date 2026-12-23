@@ -295,7 +295,7 @@ proptest! {
         let fixture = GitFixture::new().expect("fixture");
         let repo = fixture.scripted_history("pbt-conformance", &spec).expect("history");
         let backend = GitBackend::new();
-        let hooks = GitHooks { backend: backend.clone() };
+        let hooks = GitHooks { backend: Clone::clone(&backend) };
         let report = block_on(run_all(
             &backend,
             &ConformanceScenario {
