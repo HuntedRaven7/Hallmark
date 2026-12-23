@@ -390,7 +390,7 @@ impl HugeDiffFile {
 /// Deterministic fixed-width generated row (exactly [`GENERATED_ROW_BYTES`] bytes).
 fn generated_row(index: usize) -> String {
     let num = index % 100_000;
-    let raw = if index % GENERATED_HUNK_STRIDE == 0 {
+    let raw = if index.is_multiple_of(GENERATED_HUNK_STRIDE) {
         format!("@@ -{num:05},100 +{num:05},100 @@ synthetic huge diff")
     } else {
         let sign = match index % 7 {
@@ -416,7 +416,7 @@ pub fn generated(line_count: usize) -> HugeDiffModel {
     let mut hunks = Vec::new();
     let mut file_index = 0_usize;
     for i in 0..line_count {
-        if i % GENERATED_FILE_STRIDE == 0 {
+        if i.is_multiple_of(GENERATED_FILE_STRIDE) {
             let path = format!("generated/file_{file_index:04}.rs");
             files.push(HugeDiffFile {
                 path,
@@ -432,7 +432,7 @@ pub fn generated(line_count: usize) -> HugeDiffModel {
         let file_index = files.len() - 1;
         let file = &mut files[file_index];
         file.row_count += 1;
-        if i % GENERATED_HUNK_STRIDE == 0 {
+        if i.is_multiple_of(GENERATED_HUNK_STRIDE) {
             hunks.push(HugeDiffHunk {
                 file: file_index,
                 header: generated_row(i).trim_end().to_owned(),
@@ -929,6 +929,7 @@ fn render_row(s: &State, i: usize) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::headless_runtime;
     use hallmark_test::headless::{HeadlessApp, InputScript, assert_png_diff, assert_png_size};
     use rune::Runtime;
 
@@ -976,7 +977,7 @@ mod tests {
 
     #[test]
     fn window_cache_is_bounded_and_lazy_across_deep_scrolls() {
-        let mut model = generated(250_000);
+        let model = generated(250_000);
         assert!(model.row(0).is_some());
         assert_eq!(model.stats().byte_ranges_read, 1);
         assert_eq!(

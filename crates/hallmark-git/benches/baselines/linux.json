@@ -42,8 +42,8 @@
       "median_ms": 1000.0,
       "max_ms": 2000.0,
       "deterministic": {
-        "entries": 200,
-        "porcelain_bytes": 3600
+        "entries": 20,
+        "porcelain_bytes": 360
       }
     },
     "history_graph_120k": {

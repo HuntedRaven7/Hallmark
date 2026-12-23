@@ -401,7 +401,8 @@ fn case_status_refresh(iterations: usize) -> CaseReport {
         let start = Instant::now();
         let status = status_at(repo.path()).expect("status_at");
         samples.push(duration_ms(start.elapsed()));
-        assert_eq!(status.entries.len(), 200);
+        // gix status reports changed paths only (20 of the 200 tracked files).
+        assert_eq!(status.entries.len(), 20);
         last.insert("entries".into(), status.entries.len() as u64);
         last.insert(
             "porcelain_bytes".into(),
