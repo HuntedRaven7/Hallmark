@@ -372,10 +372,8 @@ impl Branches {
                 .unwrap_or_default();
         }
         if !merged && approval != DeleteBranchApproval::Confirmed {
-            return Err(GitError::UnmergedBranchDelete {
-                name,
-                warning: unmerged_warning(&name),
-            });
+            let warning = unmerged_warning(&name);
+            return Err(GitError::UnmergedBranchDelete { name, warning });
         }
         let warning = (!merged).then(|| unmerged_warning(&name));
         let flag = if merged { "-d" } else { "-D" };
