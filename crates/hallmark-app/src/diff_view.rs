@@ -1456,7 +1456,7 @@ mod tests {
             truncated: false,
         });
         assert_eq!(view.row_count(), 1);
-        assert_eq!(view.hunks().len(), 0);
+        assert!(view.hunks().is_empty());
         view.select_hunk(3);
         assert_eq!(view.selected_hunk(), 0);
     }
