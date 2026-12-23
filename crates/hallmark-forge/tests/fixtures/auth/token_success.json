@@ -1,0 +1,5 @@
+{
+  "access_token": "ghu_example_token_alice",
+  "token_type": "bearer",
+  "scope": "read:user,repo"
+}
