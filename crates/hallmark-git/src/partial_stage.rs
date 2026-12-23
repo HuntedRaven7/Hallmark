@@ -937,6 +937,27 @@ mod tests {
     }
 
     #[test]
+    fn synthesize_patch_handles_single_empty_added_line() {
+        let raw = b"diff --git a/new.txt b/new.txt\n\
+                    new file mode 100644\n\
+                    index 0000000..8b13789\n\
+                    --- /dev/null\n\
+                    +++ b/new.txt\n\
+                    @@ -0,0 +1 @@\n\
+                    +\n";
+        let file = &parse_diff(raw)[0];
+        assert_eq!(file.path, "new.txt");
+        assert_eq!(file.hunks.len(), 1);
+        assert_eq!(file.hunks[0].lines.len(), 1);
+        let patch = synthesize_patch(file, &BTreeMap::from([(0, None)]), false).expect("patch");
+        assert!(
+            String::from_utf8(patch)
+                .expect("utf8")
+                .contains("@@ -0,0 +1,1 @@\n+\n")
+        );
+    }
+
+    #[test]
     fn diff_args_are_stable_for_ui_consumers() {
         assert_eq!(
             diff_args(false),

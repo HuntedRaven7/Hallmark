@@ -243,23 +243,27 @@ fn stage_and_unstage_multiple_hunks_and_split_hunks() {
             1
         );
 
-        // Split the skipped hunk 2 into two smaller hunks staged in separate calls.
-        let hunk2_lines = &file.hunks[2].lines;
-        let added: Vec<usize> = hunk2_lines
-            .iter()
-            .enumerate()
-            .filter(|(_, line)| line.kind == LineKind::Added)
-            .map(|(i, _)| i)
-            .collect();
-        assert_eq!(added.len(), 2);
-        backend
-            .stage_hunks(&id, &[sel("multi.txt", 2, Some(vec![added[0]]))])
-            .await
-            .expect("stage first line");
-        backend
-            .stage_hunks(&id, &[sel("multi.txt", 2, Some(vec![added[1]]))])
-            .await
-            .expect("stage second line");
+        // Split the skipped hunk into two smaller hunks staged in separate calls.
+        // Hunk indices are recomputed from the current unstaged diff after each staging.
+        for target in ["LINE28", "LINE29"] {
+            let current = backend.unstaged_diff(&id).await.expect("unstaged diff");
+            let current_file = current.file("multi.txt").expect("file diff");
+            let (hunk_index, line_index) = current_file
+                .hunks
+                .iter()
+                .enumerate()
+                .find_map(|(h, hunk)| {
+                    hunk.lines
+                        .iter()
+                        .position(|line| line.kind == LineKind::Added && line.text == target)
+                        .map(|i| (h, i))
+                })
+                .expect("added line");
+            backend
+                .stage_hunks(&id, &[sel("multi.txt", hunk_index, Some(vec![line_index]))])
+                .await
+                .expect("stage split line");
+        }
         assert_eq!(
             String::from_utf8(index_blob(&repo, "multi.txt").expect("index blob")).expect("utf8"),
             expected.replace("line28\nline29\n", "line28\nLINE28\nline29\nLINE29\n")
@@ -400,7 +404,8 @@ fn new_deleted_empty_and_mode_changes() {
             .await
             .expect("unstage new");
         assert_eq!(index_blob(&repo, "new.txt"), None);
-        assert_eq!(staged_hunk.old_range.start, 1);
+        assert_eq!(staged_hunk.old_range.count, 0);
+        assert_eq!(staged_hunk.new_range.start, 1);
 
         // Empty new file (header-only patch).
         repo.write_text("empty.txt", "").expect("write empty");
@@ -632,15 +637,23 @@ fn trait_dispatch_patch_api_and_error_guards() {
             .map(|(i, _)| i)
             .collect();
         dyn_backend
-            .stage_hunks(&id, &[sel("a.txt", 0, Some(indices.clone()))])
+            .stage_hunks(&id, &[sel("a.txt", 0, Some(indices))])
             .await
             .expect("stage via dyn");
         assert_eq!(
             index_blob(&repo, "a.txt"),
-            Some(b"one\nONE\ntwo\nTHREE\n".to_vec())
+            Some(b"one\nONE\ntwo\nthree\nTHREE\n".to_vec())
         );
+        let staged = backend.staged_diff(&id).await.expect("staged diff");
+        let staged_indices: Vec<usize> = staged.file("a.txt").expect("staged file").hunks[0]
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line.kind == LineKind::Added)
+            .map(|(i, _)| i)
+            .collect();
         dyn_backend
-            .unstage_hunks(&id, &[sel("a.txt", 0, Some(indices))])
+            .unstage_hunks(&id, &[sel("a.txt", 0, Some(staged_indices))])
             .await
             .expect("unstage via dyn");
         assert_eq!(
@@ -814,7 +827,13 @@ proptest! {
             _ if stage_hunk => None,
             _ => Some(base.into_bytes()),
         };
-        prop_assert_eq!(index_blob(&repo, path), expected_index);
+        prop_assert_eq!(
+            index_blob(&repo, path),
+            expected_index,
+            "status: {}, diff: {:?}",
+            backend.status(&id).await.expect("status").to_porcelain(),
+            backend.staged_diff(&id).await.expect("staged diff"),
+        );
     }
 
     /// Any subset of lines in a hunk stages to the expected index content and
@@ -833,6 +852,7 @@ proptest! {
         let base_lines: Vec<String> = (0..base_count).map(|i| format!("base-{i}")).collect();
         let work_lines: Vec<String> = (0..work_count).map(|i| format!("work-{i}")).collect();
         let base = join_lines(&base_lines, eol, no_eof);
+        // Keep EOF newline style consistent so staged diff lines preserve their identity.
         let work = join_lines(&work_lines, eol, no_eof);
         repo.write_text("f.txt", &base).expect("write base");
         repo.commit_all("base").expect("commit");
