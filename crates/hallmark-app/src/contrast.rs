@@ -19,10 +19,7 @@ use hallmark_review::risk::Severity;
 use rune::TextHighlight;
 
 use crate::syntax::{SyntaxTheme, SyntaxVariant, ThemeSyntaxTokens};
-use crate::theme::{
-    Accent, ContrastPair, HIGH_CONTRAST_AA, HallmarkTheme, ThemeColor, ThemeMode, ThemeTokens,
-    WCAG_AA, WCAG_UI,
-};
+use crate::theme::{Accent, ContrastPair, HallmarkTheme, ThemeColor, ThemeMode, ThemeTokens};
 use crate::word_diff::WordDiffPalette;
 
 pub use crate::theme::{
@@ -700,6 +697,7 @@ pub const fn focus_ring_cue(tokens: &ThemeTokens) -> FocusRingCue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::{HIGH_CONTRAST_AA, WCAG_AA, WCAG_UI};
     use crate::{State, headless_runtime};
     use std::fs;
     use std::path::PathBuf;
@@ -817,7 +815,8 @@ mod tests {
                     crate::syntax::contrast_ratio(fill, row) >= 1.3,
                     "{variant:?} word fill differs from row bg"
                 );
-                let cues = palette.word_highlights_cued(&[2..5], sign);
+                let range = 2..5;
+                let cues = palette.word_highlights_cued(std::slice::from_ref(&range), sign);
                 assert_eq!(cues.len(), 1);
                 assert!(cues[0].ring.is_some(), "word highlight has an outline ring");
             }
