@@ -146,7 +146,7 @@ async fn git_backend_passes_shared_conformance_suite() {
 
     let backend = GitBackend::new();
     let hooks = GitHooks {
-        backend: GitBackend::clone(&backend),
+        backend: Clone::clone(&backend),
     };
     let report = run_all(
         &backend,
@@ -189,7 +189,7 @@ async fn jj_backend_passes_shared_conformance_suite() {
 
     let backend = JjBackend::new().unwrap();
     let hooks = JjHooks {
-        backend: GitBackend::clone(&backend),
+        backend: Clone::clone(&backend),
     };
     let report = run_all(
         &backend,
@@ -230,7 +230,7 @@ async fn jj_backend_passes_conformance_with_first_class_conflicts() {
     let fixture = jj_conflict_fixture();
     let backend = JjBackend::new().unwrap();
     let hooks = JjHooks {
-        backend: GitBackend::clone(&backend),
+        backend: Clone::clone(&backend),
     };
     let report = run_all(
         &backend,

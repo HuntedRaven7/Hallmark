@@ -510,7 +510,7 @@ proptest! {
         let conflicts = block_on(backend.conflicts(&id, &ChangeId::new("@"))).expect("conflicts");
         prop_assert_eq!(conflicts.len(), 1, "expected one conflict: {:?}", conflicts);
         let conflict = &conflicts[0];
-        prop_assert_eq!(conflict.path, "shared.txt");
+        prop_assert_eq!(&conflict.path, "shared.txt");
         prop_assert_eq!(conflict.base.as_deref(), Some(base.as_str()));
         prop_assert_eq!(conflict.ours.as_deref(), Some(ours.as_str()));
         prop_assert_eq!(conflict.theirs.as_deref(), Some(theirs.as_str()));
