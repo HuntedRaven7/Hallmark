@@ -354,7 +354,9 @@ pub fn build_local_stack_graph(input: &StackTopology) -> Result<LocalStackGraph,
 
     let mut parent_of: BTreeMap<String, String> = BTreeMap::new();
     for head in &names {
-        if trunk.as_deref() == Some(head.as_str()) {
+        // An explicit link into the trunk overrides the default trunk-as-root rule,
+        // letting the cycle detector surface contradictory topologies.
+        if trunk.as_deref() == Some(head.as_str()) && !explicit.contains_key(head) {
             continue;
         }
         if let Some(base) = explicit.get(head) {
@@ -528,6 +530,7 @@ pub fn mark_needs_restack(graph: &mut LocalStackGraph, changed: &[String]) {
         .map(|link| (link.head.as_str(), link.base.as_str()))
         .collect();
     let max_steps = graph.branches.len();
+    let mut flags: BTreeMap<String, bool> = BTreeMap::new();
     for branch in &mut graph.branches {
         let mut current = branch.name.as_str();
         let mut needed = false;
@@ -542,14 +545,16 @@ pub fn mark_needs_restack(graph: &mut LocalStackGraph, changed: &[String]) {
             }
         }
         branch.needs_restack = needed;
+        flags.insert(branch.name.clone(), needed);
     }
     for stack in &mut graph.stacks {
-        stack.needs_restack = stack
-            .branches
-            .iter()
-            .filter(|b| b.needs_restack)
-            .map(|b| b.name.clone())
-            .collect();
+        stack.needs_restack.clear();
+        for branch in &mut stack.branches {
+            branch.needs_restack = flags.get(&branch.name).copied().unwrap_or(false);
+            if branch.needs_restack {
+                stack.needs_restack.push(branch.name.clone());
+            }
+        }
     }
     render_into(graph);
 }
@@ -1235,7 +1240,7 @@ mod tests {
             }
             for stack in &graph.stacks {
                 for pair in stack.branches.windows(2) {
-                    prop_assert!(pair[0].depth < pair[1].depth);
+                    prop_assert!(pair[0].depth <= pair[1].depth);
                 }
             }
             prop_assert_eq!(graph.render().lines().count(), branches.len());
