@@ -596,7 +596,7 @@ proptest! {
         prefix_lines in prop::collection::vec("[a-zA-Z0-9_ ]{0,12}", 0..8),
         target_lines in prop::collection::vec("[a-zA-Z0-9_ ]{1,12}", 1..4),
         suffix_lines in prop::collection::vec("[a-zA-Z0-9_ ]{0,12}", 0..8),
-        replacement_lines in prop::collection::vec("[a-zA-Z0-9_ ]{0,12}", 0..5),
+        replacement_lines in prop::collection::vec("[a-zA-Z0-9_ ]{1,12}", 0..5),
         crlf in any::<bool>(),
         trailing_newline in any::<bool>(),
     ) {

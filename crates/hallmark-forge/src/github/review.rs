@@ -1651,6 +1651,7 @@ struct ReviewNodeWire {
 }
 
 #[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 struct BeginReviewPayloadWire {
     #[serde(default)]
     pull_request_review: Option<ReviewNodeWire>,
