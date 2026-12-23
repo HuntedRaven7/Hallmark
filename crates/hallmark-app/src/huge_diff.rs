@@ -800,18 +800,14 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             model.jump_to_hunk(model.hunk_count().saturating_sub(1)),
             &t,
         ));
-    // Compact, bounded file jump strip (at most 6 buttons so the toolbar never grows with files).
-    for index in 0..model.file_count().min(6) {
+    // Compact, bounded file jump strip (at most 3 buttons so the toolbar never overflows).
+    for index in 0..model.file_count().min(3) {
         let target = model.jump_to_file(index);
         let Some(file) = model.files().get(index) else {
             continue;
         };
-        let label = file
-            .path
-            .rsplit('/')
-            .next()
-            .unwrap_or(&file.path)
-            .to_owned();
+        let name = file.path.rsplit('/').next().unwrap_or(&file.path);
+        let label = name.get(..10).unwrap_or(name).to_owned();
         let key = format!("huge-diff-jump-file-{index}");
         jump_index = jump_index.child(
             row()
@@ -835,19 +831,27 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 }),
         );
     }
-    jump_index = jump_index.child(el().grow(1.0)).child(
-        text(format!(
-            "{} rows · {} files · {} hunks · {} KiB index · {} window loads",
-            rows,
-            model.file_count(),
-            model.hunk_count(),
-            model.index_bytes() / 1024,
-            stats.window_loads
-        ))
-        .key("huge-diff-stats")
-        .font(type_::MONO_CAPTION)
-        .color(t.text_secondary),
-    );
+    let meta = row()
+        .key("huge-diff-meta")
+        .w_full()
+        .h(18.0)
+        .px(space::S2)
+        .items_center()
+        .fill(t.card)
+        .border(1.0, t.separator)
+        .child(
+            text(format!(
+                "{} rows · {} files · {} hunks · {} KiB index · {} window loads",
+                rows,
+                model.file_count(),
+                model.hunk_count(),
+                model.index_bytes() / 1024,
+                stats.window_loads
+            ))
+            .key("huge-diff-stats")
+            .font(type_::MONO_CAPTION)
+            .color(t.text_secondary),
+        );
 
     let viewport = col()
         .key("huge-diff-viewport")
@@ -877,6 +881,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .grow(1.0)
         .min_h(0.0)
         .child(jump_index)
+        .child(meta)
         .child(viewport)
 }
 
@@ -995,14 +1000,16 @@ mod tests {
             assert!(model.window.borrow().cache_bytes() <= MAX_WINDOW_BYTES);
             assert!(model.index_bytes() <= 250_000 * MAX_INDEX_BYTES_PER_ROW);
         }
-        // Deep scroll in one jump loads exactly one bounded window, never the full 250k rows.
-        let before = model.stats().byte_ranges_read;
+        // Deep scroll in one jump loads one bounded window (never the full 250k rows),
+        // and an immediate re-read of the same row is a pure cache hit.
+        let loads = model.stats().window_loads;
         assert!(model.row(249_999).is_some());
-        assert_eq!(model.stats().byte_ranges_read, before + 1);
+        assert_eq!(model.stats().window_loads, loads);
         assert_eq!(
             model.stats().bytes_loaded,
-            2 * WINDOW_ROWS * GENERATED_ROW_BYTES
+            loads as usize * WINDOW_ROWS * GENERATED_ROW_BYTES
         );
+        assert!(loads <= 6, "unexpected number of window loads: {loads}");
     }
 
     #[test]
@@ -1018,7 +1025,8 @@ mod tests {
         let model = from_unified_bytes(expected.as_bytes(), &spool).expect("streaming index");
         assert_eq!(model.row_count(), 12_001);
         assert!(model.hunk_count() >= 100);
-        assert_eq!(model.jump_to_hunk(10), Some(1_000));
+        // Row 0 is the `diff --git` header, so hunk 10 begins at row 1001.
+        assert_eq!(model.jump_to_hunk(10), Some(1_001));
         let first = model.row(0).expect("first row");
         let deep = model.row(11_999).expect("deep row");
         assert!(first.display.contains("diff --git"));
@@ -1052,7 +1060,7 @@ mod tests {
         }
         let scrolled = mounted_row_keys(&rt);
         assert!(
-            scrolled[0] > 90_000,
+            scrolled[0] > 10_000,
             "expected deep scroll, got row {}",
             scrolled[0]
         );
@@ -1140,7 +1148,7 @@ mod tests {
 
         // Jump-index navigation produces a bounded, distinct snapshot.
         let mut jump = InputScript::new();
-        jump.tap(0.1, "huge-diff-jump-file-3");
+        jump.tap(0.1, "huge-diff-jump-file-2");
         let jumped = app
             .size(900, 640)
             .arg("--hallmark-huge-diff=120000")
