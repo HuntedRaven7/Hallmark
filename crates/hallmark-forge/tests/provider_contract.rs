@@ -411,34 +411,42 @@ async fn gitea_family_case(
     const R: &str = "/api/v1/repos/acme/widget";
 
     mount_conditional(&server, "/api/v1/user", family, "user.json").await;
-    for (route, fixture_name) in [
-        (&format!("{R}/pulls"), "pulls_list.json"),
-        (&format!("{R}/pulls/{PR_NUMBER}"), "pull_7.json"),
-        (&format!("{R}/pulls/{PR_NUMBER}.diff"), "pull_7.diff"),
+    let mut routes: Vec<(String, &'static str)> = vec![
+        (format!("{R}/pulls"), "pulls_list.json"),
+        (format!("{R}/pulls/{PR_NUMBER}"), "pull_7.json"),
+        (format!("{R}/pulls/{PR_NUMBER}.diff"), "pull_7.diff"),
         (
-            &format!("{R}/issues/{PR_NUMBER}/comments"),
+            format!("{R}/issues/{PR_NUMBER}/comments"),
             "issue_comments_7.json",
         ),
-        (&format!("{R}/pulls/{PR_NUMBER}/reviews"), "reviews_7.json"),
-        (
-            &format!("{R}/pulls/{PR_NUMBER}/reviews/11/comments"),
-            "review_comments_11.json",
-        ),
-        (
-            &format!("{R}/pulls/{PR_NUMBER}/reviews/12/comments"),
-            "review_comments_12.json",
-        ),
-        (
-            &format!("{R}/pulls/{PR_NUMBER}/reviews/31/comments"),
-            "review_comments_31.json",
-        ),
-        (
-            &format!("{R}/pulls/{PR_NUMBER}/reviews/32/comments"),
-            "review_comments_32.json",
-        ),
-        (&format!("{R}/statuses/head7"), "statuses_head7.json"),
-    ] {
-        mount_conditional(&server, route, family, fixture_name).await;
+        (format!("{R}/pulls/{PR_NUMBER}/reviews"), "reviews_7.json"),
+        (format!("{R}/statuses/head7"), "statuses_head7.json"),
+    ];
+    if family == "forgejo" {
+        routes.extend([
+            (
+                format!("{R}/pulls/{PR_NUMBER}/reviews/11/comments"),
+                "review_comments_11.json",
+            ),
+            (
+                format!("{R}/pulls/{PR_NUMBER}/reviews/12/comments"),
+                "review_comments_12.json",
+            ),
+        ]);
+    } else {
+        routes.extend([
+            (
+                format!("{R}/pulls/{PR_NUMBER}/reviews/31/comments"),
+                "review_comments_31.json",
+            ),
+            (
+                format!("{R}/pulls/{PR_NUMBER}/reviews/32/comments"),
+                "review_comments_32.json",
+            ),
+        ]);
+    }
+    for (route, fixture_name) in routes {
+        mount_conditional(&server, &route, family, fixture_name).await;
     }
 
     Mock::given(method("POST"))
