@@ -211,6 +211,8 @@ fn commit_amend_signoff_hooks_signing_and_editor() {
         );
 
         // VcsBackend::commit remains callable through dynamic dispatch.
+        repo.git(["config", "--local", "commit.gpgsign", "false"])
+            .expect("disable signing");
         let dyn_backend: &dyn VcsBackend = &backend;
         repo.write_text("staged.txt", "staged v6\n").expect("edit");
         backend.stage_file(&id, "staged.txt").await.expect("stage");
@@ -228,6 +230,13 @@ fn fetch_pull_strategies_ahead_behind_and_force_with_lease() {
         let backend = GitBackend::new();
         let fixture = GitFixture::new().expect("fixture");
         let remote = fixture.bare_remote("origin.git").expect("bare");
+        let remote_str = remote.to_str().expect("utf8 remote path");
+        let remote_topic_oid = || {
+            fixture
+                .git(["--git-dir", remote_str, "rev-parse", "refs/heads/topic"])
+                .expect("remote topic oid")
+                .stdout_trimmed()
+        };
 
         let a = fixture.init("a").expect("init a");
         a.write_text("shared.txt", "base\n").expect("write");
@@ -377,10 +386,7 @@ fn fetch_pull_strategies_ahead_behind_and_force_with_lease() {
             matches!(err, GitError::ForcePushConfirmation { .. }),
             "{err}"
         );
-        let remote_topic = a
-            .git(["rev-parse", "refs/remotes/origin/topic"])
-            .expect("remote topic oid");
-        assert_eq!(remote_topic.stdout_trimmed(), original_topic);
+        assert_eq!(remote_topic_oid(), original_topic);
 
         backend
             .push_branch(
@@ -396,12 +402,7 @@ fn fetch_pull_strategies_ahead_behind_and_force_with_lease() {
             .expect("oid")
             .stdout_trimmed()
             .to_owned();
-        assert_eq!(
-            a.git(["rev-parse", "refs/remotes/origin/topic"])
-                .expect("remote topic")
-                .stdout_trimmed(),
-            rewritten_topic
-        );
+        assert_eq!(remote_topic_oid(), rewritten_topic);
 
         // Stale lease refuses to overwrite another clone's commits.
         let c = fixture.clone_remote(&remote, "c").expect("clone c");
@@ -429,9 +430,7 @@ fn fetch_pull_strategies_ahead_behind_and_force_with_lease() {
             "expected plain-language lease error: {err}"
         );
         assert_eq!(
-            a.git(["rev-parse", "refs/remotes/origin/topic"])
-                .expect("remote topic")
-                .stdout_trimmed(),
+            remote_topic_oid(),
             c.git(["rev-parse", "HEAD"])
                 .expect("c head")
                 .stdout_trimmed(),
