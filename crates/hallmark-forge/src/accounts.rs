@@ -1162,8 +1162,8 @@ impl AccountStore {
         remote: &Remote,
         permissions: PermissionLevel,
     ) -> Result<(), AccountError> {
-        let (info, _) = self
-            .tokenless_account_for_remote(remote)
+        let info = self
+            .account_for_remote(remote)
             .ok_or_else(|| AccountError::NoAccountForRemote(remote.url.clone()))?;
         let rule = AccountMappingRule::Remote {
             host: info.host.clone(),
@@ -1185,7 +1185,7 @@ impl AccountStore {
         required: Permission,
     ) -> Option<(AccountInfo, PermissionGrants)> {
         let identity = RemoteIdentity::from_remote(remote)?;
-        let (default, state) = self.tokenless_account_for_remote(remote)?;
+        let (default, state) = self.account_and_state_for_remote(remote)?;
         let default_grants = self.effective_grants(&state, &identity, &default.id);
         if default_grants.0.allows(required) {
             return Some((default, default_grants.0));
@@ -1258,7 +1258,7 @@ impl AccountStore {
         .collect()
     }
 
-    fn tokenless_account_for_remote(
+    fn account_and_state_for_remote(
         &self,
         remote: &Remote,
     ) -> Option<(AccountInfo, std::sync::RwLockReadGuard<'_, AccountState>)> {

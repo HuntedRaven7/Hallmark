@@ -322,6 +322,28 @@ where
     }
 }
 
+/// How an inbox source authenticates API requests.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InboxAuthScheme {
+    /// `Authorization: Bearer <token>` (GitHub, GitLab OAuth).
+    Bearer,
+    /// `Authorization: token <token>` (Forgejo, Gitea, Codeberg).
+    #[default]
+    Token,
+    /// `PRIVATE-TOKEN: <token>` (GitLab personal access tokens).
+    PrivateToken,
+}
+
+impl InboxAuthScheme {
+    fn into_rest(self) -> AuthScheme {
+        match self {
+            Self::Bearer => AuthScheme::Bearer,
+            Self::Token => AuthScheme::Token,
+            Self::PrivateToken => AuthScheme::PrivateToken,
+        }
+    }
+}
+
 /// Configuration for one HTTP-backed account source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InboxAccountConfig {
@@ -330,7 +352,7 @@ pub struct InboxAccountConfig {
     /// Forge API base URL (including `/api/v4` or `/api/v1` when applicable).
     pub api_base: String,
     /// Authentication header scheme.
-    pub auth_scheme: AuthScheme,
+    pub auth_scheme: InboxAuthScheme,
     /// Repositories to poll for this account.
     pub repos: Vec<Remote>,
 }
@@ -348,7 +370,7 @@ impl InboxAccountConfig {
     }
 
     /// Override the authentication header scheme.
-    pub fn with_auth_scheme(mut self, auth_scheme: AuthScheme) -> Self {
+    pub fn with_auth_scheme(mut self, auth_scheme: InboxAuthScheme) -> Self {
         self.auth_scheme = auth_scheme;
         self
     }
@@ -364,7 +386,7 @@ pub struct HttpInboxSource {
     account: AccountId,
     forge: ForgeKind,
     api_base: String,
-    auth_scheme: AuthScheme,
+    auth_scheme: InboxAuthScheme,
     credentials: Arc<ForgeCredentials>,
     http: ForgeHttpClient,
     repos: Vec<Remote>,
@@ -411,7 +433,7 @@ impl HttpInboxSource {
     }
 
     /// Override the auth header scheme (e.g. Bearer for GitLab OAuth).
-    pub fn with_auth_scheme(mut self, scheme: AuthScheme) -> Self {
+    pub fn with_auth_scheme(mut self, scheme: InboxAuthScheme) -> Self {
         self.auth_scheme = scheme;
         self
     }
@@ -440,7 +462,7 @@ impl HttpInboxSource {
             Method::GET,
             url,
             token,
-            self.auth_scheme,
+            self.auth_scheme.into_rest(),
             &self.account,
             cache,
         );
@@ -1080,10 +1102,6 @@ struct InboxReviewerWire {
 struct InboxHeadWire {
     #[serde(default)]
     sha: String,
-    #[serde(default)]
-    ref_name: String,
-    #[serde(default)]
-    label: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -1299,8 +1317,6 @@ impl InboxCiWire {
 struct InboxReviewWire {
     #[serde(default)]
     state: Option<String>,
-    #[serde(default)]
-    user: Option<InboxUserWire>,
 }
 
 impl InboxReviewWire {
@@ -1320,11 +1336,11 @@ fn record_response<T>(response: &HttpResponse<T>, not_modified: &mut usize, fetc
 }
 
 /// Default authentication scheme for a forge.
-pub fn default_auth_scheme(forge: ForgeKind) -> AuthScheme {
+pub fn default_auth_scheme(forge: ForgeKind) -> InboxAuthScheme {
     match forge {
-        ForgeKind::GitHub => AuthScheme::Bearer,
-        ForgeKind::GitLab => AuthScheme::PrivateToken,
-        ForgeKind::Forgejo | ForgeKind::Gitea => AuthScheme::Token,
+        ForgeKind::GitHub => InboxAuthScheme::Bearer,
+        ForgeKind::GitLab => InboxAuthScheme::PrivateToken,
+        ForgeKind::Forgejo | ForgeKind::Gitea => InboxAuthScheme::Token,
     }
 }
 
