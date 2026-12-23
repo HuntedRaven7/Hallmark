@@ -3160,7 +3160,7 @@ mod tests {
         );
         let bad_hex = r##"{"bg":"#ZZZZZZ"}"##;
         assert!(
-            serde_json::from_str::<ThemeTokensOverride>(&bad_hex)
+            serde_json::from_str::<ThemeTokensOverride>(bad_hex)
                 .unwrap_err()
                 .to_string()
                 .contains("non-hexadecimal")
