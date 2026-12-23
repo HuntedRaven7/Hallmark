@@ -8,6 +8,7 @@
 
 use std::process::Command;
 
+use hallmark_agent::approval::PermissionStore;
 use hallmark_agent::permissions::{
     AuditEvent, PermissionManager, ProtectedAction, protected_action_digest,
 };
