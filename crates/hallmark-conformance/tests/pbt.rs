@@ -248,8 +248,8 @@ proptest! {
         prop_assert!(hunk.validate().is_ok());
         let old_lines: Vec<String> = hunk.old_lines().into_iter().map(str::to_owned).collect();
         let new_lines: Vec<String> = hunk.new_lines().into_iter().map(str::to_owned).collect();
-        let old = pbt::render_content(&old_lines, spec.line_ending, spec.no_newline_at_eof);
-        let new = pbt::render_content(&new_lines, spec.line_ending, spec.no_newline_at_eof);
+        let old = pbt::render_content(&old_lines, spec.no_newline_at_eof);
+        let new = pbt::render_content(&new_lines, spec.no_newline_at_eof);
         prop_assume!(
             !old.is_empty()
                 && !new.is_empty()

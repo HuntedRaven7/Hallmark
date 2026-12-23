@@ -44,12 +44,14 @@ pub fn config(base_cases: u32) -> ProptestConfig {
 
 /// Render core line texts (without LF, but retaining a CR for CRLF lines) into
 /// raw file contents, preserving CRLF endings and an optional missing final LF.
+///
+/// Lines are joined with LF only because a CR from CRLF is already part of each
+/// line's `text`, matching [`Hunk::apply_to_text`].
 #[must_use]
-pub fn render_content(lines: &[String], ending: LineEnding, no_eof: bool) -> String {
-    let sep = ending.as_str();
-    let mut out = lines.join(sep);
+pub fn render_content(lines: &[String], no_eof: bool) -> String {
+    let mut out = lines.join("\n");
     if !no_eof && !lines.is_empty() {
-        out.push_str(sep);
+        out.push('\n');
     }
     out
 }
@@ -110,8 +112,8 @@ pub fn text_edit() -> impl Strategy<Value = TextEdit> {
             let hunk = Hunk::from_parts(1, 1, None, &borrowed);
             let old_lines: Vec<String> = hunk.old_lines().into_iter().map(str::to_owned).collect();
             let new_lines: Vec<String> = hunk.new_lines().into_iter().map(str::to_owned).collect();
-            let old = render_content(&old_lines, ending, no_eof);
-            let new = render_content(&new_lines, ending, no_eof);
+            let old = render_content(&old_lines, no_eof);
+            let new = render_content(&new_lines, no_eof);
             TextEdit {
                 old,
                 new,
