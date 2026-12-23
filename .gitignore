@@ -20,3 +20,4 @@
 /coverage/
 cobertura.xml
 lcov.info
+__pycache__/
