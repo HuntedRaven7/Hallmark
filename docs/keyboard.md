@@ -145,3 +145,11 @@ Commands are grouped by category in registration order.
 | Confirm applying suggested change | `alt+c` | `⌥C` | `Alt+C` | `agent.confirm_suggestion` |
 | Re-run verification for agent findings | `alt+t` | `⌥T` | `Alt+T` | `agent.run_verify` |
 | Approve selected permission request | `alt+q` | `⌥Q` | `Alt+Q` | `agent.approve` |
+
+## Theme
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Cycle theme mode | `mod+shift+t` | `⇧⌘T` | `Ctrl+Shift+T` | `theme.cycle_mode` |
+| Select next accent | `alt+shift+a` | `⌥⇧A` | `Alt+Shift+A` | `theme.select_accent` |
+| Reset theme to default | `alt+shift+r` | `⌥⇧R` | `Alt+Shift+R` | `theme.reset` |
