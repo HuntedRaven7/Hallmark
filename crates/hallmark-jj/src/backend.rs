@@ -440,7 +440,8 @@ impl VcsBackend for JjBackend {
         }
         self.require_version()?;
         let root = self.root_of(repo)?;
-        let limit_arg = limit.to_string();
+        // Fetch one extra entry to account for the synthetic root operation we filter out.
+        let limit_arg = (limit + 1).to_string();
         // `--at-op=@ --ignore-working-copy` avoids creating a snapshot operation just to read the op log.
         let rows: Vec<OperationRow> = self.cli.json_lines(
             &root,
@@ -456,7 +457,11 @@ impl VcsBackend for JjBackend {
                 template::OP_LOG,
             ],
         )?;
-        Ok(rows.into_iter().map(map_operation).collect())
+        Ok(rows
+            .into_iter()
+            .filter(|row| !row.id.bytes().all(|b| b == b'0'))
+            .map(map_operation)
+            .collect())
     }
 
     async fn conflicts(&self, repo: &RepoId, id: &ChangeId) -> Result<Vec<Conflict>> {
