@@ -14,14 +14,16 @@ use hallmark_agent::permissions::{
 };
 use hallmark_agent::schema::{Permission, catalog};
 use hallmark_agent::{AgentServer, InMemoryReviewContext, ReviewSnapshot};
-use hallmark_core::{CapabilitySet, Repo, RepoId, VcsCapabilities};
+use hallmark_core::{CapabilitySet, ForgeCapabilities, Repo, RepoId, VcsCapabilities};
 use serde_json::{Value, json};
 
 fn fixture_snapshot() -> ReviewSnapshot {
-    let mut caps = CapabilitySet::default();
-    caps.vcs = VcsCapabilities {
-        worktrees: true,
-        ..VcsCapabilities::default()
+    let caps = CapabilitySet {
+        vcs: VcsCapabilities {
+            worktrees: true,
+            ..VcsCapabilities::default()
+        },
+        forge: ForgeCapabilities::none(),
     };
     ReviewSnapshot {
         repos: vec![Repo {
