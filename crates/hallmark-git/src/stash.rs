@@ -273,7 +273,7 @@ impl StashManager {
         };
 
         if let Some(saved) = backup.take() {
-            let _ = remove_backup(git_dir, &saved.token);
+            let _cleanup = remove_backup(git_dir, &saved.token).await;
         }
 
         let to_branch = switched.branch;
@@ -513,10 +513,10 @@ impl StashManager {
             .await?;
         for line in out.stdout_utf8().lines() {
             let mut parts = line.split('\0');
-            if let (Some(stash_ref), Some(hash)) = (parts.next(), parts.next()) {
-                if hash == oid {
-                    return Ok(Some(stash_ref.to_owned()));
-                }
+            if let (Some(stash_ref), Some(hash)) = (parts.next(), parts.next())
+                && hash == oid
+            {
+                return Ok(Some(stash_ref.to_owned()));
             }
         }
         Ok(None)
@@ -615,10 +615,10 @@ pub fn parse_conflict_markers(text: &str) -> Option<(u64, u64)> {
         let line_no = index as u64 + 1;
         if line.starts_with("<<<<<<<") && start.is_none() {
             start = Some(line_no);
-        } else if line.starts_with(">>>>>>>") {
-            if let Some(start) = start {
-                return Some((start, line_no));
-            }
+        } else if line.starts_with(">>>>>>>")
+            && let Some(start) = start
+        {
+            return Some((start, line_no));
         }
     }
     None

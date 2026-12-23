@@ -281,19 +281,18 @@ impl Sync {
 
     /// Read the effective pull strategy from `pull.ff` / `pull.rebase` git config.
     pub async fn configured_pull_strategy(&self, root: &std::path::Path) -> Result<PullStrategy> {
-        if let Ok(out) = self.pool.git(["config", "--get", "pull.ff"], root).await {
-            if out.stdout_trimmed().eq_ignore_ascii_case("only") {
-                return Ok(PullStrategy::FastForwardOnly);
-            }
+        if let Ok(out) = self.pool.git(["config", "--get", "pull.ff"], root).await
+            && out.stdout_trimmed().eq_ignore_ascii_case("only")
+        {
+            return Ok(PullStrategy::FastForwardOnly);
         }
         if let Ok(out) = self
             .pool
             .git(["config", "--bool", "--get", "pull.rebase"], root)
             .await
+            && out.stdout_trimmed().eq_ignore_ascii_case("true")
         {
-            if out.stdout_trimmed().eq_ignore_ascii_case("true") {
-                return Ok(PullStrategy::Rebase);
-            }
+            return Ok(PullStrategy::Rebase);
         }
         Ok(PullStrategy::Merge)
     }
@@ -521,7 +520,7 @@ fn extract_host(stderr: &str) -> Option<String> {
             }
         }
         if let Some((_, rest)) = line.split_once("host=") {
-            let host = rest.trim().split_whitespace().next()?;
+            let host = rest.split_whitespace().next()?;
             if !host.is_empty() {
                 return Some(host.to_owned());
             }

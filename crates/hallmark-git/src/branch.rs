@@ -187,15 +187,15 @@ impl Branches {
                     .unwrap_or((0, 0)),
                 None => (0, 0),
             };
-            let merged = match is_ancestor(&self.pool, root, ref_name, "HEAD").await {
-                Ok(merged) => merged,
-                Err(_) => false,
-            } || match &upstream {
-                Some(upstream) => is_ancestor(&self.pool, root, ref_name, &upstream.0)
-                    .await
-                    .unwrap_or(false),
-                None => false,
-            };
+            let merged = is_ancestor(&self.pool, root, ref_name, "HEAD")
+                .await
+                .unwrap_or_default()
+                || match &upstream {
+                    Some(upstream) => is_ancestor(&self.pool, root, ref_name, &upstream.0)
+                        .await
+                        .unwrap_or(false),
+                    None => false,
+                };
             branches.push(BranchInfo {
                 name: short.to_owned(),
                 ref_name: RefName(ref_name.to_owned()),
@@ -365,25 +365,19 @@ impl Branches {
         let info = self.info(root, &name).await?;
         let mut merged = is_ancestor(&self.pool, root, &ref_name, "HEAD")
             .await
-            .unwrap_or(false);
-        if !merged {
-            if let Some(upstream) = &info.upstream {
-                merged = is_ancestor(&self.pool, root, &ref_name, &upstream.0)
-                    .await
-                    .unwrap_or(false);
-            }
+            .unwrap_or_default();
+        if !merged && let Some(upstream) = &info.upstream {
+            merged = is_ancestor(&self.pool, root, &ref_name, &upstream.0)
+                .await
+                .unwrap_or_default();
         }
-        let warning = (!merged).then(|| {
-            format!(
-                "commits on '{name}' are not merged into HEAD or its upstream and will become unreachable"
-            )
-        });
-        if warning.is_some() && approval != DeleteBranchApproval::Confirmed {
+        if !merged && approval != DeleteBranchApproval::Confirmed {
             return Err(GitError::UnmergedBranchDelete {
                 name,
-                warning: warning.expect("warning present"),
+                warning: unmerged_warning(&name),
             });
         }
+        let warning = (!merged).then(|| unmerged_warning(&name));
         let flag = if merged { "-d" } else { "-D" };
         self.pool.git(["branch", flag, &name], root).await?;
         Ok(DeleteBranchOutcome {
@@ -489,6 +483,12 @@ impl GitBackend {
             .delete(&root, name, approval)
             .await
     }
+}
+
+fn unmerged_warning(name: &str) -> String {
+    format!(
+        "commits on '{name}' are not merged into HEAD or its upstream and will become unreachable"
+    )
 }
 
 /// Validate a commit-ish revision argument (branch, tag, OID or `HEAD`).
