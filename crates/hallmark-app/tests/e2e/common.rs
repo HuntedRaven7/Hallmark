@@ -56,7 +56,17 @@ pub fn snapshots_dir() -> PathBuf {
 #[must_use]
 pub fn artifact_root(scenario: &str) -> PathBuf {
     match std::env::var_os("HALLMARK_E2E_OUT") {
-        Some(dir) => PathBuf::from(dir).join(scenario).join(os_key()),
+        Some(dir) => {
+            let path = PathBuf::from(dir);
+            // HeadlessApp::capture runs the app with cwd = output_dir, so artifact paths
+            // must be absolute for --snap/--tree to land where HeadlessRun expects them.
+            let path = if path.is_absolute() {
+                path
+            } else {
+                std::env::current_dir().expect("current dir").join(path)
+            };
+            path.join(scenario).join(os_key())
+        }
         None => std::env::temp_dir().join(format!(
             "hallmark-e2e-{}-{scenario}-{}",
             os_key(),
