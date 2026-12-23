@@ -14,6 +14,11 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 async fn exchange(server: AgentServer, messages: &[Value]) -> Vec<Value> {
+    let lines = messages.iter().map(ToString::to_string).collect::<Vec<_>>();
+    exchange_raw(server, &lines).await
+}
+
+async fn exchange_raw(server: AgentServer, lines: &[String]) -> Vec<Value> {
     let (client_end, host_end) = tokio::io::duplex(1024 * 1024);
     let (host_read, host_write) = tokio::io::split(host_end);
     let task = tokio::spawn(async move {
@@ -22,18 +27,18 @@ async fn exchange(server: AgentServer, messages: &[Value]) -> Vec<Value> {
             .await
     });
     let (client_read, mut client_write) = tokio::io::split(client_end);
-    for message in messages {
-        let mut bytes = serde_json::to_vec(message).unwrap();
+    for line in lines {
+        let mut bytes = line.as_bytes().to_vec();
         bytes.push(b'\n');
         client_write.write_all(&bytes).await.unwrap();
     }
     client_write.shutdown().await.unwrap();
     let mut reader = BufReader::new(client_read);
     let mut responses = Vec::new();
-    let mut line = String::new();
-    while reader.read_line(&mut line).await.unwrap() > 0 {
-        responses.push(serde_json::from_str(line.trim()).unwrap());
-        line.clear();
+    let mut response_line = String::new();
+    while reader.read_line(&mut response_line).await.unwrap() > 0 {
+        responses.push(serde_json::from_str(response_line.trim()).unwrap());
+        response_line.clear();
     }
     task.await.unwrap().unwrap();
     responses
@@ -100,7 +105,7 @@ async fn initialize_and_read_tools_conform_to_versioned_schema() {
         ],
     )
     .await;
-    assert_eq!(responses.len(), 13, "notifications produce no response");
+    assert_eq!(responses.len(), 14, "notifications produce no response");
     assert_eq!(
         responses[0]["result"]["capabilities"]["experimental"]["hallmark"]["schemaVersion"],
         SCHEMA_VERSION
@@ -141,22 +146,20 @@ async fn initialize_and_read_tools_conform_to_versioned_schema() {
 #[tokio::test]
 async fn batch_parse_errors_and_shutdown() {
     let server = AgentServer::new(InMemoryReviewContext::new(common::fixture()));
-    let responses = exchange(
-        server.clone(),
-        &[
-            Value::String("not-json".to_owned()),
-            json!({ "jsonrpc": "1.0", "id": 1, "method": "ping" }),
-            json!({ "jsonrpc": "2.0", "id": 2, "method": "does.not.exist" }),
-            json!([
-                { "jsonrpc": "2.0", "id": 3, "method": "ping" },
-                { "jsonrpc": "2.0", "method": "notifications/initialized" },
-                { "jsonrpc": "2.0", "id": 4, "method": "tools/call",
-                  "params": { "name": "hallmark.diff", "arguments": {} } }
-            ]),
-            json!({ "jsonrpc": "2.0", "id": 5, "method": "shutdown" }),
-        ],
-    )
-    .await;
+    let lines = [
+        "not-json".to_owned(),
+        json!({ "jsonrpc": "1.0", "id": 1, "method": "ping" }).to_string(),
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "does.not.exist" }).to_string(),
+        json!([
+            { "jsonrpc": "2.0", "id": 3, "method": "ping" },
+            { "jsonrpc": "2.0", "method": "notifications/initialized" },
+            { "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+              "params": { "name": "hallmark.diff", "arguments": {} } }
+        ])
+        .to_string(),
+        json!({ "jsonrpc": "2.0", "id": 5, "method": "shutdown" }).to_string(),
+    ];
+    let responses = exchange_raw(server.clone(), &lines).await;
     assert_eq!(responses[0]["error"]["code"], mcp::PARSE_ERROR);
     assert_eq!(responses[1]["error"]["code"], mcp::INVALID_REQUEST);
     assert_eq!(responses[2]["error"]["code"], mcp::METHOD_NOT_FOUND);
