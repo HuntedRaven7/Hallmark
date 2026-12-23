@@ -94,7 +94,30 @@ pub fn parse_operation_args(attributes: &str) -> Vec<String> {
     if has_token {
         args.push(current);
     }
-    args.into_iter().skip_while(|arg| arg == "jj").collect()
+    let args = args
+        .into_iter()
+        .skip_while(|arg| arg == "jj")
+        .collect::<Vec<_>>();
+    // jj records the global flags used for the invocation before the subcommand
+    // (e.g. `jj '--color=never' --no-pager --quiet git push ...`). Skip them so
+    // the operation kind is derived from the actual command.
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        if arg.starts_with('-') {
+            index += if matches!(
+                arg,
+                "-R" | "--repository" | "--config" | "--config-file" | "--at-op" | "--at-operation"
+            ) {
+                2
+            } else {
+                1
+            };
+        } else {
+            break;
+        }
+    }
+    args.into_iter().skip(index).collect()
 }
 
 fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
@@ -353,6 +376,16 @@ fn plain_language_operation_inner(
                 description["delete bookmark ".len()..].trim()
             ),
         )
+    } else if lower.contains("git push")
+        || lower.starts_with("push ")
+        || lower.starts_with("push bookmark")
+    {
+        (
+            OperationKind::Push,
+            "Push bookmarks to the Git remote".to_owned(),
+        )
+    } else if lower.contains("git fetch") || lower.contains("git import") {
+        (OperationKind::Fetch, "Fetch from the Git remote".to_owned())
     } else if lower.contains("bookmark") {
         (OperationKind::BookmarkMove, capitalize(description))
     } else if lower.contains("split commit") || lower.contains("split ") {
@@ -369,13 +402,6 @@ fn plain_language_operation_inner(
         )
     } else if lower.contains("rebase") {
         (OperationKind::Rebase, "Rebase changes".to_owned())
-    } else if lower.contains("git push") || lower.starts_with("push ") {
-        (
-            OperationKind::Push,
-            "Push bookmarks to the Git remote".to_owned(),
-        )
-    } else if lower.contains("git fetch") || lower.contains("git import") {
-        (OperationKind::Fetch, "Fetch from the Git remote".to_owned())
     } else if lower.contains("conflict") {
         (
             OperationKind::ConflictResolve,
@@ -498,6 +524,17 @@ mod tests {
             parse_operation_args("args: jj split -r @ -m 'only a' -- a.txt"),
             vec!["split", "-r", "@", "-m", "only a", "--", "a.txt"]
         );
+    }
+
+    #[test]
+    fn global_flags_before_subcommand_are_skipped() {
+        let (kind, text) = plain_language_operation(
+            "push bookmark main to git remote origin",
+            "args: jj '--color=never' --no-pager --quiet git push --remote origin --bookmark main",
+            false,
+        );
+        assert_eq!(kind, OperationKind::Push);
+        assert_eq!(text, "Push bookmarks to origin");
     }
 
     #[test]

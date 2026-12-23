@@ -325,6 +325,9 @@ impl JjBackend {
                 let refs: Vec<&str> = safe.iter().map(String::as_str).collect();
                 args.extend(refs);
                 self.cli.write(&root, &args)?;
+                if let Some(msg) = &request.remaining_message {
+                    self.cli.write(&root, &["describe", "-r", "@", "-m", msg])?;
+                }
             }
             SplitSelection::Hunks(_) | SplitSelection::Lines(_) => {
                 if row.conflict {

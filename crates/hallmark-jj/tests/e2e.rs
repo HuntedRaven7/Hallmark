@@ -766,8 +766,8 @@ async fn jj_squash_absorb_and_conflicted_changes() {
         .await
         .unwrap()
         .id;
-    backend.new_change(&repo.id, Some("right")).await.unwrap();
-    // `new_change` creates a child of left; instead edit left's parent via jj.
+    // `new_change` creates a child of left; instead edit left's parent via jj
+    // so `right` becomes a sibling of `left` (a true two-sided conflict).
     fixture.jj(["new", "@-"]).unwrap();
     fixture.write_text("shared.txt", "right\n").unwrap();
     backend.describe(&repo.id, "right").await.unwrap();
@@ -1001,7 +1001,7 @@ proptest! {
             prop_assert_ne!(after_op.as_str(), baseline_op.as_str());
 
             let undo = backend.undo(&repo.id, Some(&baseline_op)).await.unwrap();
-            prop_assert_eq!(undo.kind, OperationKind::Undo);
+            prop_assert_eq!(undo.kind, OperationKind::Restore);
             prop_assert_eq!(undo.description, "Restore the repository to an earlier operation");
             prop_assert_eq!(
                 backend.diff(&repo.id, &ChangeId::new("@")).await.unwrap(),
