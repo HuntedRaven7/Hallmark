@@ -7,21 +7,12 @@
 
 #![forbid(unsafe_code)]
 
-use std::path::Path;
-
 use hallmark_app::history::HistoryState;
 use hallmark_app::{State, headless_runtime};
 use hallmark_git::history::{HistoryFilter, HistoryGraph, LoadOptions};
 use hallmark_test::git::GitFixture;
 use hallmark_test::headless::{HeadlessApp, InputScript, assert_png_diff, assert_png_size};
 use rune::{Key, KeyEvent, Mods};
-
-fn script_path(name: &str) -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("scripts/smoke")
-        .join(name)
-}
 
 #[test]
 fn diff_viewer_renders_unified_and_side_by_side_png_snapshots() {
