@@ -662,11 +662,12 @@ impl ConflictResolver {
             blob.base.as_deref(),
         )?;
         let root = root.to_path_buf();
+        let write_root = root.clone();
         let path_copy = path.clone();
         let bytes_for_write = final_bytes.clone();
         self.pool
             .submit_fn(move || -> Result<()> {
-                let target = root.join(&path_copy);
+                let target = write_root.join(&path_copy);
                 match &bytes_for_write {
                     Some(bytes) => {
                         if let Some(parent) = target.parent() {

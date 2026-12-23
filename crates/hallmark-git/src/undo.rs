@@ -679,7 +679,7 @@ impl UndoManager {
         let mut warnings = Vec::new();
         let mut actions = Vec::new();
         let mut restored_head = None;
-        let mut restored_worktree = false;
+        let mut restored_worktree;
 
         match entry.kind {
             UndoEntryKind::DiscardSnapshot => {
