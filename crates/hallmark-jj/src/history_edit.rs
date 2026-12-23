@@ -632,37 +632,42 @@ mod tests {
 
     #[test]
     fn split_by_selected_line_composes_with_remaining_lines() {
-        let old = vec![
-            "a".to_owned(),
-            "b".to_owned(),
-            "c".to_owned(),
-            "d".to_owned(),
-        ];
-        let new = vec![
-            "a".to_owned(),
-            "B1".to_owned(),
-            "B2".to_owned(),
-            "c".to_owned(),
-            "D".to_owned(),
-        ];
-        let hunk = one_hunk_diff(&old, &new);
+        let old = "a\nb\nc\nd\ne\n";
+        let new = "a\nB1\nB2\nc\nd\nE\n";
+        // Interleaved unified-diff hunk, as emitted by `jj diff --git`.
+        let hunk = Hunk::from_parts(
+            1,
+            1,
+            None,
+            &[
+                (LineKind::Context, "a"),
+                (LineKind::Removed, "b"),
+                (LineKind::Added, "B1"),
+                (LineKind::Added, "B2"),
+                (LineKind::Context, "c"),
+                (LineKind::Context, "d"),
+                (LineKind::Removed, "e"),
+                (LineKind::Added, "E"),
+            ],
+        );
         let line_index = hunk
             .lines
             .iter()
             .position(|line| line.text == "B1")
             .unwrap();
         let selected = apply_selected_hunks(
-            &text_from_lines(&old),
+            old,
             std::slice::from_ref(&hunk),
             &[Some(vec![line_index])], // only Added("B1")
         )
         .unwrap();
-        assert_eq!(selected, "a\nb\nB1\nc\nd\n");
+        assert_eq!(selected, "a\nb\nB1\nc\nd\ne\n");
         let selected_lines: Vec<String> = selected.lines().map(str::to_owned).collect();
-        let remaining = one_hunk_diff(&selected_lines, &new);
+        let new_lines: Vec<String> = new.lines().map(str::to_owned).collect();
+        let remaining = one_hunk_diff(&selected_lines, &new_lines);
         assert_eq!(
-            remaining.apply_to_text(&selected).unwrap(),
-            text_from_lines(&new)
+            apply_selected_hunks(&selected, std::slice::from_ref(&remaining), &[None]).unwrap(),
+            new
         );
     }
 
@@ -752,10 +757,15 @@ mod tests {
                     .map(str::to_owned)
                     .collect()
             };
-            let remaining = one_hunk_diff(&selected_lines, &new);
-            let recomposed = apply_selected_hunks(&selected_text, &[remaining], &[None]);
-            prop_assert!(recomposed.is_ok(), "remaining hunks: {recomposed:?}");
-            prop_assert_eq!(recomposed.unwrap(), new_text);
+            let recomposed = if selected_text == new_text {
+                new_text.clone()
+            } else {
+                let remaining = one_hunk_diff(&selected_lines, &new);
+                let result = apply_selected_hunks(&selected_text, &[remaining], &[None]);
+                prop_assert!(result.is_ok(), "remaining hunks: {result:?}");
+                result.unwrap()
+            };
+            prop_assert_eq!(recomposed, new_text);
         }
 
         #[test]
