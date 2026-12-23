@@ -226,7 +226,13 @@ fn published_history_requires_confirmation_in_preview() {
 
     // Explicit confirmation unlocks the rewrite.
     key(&mut rt, chord_key('c'), shift_alt());
+    assert!(rt.state.reorder.published_confirmed);
     key(&mut rt, Key::Enter, shift_alt());
+    assert!(
+        rt.state.reorder.last_error.is_none(),
+        "confirmed rewrite failed: {}",
+        rt.state.status
+    );
     assert_eq!(subjects(&repo)[0], "first");
     assert!(rt.state.reorder.last_error.is_none());
 }
@@ -305,7 +311,12 @@ fn conflict_resolution_buttons_continue_the_rewrite() {
 
     // Choosing "theirs" resolves the conflict and continues the rebase.
     tap(&mut rt, "reorder-conflict-theirs-0");
-    assert!(rt.state.reorder.conflicts.is_empty());
+    assert!(
+        rt.state.reorder.conflicts.is_empty(),
+        "resolution failed: {} (error {:?})",
+        rt.state.status,
+        rt.state.reorder.last_error
+    );
     assert!(rt.state.reorder.in_progress.is_none());
 }
 

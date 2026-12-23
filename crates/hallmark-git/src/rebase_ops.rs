@@ -171,6 +171,9 @@ pub struct UndoRecord {
     pub description: String,
     pub before_head: String,
     pub branch: Option<String>,
+    /// `(target_ref, original_head)` recorded when a cherry-pick checks out another branch.
+    #[serde(default)]
+    pub onto_before: Option<(String, String)>,
     pub timestamp: i64,
 }
 
@@ -496,7 +499,8 @@ pub async fn apply_rewrite(
     }
     ensure_clean_working_tree(pool, root).await?;
 
-    let undo = save_undo_record(pool, root, &git_dir, "rewrite", &preview.description).await?;
+    let undo =
+        save_undo_record(pool, root, &git_dir, "rewrite", &preview.description, None).await?;
     let todo_path = git_dir.join(TODO_FILE);
     let mut todo_text = preview.todo.join("\n");
     todo_text.push('\n');
@@ -740,17 +744,35 @@ pub async fn apply_cherry_pick(
     ensure_clean_working_tree(pool, root).await?;
 
     let current_branch = current_branch(pool, root).await?;
-    if current_branch.as_deref() != Some(preview.onto.as_str()) {
+    let switching = current_branch.as_deref() != Some(preview.onto.as_str());
+    let onto_before = if switching {
+        let onto_head = pool
+            .git(["rev-parse", &preview.onto], root)
+            .await?
+            .stdout_trimmed();
+        Some((preview.onto.clone(), onto_head))
+    } else {
+        None
+    };
+    let undo = save_undo_record(
+        pool,
+        root,
+        &git_dir,
+        "cherry-pick",
+        &preview.description,
+        onto_before.clone(),
+    )
+    .await?;
+    if switching {
         let checkout = pool.git(["checkout", "-q", &preview.onto], root).await;
         if let Err(err) = checkout {
+            let _ = fs::remove_file(undo_path(&git_dir, &undo.id));
             return Err(HistoryRewriteError::InvalidSelection(format!(
                 "could not check out {}: {err}",
                 preview.onto
             )));
         }
     }
-
-    let undo = save_undo_record(pool, root, &git_dir, "cherry-pick", &preview.description).await?;
     let empty_flag = match preview.empty_policy {
         EmptyCommitPolicy::Drop => "--empty=drop",
         EmptyCommitPolicy::Keep => "--empty=keep",
@@ -830,11 +852,27 @@ pub async fn undo_rewrite(
         ));
     }
     let branch = current_branch(pool, root).await?;
-    if branch != record.branch {
+    if record.onto_before.is_none() && branch != record.branch {
         return Err(HistoryRewriteError::UndoUnavailable(format!(
             "checkout changed from {:?} to {branch:?}",
             record.branch
         )));
+    }
+    if let Some((onto, onto_head)) = &record.onto_before {
+        let branch_ref = format!("refs/heads/{onto}");
+        if let Ok(out) = pool
+            .git(["show-ref", "--verify", "--quiet", &branch_ref], root)
+            .await
+            && out.success()
+        {
+            pool.git(["update-ref", &branch_ref, onto_head], root)
+                .await?;
+        }
+        if branch != record.branch
+            && let Some(original) = record.branch.as_deref()
+        {
+            pool.git(["checkout", "-q", original], root).await?;
+        }
     }
     pool.git(["reset", "-q", "--hard", &record.before_head], root)
         .await?;
@@ -969,6 +1007,7 @@ fn current_undo_record(git_dir: &Path, description: &str) -> UndoRecord {
         description: description.to_owned(),
         before_head: String::new(),
         branch: None,
+        onto_before: None,
         timestamp: now_unix(),
     })
 }
@@ -984,6 +1023,7 @@ async fn save_undo_record(
     git_dir: &Path,
     kind: &str,
     description: &str,
+    onto_before: Option<(String, String)>,
 ) -> Result<UndoRecord> {
     let head = pool
         .git(["rev-parse", "HEAD"], root)
@@ -995,6 +1035,7 @@ async fn save_undo_record(
         description: description.to_owned(),
         before_head: head,
         branch: current_branch(pool, root).await?,
+        onto_before,
         timestamp: now_unix(),
     };
     fs::create_dir_all(undo_dir(git_dir))?;
