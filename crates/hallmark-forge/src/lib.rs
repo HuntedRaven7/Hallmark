@@ -20,6 +20,8 @@ pub mod github;
 pub mod gitlab;
 pub mod glab_import;
 pub mod http;
+pub mod tea_import;
+pub mod unified_inbox;
 
 mod gitea_family;
 mod rest_common;
