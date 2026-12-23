@@ -802,22 +802,21 @@ proptest! {
         let id = block_on(backend.open(repo.path())).expect("open").id;
         let diff = block_on(backend.unstaged_diff(&id)).expect("unstaged diff");
         diff.validate().expect("valid diff");
-        if let Some(file) = diff.file(path) {
-            if stage_hunk {
-                // Selects the full hunk, or the header-only patch for an empty new/deleted file.
-                block_on(backend.stage_hunks(&id, &[sel(path, 0, None)])).expect("stage_hunks");
-            } else if let Some(hunk) = file.hunks.first() {
-                // Context-only (or empty for a deletion) selects no changed lines.
-                let context: Vec<usize> = hunk
-                    .lines
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, line)| line.kind == LineKind::Context)
-                    .map(|(i, _)| i)
-                    .collect();
-                block_on(backend.stage_hunks(&id, &[sel(path, 0, Some(context))]))
-                    .expect("stage_hunks");
-            }
+        if stage_hunk {
+            // Selects the full hunk, the header-only patch for an empty new/deleted
+            // file, or marks an untracked file intent-to-add and stages selected lines.
+            block_on(backend.stage_hunks(&id, &[sel(path, 0, None)])).expect("stage_hunks");
+        } else if let Some(hunk) = diff.file(path).and_then(|file| file.hunks.first()) {
+            // Context-only (or empty for a deletion) selects no changed lines.
+            let context: Vec<usize> = hunk
+                .lines
+                .iter()
+                .enumerate()
+                .filter(|(_, line)| line.kind == LineKind::Context)
+                .map(|(i, _)| i)
+                .collect();
+            block_on(backend.stage_hunks(&id, &[sel(path, 0, Some(context))]))
+                .expect("stage_hunks");
         }
         let expected_index = match kind {
             0 if stage_hunk => Some(work.into_bytes()),

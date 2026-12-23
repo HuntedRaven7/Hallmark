@@ -199,9 +199,6 @@ impl PartialStaging {
         let staging = Staging::new(Arc::clone(&self.pool));
         for path in &intent_added {
             if result.is_err() || !applied.contains(path) {
-                eprintln!(
-                    "hallmark partial_stage: rollback intent-to-add {path}: applied={applied:?}, result={result:?}"
-                );
                 let _ = staging.unstage_file(repo_root, path).await;
             }
         }
@@ -257,8 +254,6 @@ impl PartialStaging {
             if !patch.is_empty() {
                 patches.push(patch);
                 applied.insert(path.clone());
-            } else {
-                eprintln!("hallmark partial_stage: empty synthesized patch for {path}");
             }
         }
 
