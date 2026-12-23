@@ -649,7 +649,7 @@ mod tests {
         // Lines: Context(a), Removed(b), Added(B1), Added(B2), Context(c), Removed(d), Added(D)
         let selected = apply_selected_hunks(
             &text_from_lines(&old),
-            &[hunk.clone()],
+            std::slice::from_ref(&hunk),
             &[Some(vec![2])], // only Added("B1")
         )
         .unwrap();
@@ -668,7 +668,8 @@ mod tests {
         let new = vec!["a".to_owned(), "B".to_owned()];
         let hunk = one_hunk_diff(&old, &new);
         assert_eq!(
-            apply_selected_hunks(&text_from_lines(&old), &[hunk.clone()], &[None]).unwrap(),
+            apply_selected_hunks(&text_from_lines(&old), std::slice::from_ref(&hunk), &[None])
+                .unwrap(),
             text_from_lines(&new)
         );
         assert_eq!(
@@ -696,7 +697,7 @@ mod tests {
             hunk_index: 0,
             line_indices: Some(vec![9]),
         }]);
-        assert!(selections_for_path("f.txt", &diff.file("f.txt").unwrap(), &selection).is_err());
+        assert!(selections_for_path("f.txt", diff.file("f.txt").unwrap(), &selection).is_err());
     }
 
     fn line_strategy() -> impl Strategy<Value = String> {
@@ -731,7 +732,7 @@ mod tests {
             let new_text = text_from_lines(&new);
             let selected_text = apply_selected_hunks(
                 &old_text,
-                &[hunk.clone()],
+                std::slice::from_ref(&hunk),
                 &[Some(selected.clone())],
             );
             prop_assert!(selected_text.is_ok(), "selected hunks: {selected_text:?}");
