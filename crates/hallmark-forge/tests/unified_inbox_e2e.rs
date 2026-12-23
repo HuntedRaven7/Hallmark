@@ -339,10 +339,7 @@ async fn per_forge_account_scoping_and_permissions() {
     ));
     Mock::given(method("GET"))
         .and(path("/repos/acme/private-tool/pulls"))
-        .and(header(
-            "authorization",
-            ("authorization", "Bearer ghu_e2e_bob_example"),
-        ))
+        .and(header("authorization", "Bearer ghu_e2e_bob_example"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([{"number": 9}])))
         .expect(1)
         .mount(&server)
