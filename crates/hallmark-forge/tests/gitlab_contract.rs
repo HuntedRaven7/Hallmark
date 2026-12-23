@@ -22,7 +22,7 @@ use hallmark_forge::credentials::{
 };
 use hallmark_forge::gitlab::{GitLabAuthScheme, GitLabConfig, GitLabProvider, server_version};
 use hallmark_forge::http::{ForgeHttpClient, HttpConfig, RetryPolicy};
-use serde_json::{Value, json};
+use serde_json::json;
 use wiremock::matchers::{body_json, header, header_exists, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 

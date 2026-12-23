@@ -72,6 +72,25 @@ fn remote() -> Remote {
     }
 }
 
+/// Mount one auth-gated endpoint answering `304 Not Modified` on conditional GET.
+async fn mount_conditional(server: &MockServer, route: &str, name: &'static str) {
+    Mock::given(method("GET"))
+        .and(path(route))
+        .and(header("private-token", TOKEN))
+        .and(header_exists("if-none-match"))
+        .respond_with(ResponseTemplate::new(304))
+        .with_priority(1)
+        .mount(server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(route))
+        .and(header("private-token", TOKEN))
+        .respond_with(fixture(name))
+        .with_priority(2)
+        .mount(server)
+        .await;
+}
+
 #[tokio::test]
 async fn full_gitlab_review_workflow_with_conditional_refresh() {
     let server = MockServer::start().await;
@@ -94,38 +113,37 @@ async fn full_gitlab_review_workflow_with_conditional_refresh() {
     let resolved = accounts.account_for_remote(&remote()).expect("account");
     assert_eq!(resolved.id, account);
 
-    // Conditional GET helper: first call returns a fixture with ETag, subsequent calls 304.
-    let mount = |route: String, name: &'static str| async move {
-        Mock::given(method("GET"))
-            .and(path(route.clone()))
-            .and(header("private-token", TOKEN))
-            .and(header_exists("if-none-match"))
-            .respond_with(ResponseTemplate::new(304))
-            .with_priority(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(route))
-            .and(header("private-token", TOKEN))
-            .respond_with(fixture(name))
-            .with_priority(2)
-            .mount(&server)
-            .await;
-    };
-    mount(format!("{PROJECT}/merge_requests"), "mrs_list.json").await;
-    mount(format!("{PROJECT}/merge_requests/7"), "mr_7.json").await;
-    mount(
-        format!("{PROJECT}/merge_requests/7/diffs"),
+    mount_conditional(
+        &server,
+        &format!("{PROJECT}/merge_requests"),
+        "mrs_list.json",
+    )
+    .await;
+    mount_conditional(&server, &format!("{PROJECT}/merge_requests/7"), "mr_7.json").await;
+    mount_conditional(
+        &server,
+        &format!("{PROJECT}/merge_requests/7/diffs"),
         "mr_diffs_7.json",
     )
     .await;
-    mount(
-        format!("{PROJECT}/merge_requests/7/discussions"),
+    mount_conditional(
+        &server,
+        &format!("{PROJECT}/merge_requests/7/discussions"),
         "discussions_7.json",
     )
     .await;
-    mount(format!("{PROJECT}/pipelines/42/jobs"), "jobs_42.json").await;
-    mount(format!("{PROJECT}/jobs/500/trace"), "job_trace_500.txt").await;
+    mount_conditional(
+        &server,
+        &format!("{PROJECT}/pipelines/42/jobs"),
+        "jobs_42.json",
+    )
+    .await;
+    mount_conditional(
+        &server,
+        &format!("{PROJECT}/jobs/500/trace"),
+        "job_trace_500.txt",
+    )
+    .await;
     Mock::given(method("GET"))
         .and(path("/api/v4/user"))
         .and(header("private-token", TOKEN))

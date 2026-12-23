@@ -70,6 +70,25 @@ fn remote() -> Remote {
     }
 }
 
+/// Mount one auth-gated endpoint answering `304 Not Modified` on conditional GET.
+async fn mount_conditional(server: &MockServer, route: &str, name: &'static str) {
+    Mock::given(method("GET"))
+        .and(path(route))
+        .and(header("authorization", &format!("token {TOKEN}")))
+        .and(header_exists("if-none-match"))
+        .respond_with(ResponseTemplate::new(304))
+        .with_priority(1)
+        .mount(server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(route))
+        .and(header("authorization", &format!("token {TOKEN}")))
+        .respond_with(fixture(name))
+        .with_priority(2)
+        .mount(server)
+        .await;
+}
+
 #[tokio::test]
 async fn full_gitea_review_workflow_with_conditional_refresh() {
     let server = MockServer::start().await;
@@ -91,40 +110,40 @@ async fn full_gitea_review_workflow_with_conditional_refresh() {
     let resolved = accounts.account_for_remote(&remote()).expect("account");
     assert_eq!(resolved.id, account);
 
-    let mount = |route: String, name: &'static str| async move {
-        Mock::given(method("GET"))
-            .and(path(route.clone()))
-            .and(header("authorization", &format!("token {TOKEN}")))
-            .and(header_exists("if-none-match"))
-            .respond_with(ResponseTemplate::new(304))
-            .with_priority(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(route))
-            .and(header("authorization", &format!("token {TOKEN}")))
-            .respond_with(fixture(name))
-            .with_priority(2)
-            .mount(&server)
-            .await;
-    };
-    mount("/api/v1/user".to_owned(), "user.json").await;
-    mount(format!("{REPO}/pulls"), "pulls_list.json").await;
-    mount(format!("{REPO}/pulls/7"), "pull_7.json").await;
-    mount(format!("{REPO}/pulls/7.diff"), "pull_7.diff").await;
-    mount(format!("{REPO}/issues/7/comments"), "issue_comments_7.json").await;
-    mount(format!("{REPO}/pulls/7/reviews"), "reviews_7.json").await;
-    mount(
-        format!("{REPO}/pulls/7/reviews/31/comments"),
+    mount_conditional(&server, "/api/v1/user", "user.json").await;
+    mount_conditional(&server, &format!("{REPO}/pulls"), "pulls_list.json").await;
+    mount_conditional(&server, &format!("{REPO}/pulls/7"), "pull_7.json").await;
+    mount_conditional(&server, &format!("{REPO}/pulls/7.diff"), "pull_7.diff").await;
+    mount_conditional(
+        &server,
+        &format!("{REPO}/issues/7/comments"),
+        "issue_comments_7.json",
+    )
+    .await;
+    mount_conditional(
+        &server,
+        &format!("{REPO}/pulls/7/reviews"),
+        "reviews_7.json",
+    )
+    .await;
+    mount_conditional(
+        &server,
+        &format!("{REPO}/pulls/7/reviews/31/comments"),
         "review_comments_31.json",
     )
     .await;
-    mount(
-        format!("{REPO}/pulls/7/reviews/32/comments"),
+    mount_conditional(
+        &server,
+        &format!("{REPO}/pulls/7/reviews/32/comments"),
         "review_comments_32.json",
     )
     .await;
-    mount(format!("{REPO}/statuses/head7"), "statuses_head7.json").await;
+    mount_conditional(
+        &server,
+        &format!("{REPO}/statuses/head7"),
+        "statuses_head7.json",
+    )
+    .await;
 
     Mock::given(method("POST"))
         .and(path(format!("{REPO}/issues/7/comments")))
