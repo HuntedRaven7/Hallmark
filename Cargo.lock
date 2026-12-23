@@ -1675,6 +1675,7 @@ version = "0.0.1"
 dependencies = [
  "gix",
  "hallmark-core",
+ "hallmark-forge",
  "hallmark-git",
  "hallmark-jj",
  "hallmark-review",
@@ -1683,6 +1684,8 @@ dependencies = [
  "rune",
  "rune-fs-watch",
  "serde_json",
+ "tokio",
+ "wiremock",
 ]
 
 [[package]]
