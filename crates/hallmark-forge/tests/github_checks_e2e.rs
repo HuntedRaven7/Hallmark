@@ -182,11 +182,11 @@ async fn end_to_end_status_and_incremental_log_streaming_with_redaction() {
     assert_eq!(chunks.len(), 3);
     assert_eq!(chunks[0].lines.len(), 4);
     assert!(!chunks[0].done);
-    assert_eq!(chunks[1].lines.len(), 4);
+    assert_eq!(chunks[1].lines.len(), 3);
     assert_eq!(chunks[1].lines[0].number, 5);
     assert!(!chunks[1].done);
     assert!(chunks[2].done);
-    assert_eq!(view.lines.len(), 8);
+    assert_eq!(view.lines.len(), 7);
     assert_eq!(view.steps.len(), 2);
     assert_eq!(view.steps[0].title, "Run cargo test");
     assert!(view.steps[1].failed);
@@ -305,6 +305,6 @@ async fn streaming_pr_job_logs_stops_when_check_is_terminal() {
     let chunks: Vec<_> = rx.into_iter().collect();
     assert_eq!(chunks.len(), 1);
     assert!(chunks[0].done, "terminal check should finish on first poll");
-    assert_eq!(view.lines.len(), 8);
+    assert_eq!(view.lines.len(), 9);
     assert!(!view.lines.iter().any(|l| l.plain_text().contains(TOKEN)));
 }

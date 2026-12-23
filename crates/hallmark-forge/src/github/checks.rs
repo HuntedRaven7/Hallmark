@@ -847,17 +847,22 @@ impl StepTracker {
     }
 
     fn ensure_root(&mut self, line: usize) {
-        if self.steps.is_empty() {
+        if self.steps.is_empty() || self.open.is_none() {
+            let id = self.steps.len();
             self.steps.push(LogStep {
-                id: 0,
-                title: "Job log".to_owned(),
+                id,
+                title: if id == 0 {
+                    "Job log".to_owned()
+                } else {
+                    "Remaining output".to_owned()
+                },
                 collapsed: false,
                 line_start: line,
                 line_end: line,
                 failed: false,
                 line_count: 0,
             });
-            self.open = Some(0);
+            self.open = Some(id);
         }
     }
 
@@ -1173,14 +1178,16 @@ pub fn redact_tokens(text: &str, secrets: &[&str]) -> String {
     for secret in sorted {
         out = out.replace(secret, "<redacted>");
     }
+    // Strip credential-bearing prefixes first so an embedded token-shaped suffix is not
+    // redacted twice.
+    out = redact_after_prefix(&out, "Bearer ");
+    out = redact_after_prefix(&out, "x-access-token:");
+    out = redact_after_prefix(&out, "Authorization: token ");
     out = redact_prefixed_tokens(&out, "ghp_", 20);
     for prefix in ["gho_", "ghu_", "ghs_", "ghr_"] {
         out = redact_prefixed_tokens(&out, prefix, 20);
     }
     out = redact_prefixed_tokens(&out, "github_pat_", 24);
-    out = redact_after_prefix(&out, "Bearer ");
-    out = redact_after_prefix(&out, "x-access-token:");
-    out = redact_after_prefix(&out, "Authorization: token ");
     out
 }
 

@@ -206,7 +206,7 @@ fn extracts_file_line_references_from_log_text() {
 fn ansi_parser_produces_styled_spans_and_strips_other_escapes() {
     let line = "\x1b[32;1mgreen bold\x1b[0m plain \x1b[38;5;208morange\x1b[39m \x1b[38;2;255;0;0mred\x1b[0m\x1b[2K";
     let spans = parse_ansi_line(line);
-    assert_eq!(spans.len(), 4);
+    assert_eq!(spans.len(), 5);
     assert_eq!(spans[0].text, "green bold");
     assert_eq!(spans[0].style.fg, Some(2));
     assert!(spans[0].style.bold);
@@ -214,8 +214,10 @@ fn ansi_parser_produces_styled_spans_and_strips_other_escapes() {
     assert!(spans[1].style.is_plain());
     assert_eq!(spans[2].text, "orange");
     assert_eq!(spans[2].style.fg, Some(208));
-    assert_eq!(spans[3].text, "red");
-    assert_eq!(spans[3].style.fg, Some(196));
+    assert_eq!(spans[3].text, " ");
+    assert!(spans[3].style.is_plain());
+    assert_eq!(spans[4].text, "red");
+    assert_eq!(spans[4].style.fg, Some(196));
     assert_eq!(strip_ansi(line), "green bold plain orange red");
 }
 

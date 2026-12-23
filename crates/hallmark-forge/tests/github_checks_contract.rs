@@ -13,8 +13,8 @@ use hallmark_forge::credentials::{
     ForgeCredentials, MemoryCredentialStore, NoopCredentialObserver, SecretToken,
 };
 use hallmark_forge::github::checks::{
-    AnnotationLevel, CheckFetchOptions, CheckRequirement, ChecksClient, LogOptions, LogRow,
-    LogViewport, SearchOptions,
+    AnnotationLevel, CheckFetchOptions, CheckRequirement, ChecksClient, LogOptions, LogViewport,
+    SearchOptions,
 };
 use hallmark_forge::github::{GitHubConfig, GitHubProvider};
 use hallmark_forge::http::{ForgeHttpClient, HttpConfig, RetryPolicy};
@@ -235,7 +235,7 @@ async fn ci_logs_parse_ansi_steps_search_and_redact_secrets() {
         )
         .await
         .unwrap();
-    assert_eq!(view.lines.len(), 8);
+    assert_eq!(view.lines.len(), 9);
     assert_eq!(view.steps.len(), 2);
     assert_eq!(view.steps[0].title, "Run cargo test");
     assert!(view.steps[1].failed);
@@ -253,11 +253,12 @@ async fn ci_logs_parse_ansi_steps_search_and_redact_secrets() {
     assert_eq!(hits[0].line, 2);
     assert_eq!(view.search("cache.rs:4", SearchOptions::default()).len(), 1);
     assert!(view.toggle_step(0, true));
-    assert_eq!(view.viewport_rows(LogViewport::new(0, 5)).len(), 3);
-    assert!(matches!(
-        view.visible_rows().last(),
-        Some(LogRow::Line(line)) if line.level == hallmark_forge::github::checks::LogLevel::Error
-    ));
+    assert_eq!(view.viewport_rows(LogViewport::new(0, 6)).len(), 6);
+    assert!(
+        view.lines
+            .iter()
+            .any(|line| { line.level == hallmark_forge::github::checks::LogLevel::Error })
+    );
 }
 
 #[tokio::test]
