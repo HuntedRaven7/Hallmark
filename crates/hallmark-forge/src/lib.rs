@@ -14,6 +14,7 @@
 pub mod accounts;
 pub mod auth;
 pub mod credentials;
+pub mod github;
 pub mod http;
 
 /// Name of this crate, useful for diagnostics and capability reporting.

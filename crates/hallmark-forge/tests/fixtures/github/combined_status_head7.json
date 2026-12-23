@@ -1,0 +1,12 @@
+{
+  "state": "success",
+  "statuses": [
+    {
+      "id": 4001,
+      "context": "legacy/build",
+      "state": "success",
+      "target_url": "https://ci.example.test/build/4001",
+      "updated_at": "2026-12-22T08:03:00Z"
+    }
+  ]
+}
