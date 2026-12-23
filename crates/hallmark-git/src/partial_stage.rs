@@ -498,8 +498,16 @@ fn parse_diff(data: &[u8]) -> Vec<RawFileDiff> {
         if raw.starts_with(b"diff --git ") {
             current_file = Some(files.len());
             current_hunk = None;
+            // Fallback path for header-only diffs (mode changes, empty new/deleted
+            // files, binary patches) that have no `---` / `+++` lines.
+            let path = line_without_eol(&raw)
+                .strip_prefix(b"diff --git a/")
+                .and_then(|rest| rest.rsplit_once(b" b/"))
+                .map_or(String::new(), |(_, dest)| {
+                    String::from_utf8_lossy(dest).into_owned()
+                });
             files.push(RawFileDiff {
-                path: String::new(),
+                path,
                 header: vec![raw],
                 hunks: Vec::new(),
                 binary: false,
@@ -798,15 +806,16 @@ mod tests {
     use super::*;
 
     fn sample_diff() -> &'static [u8] {
+        // `\x20` keeps the leading context space intact across `\`-continued lines.
         b"diff --git a/f.txt b/f.txt\n\
           index 1111111..2222222 100644\n\
           --- a/f.txt\n\
           +++ b/f.txt\n\
           @@ -1,3 +1,3 @@ fn main()\n\
-           a\n\
+          \x20a\n\
           -1\r\n\
           +A\r\n\
-           b\n\
+          \x20b\n\
           \\ No newline at end of file\n"
     }
 
