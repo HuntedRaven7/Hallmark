@@ -378,7 +378,15 @@ impl ForgeProvider for GitLabProvider {
                 }
                 true
             })
-            .map(|mr| parse_mr(mr, Vec::new(), Vec::new(), Vec::new(), Diff::default()))
+            .map(|mr| {
+                parse_mr(
+                    mr,
+                    reviewers_from_mr(mr),
+                    Vec::new(),
+                    Vec::new(),
+                    Diff::default(),
+                )
+            })
             .collect();
         if let Some(limit) = filter.limit {
             out.truncate(limit);
