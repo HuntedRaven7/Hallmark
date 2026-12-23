@@ -38,18 +38,7 @@ fn chord_key(c: char) -> Key {
 }
 
 fn tap(rt: &mut Runtime<State>, element_key: &str) {
-    let (x, y) = rt
-        .find(element_key)
-        .unwrap_or_else(|| panic!("missing element {element_key}"));
-    assert!(
-        (0.0..900.0).contains(&x) && (0.0..640.0).contains(&y),
-        "element {element_key} at ({x}, {y}) is outside the viewport"
-    );
-    rt.pointer_move(x, y);
-    rt.frame(DT);
-    rt.pointer_down(x, y);
-    rt.frame(DT);
-    rt.pointer_up(x, y);
+    rt.click(element_key);
     settle(rt);
 }
 
