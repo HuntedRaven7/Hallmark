@@ -168,7 +168,7 @@ def main() -> int:
     )
     common.copy_file(common.ROOT / "packaging" / "icons" / "hallmark.ico", work / "Assets" / "hallmark.ico", ts)
 
-    publisher = os.environ.get("WINDOWS_PUBLISHER", DEFAULT_PUBLISHER)
+    publisher = os.environ.get("WINDOWS_PUBLISHER", "").strip() or DEFAULT_PUBLISHER
     staging = work / "staging"
     staging.mkdir(parents=True)
     common.copy_file(args.bin_dir / (common.BINARY_APP + ".exe"), staging / (common.BINARY_APP + ".exe"), ts)

@@ -48,6 +48,14 @@ jobs:
             python3 scripts/generate_sbom.py --out "${RUNNER_TEMP}/sbom.json"
           test -s "${RUNNER_TEMP}/CHANGELOG.md"
           test -s "${RUNNER_TEMP}/sbom.json"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: smoke-metadata
+      - name: Check release Rune tooling feature
+        run: cargo check --release --locked -p hallmark-app --features hallmark-app/release-tooling
       - name: Validate desktop entry and AppStream metainfo
         run: |
           sudo apt-get update

@@ -67,6 +67,7 @@ jobs:
             VERSION="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
           fi
           echo "RELEASE_VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "PACKAGE_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')" >> "$GITHUB_ENV"
       - name: Download pinned appimagetool
         shell: bash
         run: |
@@ -82,18 +83,16 @@ jobs:
         run: |
           mkdir -p dist/bin dist/smoke-bin
           cp target/release/hallmark-app target/release/hallmark dist/bin/
-      - name: Build release smoke binaries (Rune tooling)
+      - name: Build debug smoke binaries (Rune headless tooling)
         shell: bash
         run: |
-          CARGO_TARGET_DIR=target/smoke \
-            cargo build --release --locked -p hallmark-app -p hallmark-cli \
-              --features hallmark-app/release-tooling
-          cp target/smoke/release/hallmark-app target/smoke/release/hallmark dist/smoke-bin/
+          cargo build --locked -p hallmark-app -p hallmark-cli
+          cp target/debug/hallmark-app target/debug/hallmark dist/smoke-bin/
       - name: Package .deb and AppImage
         shell: bash
         run: |
           python3 scripts/package_linux.py \
-            --bin-dir dist/bin --out-dir dist --version "${RELEASE_VERSION}" \
+            --bin-dir dist/bin --out-dir dist --version "${PACKAGE_VERSION}" \
             --appimagetool "${APPIMAGETOOL}"
           python3 scripts/package_linux.py \
             --bin-dir dist/smoke-bin --out-dir dist/smoke \
@@ -105,13 +104,13 @@ jobs:
         run: |
           ver="${RELEASE_VERSION#v}"
           sudo apt-get install -y "./dist/hallmark_${ver}_amd64.deb"
-          python3 scripts/verify_package.py --binary /usr/bin/hallmark-app --version "${RELEASE_VERSION}"
+          python3 scripts/verify_package.py --binary /usr/bin/hallmark-app --version "${PACKAGE_VERSION}"
           "./dist/Hallmark-${ver}-x86_64.AppImage" --appimage-extract-and-run --version
-          # Headless PNG/element-tree check from the unsigned tooling smoke AppImage.
+          # Headless PNG/element-tree check from the unsigned debug smoke AppImage.
           (cd dist/smoke && "./Hallmark-${ver}-smoke-x86_64.AppImage" --appimage-extract)
           python3 scripts/verify_package.py \
             --binary dist/smoke/squashfs-root/usr/bin/hallmark-app \
-            --version "${RELEASE_VERSION}" --headless --work-dir dist/smoke/e2e
+            --version "${PACKAGE_VERSION}" --headless --work-dir dist/smoke/e2e
       - uses: actions/upload-artifact@v4
         with:
           name: release-linux
@@ -150,6 +149,7 @@ jobs:
             VERSION="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
           fi
           echo "RELEASE_VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "PACKAGE_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')" >> "$GITHUB_ENV"
       - name: Build lean release binaries
         run: cargo build --release --locked -p hallmark-app -p hallmark-cli
       - name: Stage binaries
@@ -157,13 +157,11 @@ jobs:
         run: |
           mkdir -p dist/bin dist/smoke-bin
           cp target/release/hallmark-app target/release/hallmark dist/bin/
-      - name: Build release smoke binaries (Rune tooling)
+      - name: Build debug smoke binaries (Rune headless tooling)
         shell: bash
         run: |
-          CARGO_TARGET_DIR=target/smoke \
-            cargo build --release --locked -p hallmark-app -p hallmark-cli \
-              --features hallmark-app/release-tooling
-          cp target/smoke/release/hallmark-app target/smoke/release/hallmark dist/smoke-bin/
+          cargo build --locked -p hallmark-app -p hallmark-cli
+          cp target/debug/hallmark-app target/debug/hallmark dist/smoke-bin/
       - name: Package .app and .dmg with signing/notarisation gate
         shell: bash
         env:
@@ -175,7 +173,7 @@ jobs:
           MACOS_NOTARIZATION_TEAM_ID: ${{ secrets.MACOS_NOTARIZATION_TEAM_ID }}
         run: |
           python3 scripts/package_macos.py \
-            --bin-dir dist/bin --out-dir dist --version "${RELEASE_VERSION}" --sign --notarize
+            --bin-dir dist/bin --out-dir dist --version "${PACKAGE_VERSION}" --sign --notarize
           python3 scripts/package_macos.py \
             --bin-dir dist/smoke-bin --out-dir dist/smoke \
             --version "${RELEASE_VERSION}-smoke"
@@ -187,13 +185,13 @@ jobs:
           hdiutil attach -nobrowse -mountpoint "${RUNNER_TEMP}/hallmark-shipped" "dist/Hallmark-${ver}.dmg"
           python3 scripts/verify_package.py \
             --binary "${RUNNER_TEMP}/hallmark-shipped/Hallmark.app/Contents/MacOS/hallmark-app" \
-            --version "${RELEASE_VERSION}"
+            --version "${PACKAGE_VERSION}"
           hdiutil detach "${RUNNER_TEMP}/hallmark-shipped"
           hdiutil attach -nobrowse -mountpoint "${RUNNER_TEMP}/hallmark-smoke" \
             "dist/smoke/Hallmark-${ver}-smoke.dmg"
           python3 scripts/verify_package.py \
             --binary "${RUNNER_TEMP}/hallmark-smoke/Hallmark.app/Contents/MacOS/hallmark-app" \
-            --version "${RELEASE_VERSION}" --headless --work-dir dist/smoke/e2e
+            --version "${PACKAGE_VERSION}" --headless --work-dir dist/smoke/e2e
           hdiutil detach "${RUNNER_TEMP}/hallmark-smoke"
       - uses: actions/upload-artifact@v4
         with:
@@ -233,6 +231,7 @@ jobs:
             VERSION="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
           fi
           echo "RELEASE_VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "PACKAGE_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')" >> "$GITHUB_ENV"
       - name: Build lean release binaries
         run: cargo build --release --locked -p hallmark-app -p hallmark-cli
       - name: Stage binaries
@@ -240,13 +239,11 @@ jobs:
         run: |
           mkdir -p dist/bin dist/smoke-bin
           cp target/release/hallmark-app.exe target/release/hallmark.exe dist/bin/
-      - name: Build release smoke binaries (Rune tooling)
+      - name: Build debug smoke binaries (Rune headless tooling)
         shell: bash
         run: |
-          CARGO_TARGET_DIR=target/smoke \
-            cargo build --release --locked -p hallmark-app -p hallmark-cli \
-              --features hallmark-app/release-tooling
-          cp target/smoke/release/hallmark-app.exe target/smoke/release/hallmark.exe dist/smoke-bin/
+          cargo build --locked -p hallmark-app -p hallmark-cli
+          cp target/debug/hallmark-app.exe target/debug/hallmark.exe dist/smoke-bin/
       - name: Package MSIX with signing gate
         shell: bash
         env:
@@ -256,7 +253,7 @@ jobs:
           WINDOWS_PUBLISHER: ${{ secrets.WINDOWS_PUBLISHER }}
         run: |
           python3 scripts/package_windows.py \
-            --bin-dir dist/bin --out-dir dist --version "${RELEASE_VERSION}" --sign
+            --bin-dir dist/bin --out-dir dist --version "${PACKAGE_VERSION}" --sign
           python3 scripts/package_windows.py \
             --bin-dir dist/smoke-bin --out-dir dist/smoke \
             --version "${RELEASE_VERSION}-smoke" --smoke-self-sign
@@ -265,12 +262,12 @@ jobs:
         run: |
           $ver = $env:RELEASE_VERSION.TrimStart('v')
           makeappx unpack /p "dist/Hallmark-$ver-x64.msix" /d "dist/_unpacked" /o
-          python scripts/verify_package.py --binary "dist/_unpacked/hallmark-app.exe" --version $env:RELEASE_VERSION
+          python scripts/verify_package.py --binary "dist/_unpacked/hallmark-app.exe" --version $env:PACKAGE_VERSION
           $smoke = (Resolve-Path "dist/smoke/Hallmark-$ver-smoke-x64.msix").Path
           Add-AppxPackage -Path $smoke
           $pkg = Get-AppxPackage -Name "HuntedRaven7.Hallmark"
           $exe = Join-Path $pkg.InstallLocation "hallmark-app.exe"
-          python scripts/verify_package.py --binary $exe --version $env:RELEASE_VERSION --headless --work-dir "dist/smoke/e2e"
+          python scripts/verify_package.py --binary $exe --version $env:PACKAGE_VERSION --headless --work-dir "dist/smoke/e2e"
           Remove-AppxPackage -Package $pkg.PackageFullName
       - uses: actions/upload-artifact@v4
         with:

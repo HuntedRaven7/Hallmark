@@ -60,10 +60,16 @@ default `devtools` feature, but require `features = ["tooling"]` in release
 builds. Shipped release packages are built lean **without** `tooling`; they
 always answer `--version` (handled in `crates/hallmark-app/src/main.rs`).
 
-The release workflow builds a second, **unsigned smoke package** with
-`--features hallmark-app/release-tooling` (which enables `rune/tooling`) to run
-headless PNG and element-tree assertions against the real installer format.
-`packaging-smoke.yml` uses debug builds, so no extra feature is needed there.
+`cargo check --release --locked -p hallmark-app --features hallmark-app/release-tooling`
+in `packaging-smoke.yml` verifies that feature compiles. To produce a release-profile
+headless smoke binary locally (e.g. for performance checks), pass that feature to
+`cargo build --release`.
+
+The release workflow builds **lean release binaries** for shipped packages and
+**debug smoke binaries** (unsigned, with Rune's devtools/headless CLI enabled) for
+headless PNG and element-tree assertions against the real installer format, so
+each release job needs only one optimized build. `packaging-smoke.yml` likewise
+uses debug builds, so no extra feature is needed there.
 
 ## Signing and notarisation setup
 
