@@ -212,7 +212,7 @@ proptest! {
         prop_assert_eq!(range.diff, diff);
         prop_assert_eq!(range.anchor_reachable, Some(!rebased));
         prop_assert_eq!(range.rebased, rebased);
-        prop_assert!(range.commits_since.is_some());
+        prop_assert_eq!(range.commits_since.is_some(), !rebased);
         prop_assert_eq!(range.events.len(), pushes.max(1));
 
         // Only the reviewer's own comments appear, with correct context status.
