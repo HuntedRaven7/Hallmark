@@ -1,0 +1,41 @@
+[
+  {
+    "id": 1101,
+    "number": 11,
+    "title": "Add stack base",
+    "body": "Merged parent.",
+    "state": "merged",
+    "draft": false,
+    "merge_commit_sha": "sha_merge_11",
+    "html_url": "https://github.com/acme/widget/pull/11",
+    "user": { "login": "alice", "id": 1 },
+    "head": { "ref": "stack/a", "sha": "sha_stack_a", "repo": { "full_name": "acme/widget" } },
+    "base": { "ref": "main", "sha": "sha_main", "repo": { "full_name": "acme/widget" } }
+  },
+  {
+    "id": 1202,
+    "number": 12,
+    "title": "Add stack middle",
+    "body": "Open child of a merged parent.",
+    "state": "open",
+    "draft": false,
+    "mergeable": null,
+    "html_url": "https://github.com/acme/widget/pull/12",
+    "user": { "login": "alice", "id": 1 },
+    "head": { "ref": "stack/b", "sha": "sha_stack_b", "repo": { "full_name": "acme/widget" } },
+    "base": { "ref": "stack/a", "sha": "sha_stack_a_old", "repo": { "full_name": "acme/widget" } }
+  },
+  {
+    "id": 1303,
+    "number": 13,
+    "title": "Add stack top",
+    "body": "Open grandchild.",
+    "state": "open",
+    "draft": false,
+    "mergeable": true,
+    "html_url": "https://github.com/acme/widget/pull/13",
+    "user": { "login": "alice", "id": 1 },
+    "head": { "ref": "stack/c", "sha": "sha_stack_c", "repo": { "full_name": "acme/widget" } },
+    "base": { "ref": "stack/b", "sha": "sha_stack_b", "repo": { "full_name": "acme/widget" } }
+  }
+]

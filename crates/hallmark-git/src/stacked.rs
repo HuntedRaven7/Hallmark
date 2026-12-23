@@ -30,8 +30,8 @@ use thiserror::Error;
 use crate::backend::GitBackend;
 use crate::branch::safe_rev;
 use crate::detect::safe_name;
-use crate::error::{GitError, Result as GitResult};
-use crate::process::{CommandOutput, ProcessPool};
+use crate::error::GitError;
+use crate::process::{CommandOutput, CommandSpec, ProcessPool};
 
 /// Explicit approval gate for local stack mutations.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -320,11 +320,14 @@ pub fn build_local_stack_graph(input: &StackTopology) -> Result<LocalStackGraph,
         {
             continue;
         }
-        candidates.entry(head).or_default().push(AncestryEdge {
-            base,
-            head: head.clone(),
-            commits_ahead: edge.commits_ahead,
-        });
+        candidates
+            .entry(head.clone())
+            .or_default()
+            .push(AncestryEdge {
+                base,
+                head,
+                commits_ahead: edge.commits_ahead,
+            });
     }
 
     let trunk_rank = |name: &str| -> u8 {
@@ -512,10 +515,11 @@ pub fn mark_needs_restack(graph: &mut LocalStackGraph, changed: &[String]) {
         .iter()
         .map(|link| (link.head.as_str(), link.base.as_str()))
         .collect();
+    let max_steps = graph.branches.len();
     for branch in &mut graph.branches {
         let mut current = branch.name.as_str();
         let mut needed = false;
-        for _ in 0..=graph.branches.len() {
+        for _ in 0..=max_steps {
             if changed.contains(current) {
                 needed = true;
                 break;
@@ -654,13 +658,16 @@ impl StackOps {
             .rev_parse(root, &parent)
             .await
             .ok_or_else(|| StackError::BranchNotFound(parent.clone()))?;
-        if self.rev_parse(root, &name).await.is_ok() {
+        if self.rev_parse(root, &name).await.is_some() {
             return Err(StackError::BranchExists(name));
         }
         self.pool
             .git(["branch", "--no-track", &name, &parent], root)
             .await?;
-        let target = self.rev_parse(root, &name).await?;
+        let target = self
+            .rev_parse(root, &name)
+            .await
+            .ok_or_else(|| StackError::BranchNotFound(name.clone()))?;
         Ok(StackBranch {
             name,
             target,
@@ -716,7 +723,7 @@ impl StackOps {
                     .rev_parse(root, &validate_base_rev(rev)?)
                     .await
                     .ok_or_else(|| StackError::BranchNotFound(rev.to_owned()))?;
-                if !is_ancestor(&self.pool, root, &oid, &old_tip).await {
+                if !is_ancestor(&self.pool, root, &oid.0, &old_tip.0).await {
                     return Err(StackError::Invalid(format!(
                         "old base {rev} is not an ancestor of {branch}"
                     )));
@@ -724,10 +731,12 @@ impl StackOps {
                 oid
             }
             None => {
-                let out = match self
-                    .pool
-                    .git(["merge-base", &old_tip, &new_base_oid], root)
-                    .await
+                let out = match git_output(
+                    &self.pool,
+                    root,
+                    &["merge-base", &old_tip.0, &new_base_oid.0],
+                )
+                .await
                 {
                     Ok(out) => out,
                     Err(_) => {
@@ -751,7 +760,7 @@ impl StackOps {
             .await?;
 
         if old_base_oid == new_base_oid {
-            return Ok(RestockOutcome {
+            return Ok(RestackOutcome {
                 branch,
                 old_tip,
                 new_tip: old_tip,
@@ -773,14 +782,17 @@ impl StackOps {
                     &branch,
                 ],
                 root,
-            )?)
+            )?)?
             .await;
 
         match result {
             Ok(_) => {
-                let new_tip = self.rev_parse(root, &branch).await?;
+                let new_tip = self
+                    .rev_parse(root, &branch)
+                    .await
+                    .ok_or_else(|| StackError::BranchNotFound(branch.clone()))?;
                 self.restore_head(root, original_head.as_deref()).await;
-                Ok(RestockOutcome {
+                Ok(RestackOutcome {
                     branch,
                     old_tip,
                     new_tip,
@@ -883,7 +895,7 @@ impl StackOps {
                     backup_ref,
                     output,
                 }) => {
-                    report.failed = Some(RestockFailure {
+                    report.failed = Some(RestackFailure {
                         branch,
                         base,
                         files,
@@ -894,7 +906,7 @@ impl StackOps {
                     break;
                 }
                 Err(err) => {
-                    report.failed = Some(RestockFailure {
+                    report.failed = Some(RestackFailure {
                         branch: branch.clone(),
                         base: parent,
                         files: Vec::new(),
@@ -1214,80 +1226,77 @@ mod tests {
         }
     }
 
-    /// Property test: restacking after a change lower in the stack preserves every
-    /// committed file on every branch while replaying the new lower commit.
-    #[test]
-    fn proptest_restack_preserves_content() {
-        proptest! {
-            #![proptest_config(ProptestConfig::with_cases(6))]
+    // Property test: restacking after a change lower in the stack preserves every
+    // committed file on every branch while replaying the new lower commit.
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(6))]
 
-            #[test]
-            fn restack_preserves_content(
-                branch_count in 1usize..=3,
-                commits_per_branch in 1usize..=2,
-                tokens in proptest::collection::vec("[a-z]{2,6}", 6..12),
-            ) {
-                block_on(async {
-                    let fixture = GitFixture::new().expect("fixture");
-                    let repo = fixture.init("stack").expect("init");
-                    repo.write_text("base.txt", "base\n").expect("write base");
-                    repo.commit_all("base").expect("commit base");
+        #[test]
+        fn restack_preserves_content(
+            branch_count in 1usize..=3,
+            commits_per_branch in 1usize..=2,
+            tokens in proptest::collection::vec("[a-z]{2,6}", 6..12),
+        ) {
+            block_on(async {
+                let fixture = GitFixture::new().expect("fixture");
+                let repo = fixture.init("stack").expect("init");
+                repo.write_text("base.txt", "base\n").expect("write base");
+                repo.commit_all("base").expect("commit base");
 
-                    let branches: Vec<String> = (0..branch_count).map(|i| format!("stack/{i}")).collect();
-                    let mut expected: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-                    let mut parent = "main".to_owned();
-                    let mut token_index = 0usize;
-                    for (level, branch) in branches.iter().enumerate() {
-                        repo.git(["checkout", "-q", "-b", branch.as_str(), parent.as_str()])
-                            .expect("branch");
-                        let mut files = expected.get(&parent).cloned().unwrap_or_default();
-                        for commit in 0..commits_per_branch {
-                            let path = format!("files/level-{level}-commit-{commit}.txt");
-                            let content = format!("{}\n", tokens[token_index % tokens.len()]);
-                            token_index += 1;
-                            repo.write_text(&path, &content).expect("write");
-                            repo.commit_all(&format!("{branch}: {commit}")).expect("commit");
-                            files.insert(path, content);
-                        }
-                        expected.insert(branch.clone(), files);
-                        parent = branch.clone();
+                let branches: Vec<String> = (0..branch_count).map(|i| format!("stack/{i}")).collect();
+                let mut expected: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+                let mut parent = "main".to_owned();
+                let mut token_index = 0usize;
+                for (level, branch) in branches.iter().enumerate() {
+                    repo.git(["checkout", "-q", "-b", branch.as_str(), parent.as_str()])
+                        .expect("branch");
+                    let mut files = expected.get(&parent).cloned().unwrap_or_default();
+                    for commit in 0..commits_per_branch {
+                        let path = format!("files/level-{level}-commit-{commit}.txt");
+                        let content = format!("{}\n", tokens[token_index % tokens.len()]);
+                        token_index += 1;
+                        repo.write_text(&path, &content).expect("write");
+                        repo.commit_all(&format!("{branch}: {commit}")).expect("commit");
+                        files.insert(path, content);
                     }
+                    expected.insert(branch.clone(), files);
+                    parent = branch.clone();
+                }
 
-                    // A change lower in the stack: trunk advances.
-                    repo.git(["checkout", "-q", "main"]).expect("checkout main");
-                    repo.write_text("trunk.txt", "trunk update\n").expect("write trunk");
-                    repo.commit_all("trunk: update").expect("commit trunk");
+                // A change lower in the stack: trunk advances.
+                repo.git(["checkout", "-q", "main"]).expect("checkout main");
+                repo.write_text("trunk.txt", "trunk update\n").expect("write trunk");
+                repo.commit_all("trunk: update").expect("commit trunk");
 
-                    let pool = Arc::new(ProcessPool::default());
-                    let report = StackOps::new(pool)
-                        .restack_stack(repo.path(), &branches, "main", RestackApproval::Confirmed)
-                        .await
-                        .expect("restack");
-                    prop_assert!(report.is_complete(), "restack failed: {:?}", report.failed);
-                    prop_assert_eq!(report.completed.len(), branches.len());
+                let pool = Arc::new(ProcessPool::default());
+                let report = StackOps::new(pool)
+                    .restack_stack(repo.path(), &branches, "main", RestackApproval::Confirmed)
+                    .await
+                    .expect("restack");
+                prop_assert!(report.is_complete(), "restack failed: {:?}", report.failed);
+                prop_assert_eq!(report.completed.len(), branches.len());
 
-                    for branch in &branches {
-                        let tree = repo.git(["ls-tree", "-r", "--name-only", branch.as_str()])
-                            .expect("ls-tree").stdout_utf8();
-                        let actual_files: BTreeSet<String> = tree.lines().map(str::to_owned).collect();
-                        let expected_files = &expected[branch];
-                        for (path, content) in expected_files {
-                            prop_assert!(actual_files.contains(path));
-                            let spec = format!("{branch}:{path}");
-                            let got = repo.git(["show", spec.as_str()])
-                                .expect("blob").stdout_utf8();
-                            prop_assert_eq!(&got, content);
-                        }
-                        let trunk_content = repo.git(["show", "main:trunk.txt"])
-                            .expect("trunk blob").stdout_utf8();
-                        let spec = format!("{branch}:trunk.txt");
-                        let got_trunk = repo.git(["show", spec.as_str()])
-                            .expect("branch trunk blob").stdout_utf8();
-                        prop_assert_eq!(got_trunk, trunk_content);
+                for branch in &branches {
+                    let tree = repo.git(["ls-tree", "-r", "--name-only", branch.as_str()])
+                        .expect("ls-tree").stdout;
+                    let actual_files: BTreeSet<String> = tree.lines().map(str::to_owned).collect();
+                    let expected_files = &expected[branch];
+                    for (path, content) in expected_files {
+                        prop_assert!(actual_files.contains(path));
+                        let spec = format!("{branch}:{path}");
+                        let got = repo.git(["show", spec.as_str()])
+                            .expect("blob").stdout;
+                        prop_assert_eq!(&got, content);
                     }
-                    Ok::<(), proptest::test_runner::TestCaseError>(())
-                }).expect("restack property");
-            }
+                    let trunk_content = repo.git(["show", "main:trunk.txt"])
+                        .expect("trunk blob").stdout;
+                    let spec = format!("{branch}:trunk.txt");
+                    let got_trunk = repo.git(["show", spec.as_str()])
+                        .expect("branch trunk blob").stdout;
+                    prop_assert_eq!(got_trunk, trunk_content);
+                }
+                Ok::<(), proptest::test_runner::TestCaseError>(())
+            }).expect("restack property");
         }
     }
 }
