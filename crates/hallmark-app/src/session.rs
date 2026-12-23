@@ -6,7 +6,6 @@
 //! explicitly by [`CapabilitySet`], and closing a session never deletes refs,
 //! changes or isolated worktrees.
 
-use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -263,9 +262,7 @@ impl Session {
         now: i64,
     ) -> Self {
         let ref_name = ref_name.into();
-        let short = ref_name.short_name();
-        let name = short.rsplit_once('/').map_or(short, |(_, tail)| tail);
-        let title = short.to_owned();
+        let title = ref_name.short_name().to_owned();
         let mut session = Self::new(SessionKind::BranchLane, title.clone(), repo_id, now);
         session.target_branch = target_branch;
         let mut lane = SessionLane::new(short.to_owned(), title);
@@ -799,7 +796,7 @@ pub fn session_supports_forge(
     caps.supports(cap)
         && session
             .forge
-            .map_or(true, |kind| forge_profile(kind).get(cap))
+            .is_none_or(|kind| forge_profile(kind).get(cap))
 }
 
 /// Computes the explicit capability gate for `session` under `caps`.
@@ -1043,7 +1040,7 @@ impl SessionRegistry {
     }
 
     /// Activates the next tab, wrapping around.
-    pub fn next(&mut self) -> Option<&Session> {
+    pub fn activate_next(&mut self) -> Option<&Session> {
         if self.sessions.is_empty() {
             self.active = None;
             return None;
@@ -1059,7 +1056,7 @@ impl SessionRegistry {
     }
 
     /// Activates the previous tab, wrapping around.
-    pub fn previous(&mut self) -> Option<&Session> {
+    pub fn activate_previous(&mut self) -> Option<&Session> {
         if self.sessions.is_empty() {
             self.active = None;
             return None;
@@ -1251,6 +1248,8 @@ fn unix_now_if_zero(now: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
+
     use hallmark_core::{
         Author, CheckRun, Comment, CommitId, PullRequest, Reviewer, WorktreeStatus,
     };
