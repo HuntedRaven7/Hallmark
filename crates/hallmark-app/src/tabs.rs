@@ -818,6 +818,7 @@ pub fn seed_demo_sessions(s: &mut State, count: usize) {
         session.pinned = i == 0;
         let _ = s.sessions.add(session);
     }
+    let _ = s.sessions.switch(&SessionId::new("demo-00"));
     s.set_status(format!("{} session tabs", s.sessions.len()));
 }
 
@@ -1609,8 +1610,10 @@ mod tests {
         move_active(&mut s, &mut tx, -1);
         assert_eq!(s.sessions.index_of(&second), Some(1));
         toggle_pin_active(&mut s, &mut tx);
+        // The pinned first tab keeps its slot, so moving left stops at index 1.
         move_active(&mut s, &mut tx, -1);
-        assert_eq!(s.sessions.index_of(&second), Some(0));
+        assert_eq!(s.sessions.index_of(&second), Some(1));
+        assert!(s.status.contains("pinned"));
 
         create_session(&mut s, &mut tx, SessionKind::BranchLane);
         assert_eq!(s.sessions.len(), 4);
@@ -1645,8 +1648,11 @@ mod tests {
 
         let mut s = State::new(0);
         let mut tx = noop_tx();
-        assert!(open_session(&mut s, &mut tx, a).is_err());
-        assert_eq!(s.sessions.len(), 0);
+        s.sessions.add(a.clone()).expect("seed session");
+        let mut duplicate = a.clone();
+        duplicate.id = SessionId::new("pr-7-copy");
+        assert!(open_session(&mut s, &mut tx, duplicate).is_err());
+        assert_eq!(s.sessions.len(), 1);
         assert!(s.tabs.duplicate_error.is_some());
     }
 
@@ -1660,7 +1666,7 @@ mod tests {
         assert!(tree.contains("session-tabs-viewport"), "tree: {tree}");
         assert!(tree.contains("tabs-overflow-button"), "tree: {tree}");
         assert!(tree.contains("tabs-new-button"), "tree: {tree}");
-        assert!(tree.contains("tablist"), "tree: {tree}");
+        assert!(tree.contains("\"tab-list\""), "tree: {tree}");
         assert!(tree.contains("session-tab-demo-00"), "tree: {tree}");
         assert!(tree.contains("CIx"), "tree: {tree}");
         assert!(tree.contains("CI~"), "tree: {tree}");

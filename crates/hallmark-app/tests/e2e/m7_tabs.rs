@@ -23,7 +23,7 @@ fn m7_tabs_strip_badges_and_virtualization() {
         "tabs-new-button",
         "tabs-overflow-button",
         "session-tab-demo-00",
-        "session-tab-title-demo-00",
+        "session-tab-kind-demo-00",
         "session-tab-repo-demo-00",
         "session-tab-badge-demo-00-changed",
         "session-tab-pin-demo-00",
@@ -36,7 +36,7 @@ fn m7_tabs_strip_badges_and_virtualization() {
         .iter()
         .filter_map(|e| e.role.as_deref())
         .collect();
-    for role in ["tablist", "tab", "button", "region"] {
+    for role in ["tab-list", "tab", "button", "region"] {
         assert!(roles.contains(&role), "missing role {role:?}");
     }
     let labels: Vec<&str> = tree
@@ -44,7 +44,13 @@ fn m7_tabs_strip_badges_and_virtualization() {
         .iter()
         .filter_map(|e| e.label.as_deref())
         .collect();
-    assert!(labels.contains(&"Session tabs"), "missing tablist label");
+    assert!(labels.contains(&"Session tabs"), "missing tab list label");
+    assert!(
+        labels
+            .iter()
+            .any(|l| l.contains("Session 00 — Branch") && l.contains("selected")),
+        "active tab label should include the session title and selection state"
+    );
     assert!(
         labels
             .iter()
@@ -137,7 +143,7 @@ fn m7_tabs_overflow_menu_with_36_tabs() {
     assert_snapshot(&overflow, "m7-tabs", "overflow");
     let tree = overflow.tree().expect("overflow tree");
     assert!(
-        tree.assert_any_text("Session tab: Session 20").is_ok(),
+        tree.assert_any_text("Session tab: Session 04").is_ok(),
         "overflow menu should switch to the selected session"
     );
     assert!(
