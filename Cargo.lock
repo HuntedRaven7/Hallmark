@@ -1656,7 +1656,17 @@ dependencies = [
 name = "hallmark-agent"
 version = "0.0.1"
 dependencies = [
+ "async-trait",
  "hallmark-core",
+ "hallmark-forge",
+ "hallmark-review",
+ "rand",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -1677,7 +1687,12 @@ dependencies = [
 name = "hallmark-cli"
 version = "0.0.1"
 dependencies = [
+ "hallmark-agent",
  "hallmark-core",
+ "hallmark-forge",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

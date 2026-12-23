@@ -2,6 +2,13 @@
 
 #![forbid(unsafe_code)]
 
-fn main() {
-    println!("{} {}", hallmark_core::NAME, env!("CARGO_PKG_VERSION"));
+mod cli;
+mod client;
+
+#[tokio::main]
+async fn main() {
+    if let Err(err) = cli::run(std::env::args().skip(1).collect()).await {
+        eprintln!("hallmark: {err}");
+        std::process::exit(1);
+    }
 }

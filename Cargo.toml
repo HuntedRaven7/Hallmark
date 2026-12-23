@@ -51,7 +51,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-
 rand = "0.10"
 zeroize = "1"
 httpdate = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net", "io-util"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net", "io-util", "sync"] }
+tempfile = "3"
 wiremock = "0.6"
 
 [workspace.lints.rust]
