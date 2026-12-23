@@ -197,14 +197,14 @@ async fn e2e_local_restack_and_pr_base_update() {
     assert!(report.is_complete(), "restack failed: {:?}", report.failed);
     assert_eq!(report.completed.len(), 3);
     assert!(report.completed.iter().all(|o| o.rewritten));
-    for name in branches {
+    for (name, file) in branches.iter().zip(["a.txt", "b.txt", "c.txt"]) {
         let blob = repo
             .git(["show", &format!("{name}:trunk.txt")])
             .expect("trunk blob")
             .stdout;
         assert_eq!(blob, "trunk update\n");
         let own = repo
-            .git(["show", &format!("{name}:{name}.txt")])
+            .git(["show", &format!("{name}:{file}")])
             .expect("branch file")
             .stdout;
         assert_eq!(own, format!("{name}\n"));
