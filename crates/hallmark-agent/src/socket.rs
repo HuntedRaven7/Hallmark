@@ -43,27 +43,36 @@ impl LoopbackServer {
 
         match config {
             LoopbackConfig::UnixSocket { path } => {
-                validate_socket_path(&path)?;
-                prepare_unix_socket(&path)?;
-                let listener = tokio::net::UnixListener::bind(&path).map_err(|e| {
-                    AgentError::Transport(format!("could not bind Unix socket: {e}"))
-                })?;
                 #[cfg(unix)]
-                set_socket_permissions(&path, 0o600)?;
-                let task = tokio::spawn(accept_unix(
-                    listener,
-                    server,
-                    Arc::clone(&shutdown),
-                    Arc::clone(&notify),
-                ));
-                Ok(Self {
-                    endpoint: LoopbackEndpoint::UnixSocket(path.clone()),
-                    token,
-                    shutdown,
-                    notify,
-                    task: Some(task),
-                    socket_path: Some(path),
-                })
+                {
+                    validate_socket_path(&path)?;
+                    prepare_unix_socket(&path)?;
+                    let listener = tokio::net::UnixListener::bind(&path).map_err(|e| {
+                        AgentError::Transport(format!("could not bind Unix socket: {e}"))
+                    })?;
+                    set_socket_permissions(&path, 0o600)?;
+                    let task = tokio::spawn(accept_unix(
+                        listener,
+                        server,
+                        Arc::clone(&shutdown),
+                        Arc::clone(&notify),
+                    ));
+                    Ok(Self {
+                        endpoint: LoopbackEndpoint::UnixSocket(path.clone()),
+                        token,
+                        shutdown,
+                        notify,
+                        task: Some(task),
+                        socket_path: Some(path),
+                    })
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = (path, server, shutdown, notify);
+                    Err(AgentError::Transport(
+                        "Unix domain sockets are only available on Unix".to_owned(),
+                    ))
+                }
             }
             LoopbackConfig::LoopbackTcp { addr } => {
                 let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| {
@@ -95,12 +104,12 @@ impl LoopbackServer {
             LoopbackConfig::NamedPipe { name } => {
                 #[cfg(windows)]
                 {
-                    let task = tokio::spawn(accept_named_pipe(
+                    let task = accept_named_pipe(
                         name.clone(),
                         server,
                         Arc::clone(&shutdown),
                         Arc::clone(&notify),
-                    )?);
+                    )?;
                     Ok(Self {
                         endpoint: LoopbackEndpoint::NamedPipe(name),
                         token,
@@ -200,6 +209,7 @@ fn set_socket_permissions(path: &std::path::Path, mode: u32) -> Result<()> {
         .map_err(|e| AgentError::Transport(format!("could not set socket permissions: {e}")))
 }
 
+#[cfg(unix)]
 async fn accept_unix(
     listener: tokio::net::UnixListener,
     server: AgentServer,
