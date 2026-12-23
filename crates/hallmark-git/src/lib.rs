@@ -14,12 +14,14 @@
 //! | [`partial_stage`] | Hunk- and line-level staging via `git apply --cached` on synthesized patches |
 //! | [`paths`] | Cross-platform path normalization and repository ids |
 //! | [`process`] | Bounded `git` CLI process pool, cancellation and progress streaming |
+//! | [`rebase_ops`] | Scripted rebase todo reorder/squash, ordered cherry-pick, conflicts and undo |
 //! | [`repos`] | Open/init/clone, add many, recent list, quick switcher, worktrees |
 //! | [`staging`] | Whole-file stage/unstage/stage all, confirmed discard, undo snapshots |
 //! | [`stash`] | Branch-tied automatic stashing, conflict surfacing and safety backups |
 //! | [`status`] | Fast `gix` status and porcelain v1 rendering |
 //! | [`sync`] | Push, pull, fetch, ahead/behind counts and plain-language auth errors |
 //! | [`watch`] | Native filesystem watcher with debounced status refresh |
+//! | [`worktree_ops`] | Worktree dashboard rows, creation and safe removal |
 //!
 //! Later M1 issues (#18–#30) can add dedicated modules (diffs, history,
 //! conflicts, undo) and wire them into [`backend`] without changing the
@@ -37,6 +39,7 @@ pub mod history;
 pub mod partial_stage;
 pub mod paths;
 pub mod process;
+pub mod rebase_ops;
 pub mod repos;
 pub mod stacked;
 pub mod staging;
@@ -44,6 +47,7 @@ pub mod stash;
 pub mod status;
 pub mod sync;
 pub mod watch;
+pub mod worktree_ops;
 
 pub use backend::{GitBackend, GitBackendConfig};
 pub use branch::{
@@ -63,6 +67,10 @@ pub use error::{GitError, Result};
 pub use partial_stage::{PartialStaging, diff_args};
 pub use process::{
     CancelToken, CommandOutput, CommandSpec, ProcessPool, ProcessPoolConfig, ProcessTicket,
+};
+pub use rebase_ops::{
+    CherryPickOutcome, CherryPickPreview, CommitInfo, EmptyCommitPolicy, HistoryRewriteError,
+    PublishedApproval, RewriteKind, RewriteOutcome, RewritePreview, UndoRecord,
 };
 pub use repos::{
     AddOutcome, CloneOptions, CloneProgress, CloneStage, MatchField, RecentRepo, RepoMatch,
@@ -84,6 +92,9 @@ pub use sync::{
     explain_sync_failure,
 };
 pub use watch::{RepoWatcher, WatchConfig, WatchNotification};
+pub use worktree_ops::{
+    WorktreeError, WorktreeLink, WorktreeRemovalApproval, WorktreeRow, load_links, save_link,
+};
 
 /// Resolve `(working_tree_root, git_dir)` for a registered repository.
 ///

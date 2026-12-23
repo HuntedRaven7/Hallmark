@@ -27,6 +27,8 @@ COMMAND_SOURCE_ORDER = [
     "crates/hallmark-app/src/history.rs",
     "crates/hallmark-app/src/changes.rs",
     "crates/hallmark-app/src/pre_push.rs",
+    "crates/hallmark-app/src/reorder.rs",
+    "crates/hallmark-app/src/worktree_dashboard.rs",
 ]
 KEYBOARD_TEST = "crates/hallmark-app/tests/keyboard_reference.rs"
 KEYBOARD_DOC = "docs/keyboard.md"
@@ -92,6 +94,8 @@ HELPER_MODS = {
     "primary_key": ["Primary"],
     "alt_key": ["Alt"],
     "Chord::new": [],
+    "shift_alt_key": ["Alt", "Shift"],
+    "alt_shift_key": ["Alt", "Shift"],
 }
 
 
