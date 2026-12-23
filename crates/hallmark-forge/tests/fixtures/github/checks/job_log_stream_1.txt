@@ -1,0 +1,4 @@
+2026-12-22T09:00:00Z ##[group]Run cargo test
+2026-12-22T09:00:01Z [33mwarning: unused import[0m
+2026-12-22T09:00:02Z exporting GH_TOKEN=ghu_e2e_example_not_a_secret
+2026-12-22T09:00:03Z running 12 tests
