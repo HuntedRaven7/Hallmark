@@ -316,8 +316,14 @@ fn serve_and_cli_over_windows_named_pipe() {
     child.wait().unwrap();
 }
 
-#[tokio::test]
-async fn approved_mutation_completes_through_cli_and_is_single_use() {
+#[test]
+fn approved_mutation_completes_through_cli_and_is_single_use() {
+    // A multi-thread runtime lets the listener serve concurrent CLI subprocesses
+    // while the test thread blocks on `Command::output`.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let token_file = dir.path().join("agent.token");
     let token_store = Arc::new(TokenStore::from_store(Arc::new(
@@ -336,9 +342,8 @@ async fn approved_mutation_completes_through_cli_and_is_single_use() {
         },
         server,
         (*token_store).clone(),
-    )
-    .await
-    .unwrap();
+    );
+    let listener = runtime.block_on(listener).unwrap();
     let endpoint = listener.endpoint().as_string();
     let token = listener.token().expose();
     std::fs::write(&token_file, format!("{token}\n")).unwrap();
@@ -391,5 +396,5 @@ async fn approved_mutation_completes_through_cli_and_is_single_use() {
         id,
     ]);
     assert!(!ok, "approval id must be single-use");
-    listener.shutdown().await.unwrap();
+    runtime.block_on(listener.shutdown()).unwrap();
 }
