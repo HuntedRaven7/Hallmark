@@ -67,7 +67,7 @@ impl LoopbackEndpoint {
     pub fn parse(input: &str) -> Result<Self> {
         if input.starts_with(r"\\.\pipe\") || input.starts_with("//./pipe/") {
             let name = input.replace("//./pipe/", r"\\.\pipe\");
-            LoopbackConfig::NamedPipe { name }.validate()?;
+            LoopbackConfig::NamedPipe { name: name.clone() }.validate()?;
             return Ok(Self::NamedPipe(name));
         }
         if let Ok(addr) = input.parse::<SocketAddr>() {

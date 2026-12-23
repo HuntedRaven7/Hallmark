@@ -2,7 +2,7 @@
 //! and the CLI. All tool schemas are generated from this module so `tools/list`,
 //! `hallmark.schema` and `docs/agent-protocol.md` stay in sync.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
@@ -535,7 +535,8 @@ mod tests {
 
     #[test]
     fn tools_list_carries_permissions_and_capabilities() {
-        let all = tools_list(None)["tools"].as_array().unwrap();
+        let list = tools_list(None);
+        let all = list["tools"].as_array().unwrap();
         assert_eq!(all.len(), catalog().len());
         let comment = all
             .iter()

@@ -85,7 +85,7 @@ struct PendingApproval {
 }
 
 /// Single-use approval ids bound to exact canonical request bytes.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct ApprovalStore {
     pending: Mutex<BTreeMap<String, PendingApproval>>,
 }

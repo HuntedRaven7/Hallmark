@@ -162,7 +162,7 @@ fn prepare_unix_socket(path: &std::path::Path) -> Result<()> {
         set_socket_permissions(parent, 0o700)?;
     }
     if let Ok(meta) = std::fs::symlink_metadata(path) {
-        if !meta.file_type().is_socket() {
+        if !is_socket(&meta) {
             return Err(AgentError::Transport(format!(
                 "socket path '{}' exists and is not a socket",
                 path.display()
@@ -174,9 +174,20 @@ fn prepare_unix_socket(path: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
+fn is_socket(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    meta.file_type().is_socket()
+}
+
+#[cfg(not(unix))]
+fn is_socket(_meta: &std::fs::Metadata) -> bool {
+    false
+}
+
 fn cleanup_unix_socket(path: &Option<std::path::PathBuf>) {
     if let Some(path) = path
-        && std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_socket())
+        && std::fs::symlink_metadata(path).is_ok_and(|meta| is_socket(&meta))
     {
         let _ = std::fs::remove_file(path);
     }

@@ -9,8 +9,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
@@ -606,9 +606,10 @@ impl ReviewContext for InMemoryReviewContext {
         } else {
             RefName(format!("refs/review/agent/{id}"))
         };
+        let path = format!(".hallmark/worktrees/{}", id.0);
         let worktree = Worktree {
             id,
-            path: format!(".hallmark/worktrees/{}", id.0),
+            path,
             head: Some(head),
             working_copy: args.change.as_deref().map(|c| ChangeId(c.to_owned())),
             status: WorktreeStatus::Active,
@@ -666,7 +667,7 @@ fn validate_comment_args(args: &CommentArgs, kind: MutationKind) -> Result<()> {
         ));
     }
     match (&args.path, args.line) {
-        (Some(path), Some(line)) if *line > 0 && is_safe_rel_path(path) => Ok(()),
+        (Some(path), Some(line)) if line > 0 && is_safe_rel_path(path) => Ok(()),
         (None, None) => Ok(()),
         _ => Err(AgentError::InvalidRequest(
             "inline findings require a repo-relative path and a positive line number".to_owned(),
@@ -868,7 +869,6 @@ mod tests {
                 change: None,
                 note: Some("reviewed".into()),
             })
-            .await
             .unwrap();
         let since = ctx
             .what_changed_since_review(&SinceReviewArgs {
