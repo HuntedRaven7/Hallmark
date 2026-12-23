@@ -610,7 +610,7 @@ fn arb_store() -> impl Strategy<Value = SessionStore> {
                         name: "repo".to_owned(),
                         root: "repo".to_owned(),
                         repo_id: Some("repo".to_owned()),
-                        worktrees: vec!["../wt-a".to_owned()],
+                        worktrees: vec!["wt-a".to_owned()],
                         updated_at: NOW,
                     },
                     registry,

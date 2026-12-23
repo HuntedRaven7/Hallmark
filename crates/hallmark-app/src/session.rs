@@ -145,7 +145,8 @@ pub struct SessionBadges {
 }
 
 /// One serde-safe workspace session shown as a tab.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Session {
     pub id: SessionId,
     pub kind: SessionKind,
