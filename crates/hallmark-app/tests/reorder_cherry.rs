@@ -114,7 +114,7 @@ fn drag_commit_row_previews_reorder_and_keyboard_apply_is_undoable() {
     // Nothing was written before confirmation.
     assert_eq!(repo.head().expect("head"), before_head);
 
-    key(&mut rt, Key::Enter, Mods::ALT);
+    key(&mut rt, Key::Enter, shift_alt());
     assert!(rt.state.reorder.rewrite_preview.is_none());
     assert_eq!(subjects(&repo)[0], "second");
     assert_eq!(tree(&repo), before_tree);
@@ -172,7 +172,7 @@ fn keyboard_only_reorder_and_squash_preview_apply_and_undo() {
             .description
             .contains("Move")
     );
-    key(&mut rt, Key::Enter, Mods::ALT);
+    key(&mut rt, Key::Enter, shift_alt());
     assert_eq!(subjects(&repo)[0], "second");
     assert_eq!(tree(&repo), before_tree);
 
@@ -192,7 +192,7 @@ fn keyboard_only_reorder_and_squash_preview_apply_and_undo() {
             .description
             .contains("Squash")
     );
-    key(&mut rt, Key::Enter, Mods::ALT);
+    key(&mut rt, Key::Enter, shift_alt());
     assert_eq!(subjects(&repo).len(), 2);
     assert_eq!(tree(&repo), before_tree);
     key(&mut rt, chord_key('z'), shift_alt());
@@ -220,13 +220,13 @@ fn published_history_requires_confirmation_in_preview() {
     assert!(rt.find("reorder-preview-explanation").is_some());
 
     // Apply without confirmation is refused by the backend.
-    key(&mut rt, Key::Enter, Mods::ALT);
+    key(&mut rt, Key::Enter, shift_alt());
     assert_eq!(repo.head().expect("head"), before_head);
     assert!(rt.state.reorder.last_error.is_some());
 
     // Explicit confirmation unlocks the rewrite.
     key(&mut rt, chord_key('c'), shift_alt());
-    key(&mut rt, Key::Enter, Mods::ALT);
+    key(&mut rt, Key::Enter, shift_alt());
     assert_eq!(subjects(&repo)[0], "first");
     assert!(rt.state.reorder.last_error.is_none());
 }
@@ -272,7 +272,7 @@ fn keyboard_multi_commit_cherry_pick_applies_in_selected_order() {
     assert_eq!(preview.subjects, vec!["pick two", "pick one"]);
     assert!(rt.find("cherry-preview-order").is_some());
 
-    key(&mut rt, Key::Enter, Mods::ALT);
+    key(&mut rt, Key::Enter, shift_alt());
     assert_eq!(repo.branch().expect("branch"), "target");
     assert_eq!(subjects(&repo)[0], "pick one");
     assert_eq!(subjects(&repo)[1], "pick two");
@@ -296,7 +296,7 @@ fn conflict_resolution_buttons_continue_the_rewrite() {
     let mut rt = runtime(&repo, ViewId::History);
 
     key(&mut rt, Key::Down, shift_alt());
-    key(&mut rt, Key::Enter, Mods::ALT);
+    key(&mut rt, Key::Enter, shift_alt());
 
     assert_eq!(rt.state.reorder.conflicts.len(), 1);
     assert!(rt.find("reorder-conflicts-title").is_some());
@@ -344,7 +344,7 @@ fn dragging_commit_onto_branch_target_previews_cherry_pick() {
     assert_eq!(preview.subjects, vec!["feature work"]);
     assert!(rt.find("cherry-preview-title").is_some());
 
-    key(&mut rt, Key::Enter, Mods::ALT);
+    key(&mut rt, Key::Enter, shift_alt());
     assert_eq!(repo.branch().expect("branch"), "target");
     assert_eq!(
         std::fs::read_to_string(repo.path().join("feature.txt")).expect("cherry-picked file"),

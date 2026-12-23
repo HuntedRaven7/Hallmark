@@ -522,7 +522,9 @@ pub fn commands() -> Vec<Command> {
             id: "reorder.apply",
             title: "Apply previewed history operation",
             category: "History",
-            chord: Chord::new(ChordKey::Enter).with(ChordMod::Alt),
+            chord: Chord::new(ChordKey::Enter)
+                .with(ChordMod::Alt)
+                .with(ChordMod::Shift),
             run: apply_preview,
         },
         Command {
@@ -916,12 +918,12 @@ pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
 
     let confirm_label = if preview.is_some_and(|p| p.requires_confirmation) {
         if s.reorder.published_confirmed {
-            "Confirm published rewrite (alt+Enter)"
+            "Confirm published rewrite (alt+shift+Enter)"
         } else {
-            "Confirm published history first (alt+c)"
+            "Confirm published history first (alt+shift+c)"
         }
     } else {
-        "Apply preview (alt+Enter)"
+        "Apply preview (alt+shift+Enter)"
     };
     let can_apply = (preview.is_some() || cherry.is_some())
         && !has_conflicts
