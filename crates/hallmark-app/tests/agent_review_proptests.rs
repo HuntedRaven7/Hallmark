@@ -112,9 +112,9 @@ proptest! {
         ids in prop::collection::vec("[a-z0-9]{1,6}", 1..8),
         grants in prop::collection::vec(any::<bool>(), 1..8),
     ) {
-        let mut state = agent_review::AgentReviewState::default();
+        let mut app = hallmark_app::State::default();
         for (i, id) in ids.iter().enumerate() {
-            state.approvals.push(ApprovalItem {
+            app.agent_review.approvals.push(ApprovalItem {
                 approval_id: id.clone(),
                 tool: "hallmark.comment".to_owned(),
                 repo: "r1".to_owned(),
@@ -124,13 +124,13 @@ proptest! {
             });
         }
         for (i, id) in ids.iter().enumerate() {
-            agent_review::decide_approval(&mut state, id, grants[i % grants.len()]);
+            agent_review::decide_approval(&mut app, id, grants[i % grants.len()]);
             let expected = if grants[i % grants.len()] { "granted" } else { "denied" };
-            prop_assert_eq!(state.approvals[i].status, expected);
+            prop_assert_eq!(app.agent_review.approvals[i].status, expected);
             // A second decision on the same id does not change the terminal status.
-            agent_review::decide_approval(&mut state, id, !grants[i % grants.len()]);
-            prop_assert_eq!(state.approvals[i].status, expected);
+            agent_review::decide_approval(&mut app, id, !grants[i % grants.len()]);
+            prop_assert_eq!(app.agent_review.approvals[i].status, expected);
         }
-        prop_assert_eq!(state.pending_approvals().len(), 0);
+        prop_assert_eq!(app.agent_review.pending_approvals().len(), 0);
     }
 }
