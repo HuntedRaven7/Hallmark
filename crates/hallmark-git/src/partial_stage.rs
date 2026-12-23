@@ -637,9 +637,9 @@ fn section_and_eol(header: &[u8]) -> (&[u8], &[u8]) {
     let body = line_without_eol(header);
     let section = body
         .windows(2)
-        .skip(2)
-        .position(|pair| pair == b"@@")
-        .map_or(&[][..], |pos| &body[pos + 2..]);
+        .enumerate()
+        .find(|(pos, pair)| *pos >= 2 && *pair == b"@@")
+        .map_or(&[][..], |(pos, _)| &body[pos + 2..]);
     (section, eol)
 }
 
