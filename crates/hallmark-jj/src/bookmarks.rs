@@ -269,7 +269,7 @@ impl JjBackend {
         self.require_version()?;
         check_bookmark_name(name)?;
         let root = self.root_of(repo)?;
-        let chosen = self.resolve_remote(repo, remote)?;
+        let chosen = self.resolve_remote(repo, remote).await?;
         self.cli.write(
             &root,
             &["git", "push", "--remote", &chosen, "--bookmark", name],
@@ -286,7 +286,7 @@ impl JjBackend {
     ) -> Result<()> {
         self.require_version()?;
         let root = self.root_of(repo)?;
-        let chosen = self.resolve_remote(repo, remote)?;
+        let chosen = self.resolve_remote(repo, remote).await?;
         self.cli
             .write(&root, &["git", "push", "--remote", &chosen, "--deleted"])?;
         Ok(())
@@ -369,7 +369,11 @@ impl JjBackend {
             })
     }
 
-    fn resolve_remote(&self, repo: &hallmark_core::RepoId, remote: Option<&str>) -> Result<String> {
+    async fn resolve_remote(
+        &self,
+        repo: &hallmark_core::RepoId,
+        remote: Option<&str>,
+    ) -> Result<String> {
         if let Some(remote) = remote {
             check_remote_name(remote)?;
             return Ok(remote.to_owned());

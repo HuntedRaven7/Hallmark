@@ -516,7 +516,7 @@ impl VcsBackend for JjBackend {
 
     async fn fetch(&self, repo: &RepoId, remote: &str) -> Result<()> {
         self.require_version()?;
-        check_bookmark_name(remote)?;
+        check_remote_name(remote)?;
         let root = self.root_of(repo)?;
         self.cli
             .write(&root, &["git", "fetch", "--remote", remote])?;
@@ -526,29 +526,29 @@ impl VcsBackend for JjBackend {
 
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct LogRow {
-    change_id: String,
-    commit_id: String,
-    description: String,
+    pub(crate) change_id: String,
+    pub(crate) commit_id: String,
+    pub(crate) description: String,
     #[serde(default)]
-    author_name: String,
+    pub(crate) author_name: String,
     #[serde(default)]
-    author_email: String,
+    pub(crate) author_email: String,
     #[serde(default)]
-    author_timestamp: String,
+    pub(crate) author_timestamp: String,
     #[serde(default)]
-    committer_timestamp: String,
+    pub(crate) committer_timestamp: String,
     #[serde(default)]
-    parents: Vec<String>,
+    pub(crate) parents: Vec<String>,
     #[serde(default)]
-    bookmarks: Vec<String>,
+    pub(crate) bookmarks: Vec<String>,
     #[serde(default)]
-    conflict: bool,
+    pub(crate) conflict: bool,
     #[serde(default)]
-    empty: bool,
+    pub(crate) empty: bool,
     #[serde(default)]
-    root: bool,
+    pub(crate) root: bool,
     #[serde(default)]
-    working_copy: bool,
+    pub(crate) working_copy: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]

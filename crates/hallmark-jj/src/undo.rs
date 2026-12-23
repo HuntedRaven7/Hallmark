@@ -402,7 +402,7 @@ impl JjBackend {
         self.require_version()?;
         let root = self.root_of(repo)?;
         self.cli.write(&root, &["undo"])?;
-        self.latest_operation(repo)
+        self.latest_operation(repo).await
     }
 
     /// Repeat [`Self::undo_last`] `steps` times, returning each undo operation
@@ -420,7 +420,7 @@ impl JjBackend {
         self.require_version()?;
         let root = self.root_of(repo)?;
         self.cli.write(&root, &["redo"])?;
-        self.latest_operation(repo)
+        self.latest_operation(repo).await
     }
 
     /// Restore the entire local repository state to an arbitrary past
@@ -431,10 +431,10 @@ impl JjBackend {
         let id = Self::check_rev(op.as_str())?.to_owned();
         let root = self.root_of(repo)?;
         self.cli.write(&root, &["op", "restore", &id])?;
-        self.latest_operation(repo)
+        self.latest_operation(repo).await
     }
 
-    fn latest_operation(&self, repo: &RepoId) -> Result<Operation> {
+    async fn latest_operation(&self, repo: &RepoId) -> Result<Operation> {
         self.operations(repo, 1)
             .await?
             .into_iter()

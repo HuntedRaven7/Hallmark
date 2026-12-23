@@ -20,21 +20,24 @@ use hallmark_core::{
 
 use crate::JjBackend;
 use crate::conflict::safe_relative_path;
-use crate::diff::{DiffEntry, parse_git_diff};
-use crate::template;
 
 /// Which part of a change should be placed in the first (selected) change of a
 /// split.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SplitSelection {
     /// Select whole files (passed as jj filesets to `jj split`).
-    #[default]
     Files(Vec<String>),
     /// Select whole hunks, identified by `(path, hunk_index)`.
     Hunks(Vec<HunkSelection>),
     /// Select individual lines, identified by `(path, hunk_index, line_indices)`.
     Lines(Vec<HunkSelection>),
+}
+
+impl Default for SplitSelection {
+    fn default() -> Self {
+        Self::Files(Vec::new())
+    }
 }
 
 impl SplitSelection {
@@ -587,7 +590,7 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    use crate::diff::DiffEntry;
+    use crate::diff::{DiffEntry, parse_git_diff};
 
     fn text_from_lines(lines: &[String]) -> String {
         if lines.is_empty() {
