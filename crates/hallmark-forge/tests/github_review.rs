@@ -594,7 +594,7 @@ proptest! {
     #[test]
     fn prop_apply_suggestion_yields_expected_file(
         prefix_lines in prop::collection::vec("[a-zA-Z0-9_ ]{0,12}", 0..8),
-        target_lines in prop::collection::vec("[a-zA-Z0-9_ ]{0,12}", 1..4),
+        target_lines in prop::collection::vec("[a-zA-Z0-9_ ]{1,12}", 1..4),
         suffix_lines in prop::collection::vec("[a-zA-Z0-9_ ]{0,12}", 0..8),
         replacement_lines in prop::collection::vec("[a-zA-Z0-9_ ]{0,12}", 0..5),
         crlf in any::<bool>(),

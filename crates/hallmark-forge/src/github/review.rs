@@ -1587,6 +1587,7 @@ struct PrNodeWire {
 }
 
 #[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 struct PrNodeRepositoryWire {
     #[serde(default)]
     pull_request: Option<PrNodeWire>,
@@ -1606,6 +1607,7 @@ struct AddThreadPayloadWire {
 }
 
 #[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 struct AddThreadData {
     #[serde(default)]
     add_pull_request_review_thread: Option<AddThreadPayloadWire>,
@@ -1619,6 +1621,7 @@ struct AddReplyPayloadWire {
 }
 
 #[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 struct AddReplyData {
     #[serde(default)]
     add_pull_request_review_thread_reply: Option<AddReplyPayloadWire>,
@@ -1632,6 +1635,7 @@ struct ResolveThreadPayloadWire {
 }
 
 #[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 struct ResolveThreadData {
     #[serde(default)]
     resolve_review_thread: Option<ResolveThreadPayloadWire>,
@@ -1653,6 +1657,7 @@ struct BeginReviewPayloadWire {
 }
 
 #[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 struct BeginReviewData {
     #[serde(default)]
     add_pull_request_review: Option<BeginReviewPayloadWire>,
@@ -1668,12 +1673,14 @@ struct SubmittedReviewNodeWire {
 }
 
 #[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 struct SubmitReviewPayloadWire {
     #[serde(default)]
     pull_request_review: Option<SubmittedReviewNodeWire>,
 }
 
 #[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 struct SubmitReviewData {
     #[serde(default)]
     submit_pull_request_review: Option<SubmitReviewPayloadWire>,
