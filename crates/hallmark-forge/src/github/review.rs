@@ -681,7 +681,7 @@ impl GitHubReviewClient {
                           id isResolved isOutdated path
                           comments(first: 100) {
                             nodes {
-                              id body createdAt url isOutdated line originalLine
+                              id body createdAt isOutdated line originalLine
                               startLine originalStartLine side startSide
                               author { login name email }
                             }
@@ -899,21 +899,24 @@ impl GitHubReviewClient {
         let gh_repo = parse_repo(repo)?;
         let token = self.token().await?;
         let mutation = if resolved {
-            "mutation Resolve($threadId: ID!) { resolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved isOutdated path comments(first: 100) { nodes { id body createdAt url isOutdated line originalLine startLine originalStartLine side startSide author { login name email } } } } } }"
+            "mutation Resolve($threadId: ID!) { resolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved isOutdated path comments(first: 100) { nodes { id body createdAt isOutdated line originalLine startLine originalStartLine side startSide author { login name email } } } } } }"
         } else {
-            "mutation Unresolve($threadId: ID!) { unresolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved isOutdated path comments(first: 100) { nodes { id body createdAt url isOutdated line originalLine startLine originalStartLine side startSide author { login name email } } } } } }"
+            "mutation Unresolve($threadId: ID!) { unresolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved isOutdated path comments(first: 100) { nodes { id body createdAt isOutdated line originalLine startLine originalStartLine side startSide author { login name email } } } } } }"
         };
         let response: ResolveThreadData = self
             .graphql(mutation, json!({ "threadId": thread_id }), &token)
             .await
             .map_err(|e| e.into_core())?;
-        let thread = response
-            .resolve_review_thread
-            .and_then(|payload| payload.thread)
-            .ok_or_else(|| CoreError::NotFound {
-                kind: "GitHub review thread",
-                id: thread_id.to_owned(),
-            })?;
+        let thread = (if resolved {
+            response.resolve_review_thread
+        } else {
+            response.unresolve_review_thread
+        })
+        .and_then(|payload| payload.thread)
+        .ok_or_else(|| CoreError::NotFound {
+            kind: "GitHub review thread",
+            id: thread_id.to_owned(),
+        })?;
         self.invalidate_pr_cache(&gh_repo, number);
         Ok(parse_graphql_thread(thread))
     }
@@ -1254,7 +1257,7 @@ impl GitHubReviewClient {
                   id isResolved isOutdated path
                   comments(first: 100) {
                     nodes {
-                      id body createdAt url isOutdated line originalLine
+                      id body createdAt isOutdated line originalLine
                       startLine originalStartLine side startSide
                       author { login name email }
                     }
@@ -1299,7 +1302,7 @@ impl GitHubReviewClient {
             mutation AddReply($input: AddPullRequestReviewThreadReplyInput!) {
               addPullRequestReviewThreadReply(input: $input) {
                 comment {
-                  id body createdAt url isOutdated line originalLine
+                  id body createdAt isOutdated line originalLine
                   startLine originalStartLine side startSide
                   author { login name email }
                 }
@@ -1505,8 +1508,6 @@ struct ReviewCommentNodeWire {
     #[serde(default)]
     created_at: Option<String>,
     #[serde(default)]
-    url: Option<String>,
-    #[serde(default)]
     is_outdated: Option<bool>,
     #[serde(default)]
     line: Option<u64>,
@@ -1711,8 +1712,6 @@ struct RestReviewCommentWire {
     original_position: Option<i64>,
     #[serde(default)]
     in_reply_to_id: Option<u64>,
-    #[serde(default)]
-    html_url: Option<String>,
 }
 
 fn parse_graphql_comment(
@@ -1811,7 +1810,9 @@ fn parse_rest_comment(raw: &RestReviewCommentWire, thread_id: Option<String>) ->
         thread_id: thread_id.or_else(|| raw.in_reply_to_id.map(|id| format!("comment:{id}"))),
         path: raw.path.clone(),
         line: raw.line.or(raw.original_line),
-        side: Some(parse_side(raw.side.as_deref())),
+        side: Some(parse_side(
+            raw.side.as_deref().or(raw.start_side.as_deref()),
+        )),
         suggestion: super::suggestions::parse_suggestion_block(&body),
         resolved: None,
     }

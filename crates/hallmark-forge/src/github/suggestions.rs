@@ -318,12 +318,12 @@ impl SuggestionPatch {
         );
         for line in old.iter().skip(start).take(old_count) {
             out.push('-');
-            out.push_str(&strip_cr(line));
+            out.push_str(strip_cr(line));
             out.push('\n');
         }
         for line in &replacement {
             out.push('+');
-            out.push_str(&strip_cr(line));
+            out.push_str(strip_cr(line));
             out.push('\n');
         }
         out
