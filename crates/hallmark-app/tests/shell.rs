@@ -161,7 +161,8 @@ fn scripted_keyboard_navigation_moves_visible_focus() {
     assert_eq!(seen[1], "nav-changes");
     assert_eq!(seen[2], "nav-review");
     assert_eq!(seen[3], "nav-history");
-    assert_eq!(seen[4], "nav-keymap");
+    assert_eq!(seen[4], "nav-worktrees");
+    assert_eq!(seen[5], "nav-keymap");
     assert!(
         rt.state.status.starts_with("Focus: "),
         "{}",
@@ -170,7 +171,7 @@ fn scripted_keyboard_navigation_moves_visible_focus() {
 
     // Tab clamps at the last stop; Shift+Tab steps back to the previous navigation button.
     send_key(&mut rt, Key::Tab, Mods::SHIFT);
-    assert_eq!(rt.presented_focus_key(), Some("nav-history"));
+    assert_eq!(rt.presented_focus_key(), Some("nav-worktrees"));
     // Focus ring is visible on the focused nav button.
     let tree = rt.accessibility_json().to_string();
     assert!(tree.contains("nav-keymap"), "tree: {tree}");
