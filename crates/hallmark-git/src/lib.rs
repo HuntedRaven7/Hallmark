@@ -7,32 +7,49 @@
 //! | Module | Responsibility |
 //! |---|---|
 //! | [`backend`] | [`GitBackend`] (`VcsBackend` impl) and first-class entry points |
+//! | [`branch`] | Branch create, switch, rename, delete, remote branches and palette commands |
+//! | [`commit`] | Commit, amend, sign-off, GPG/SSH signing, hooks and message templates |
 //! | [`detect`] | Git/jj/bare/worktree detection, binary lookup and capability guard |
 //! | [`error`] | [`GitError`] and result alias |
 //! | [`paths`] | Cross-platform path normalization and repository ids |
 //! | [`process`] | Bounded `git` CLI process pool, cancellation and progress streaming |
 //! | [`repos`] | Open/init/clone, add many, recent list, quick switcher, worktrees |
 //! | [`staging`] | Whole-file stage/unstage/stage all, confirmed discard, undo snapshots |
+//! | [`stash`] | Branch-tied automatic stashing, conflict surfacing and safety backups |
 //! | [`status`] | Fast `gix` status and porcelain v1 rendering |
+//! | [`sync`] | Push, pull, fetch, ahead/behind counts and plain-language auth errors |
 //! | [`watch`] | Native filesystem watcher with debounced status refresh |
 //!
-//! Later M1 issues (#18–#30) can add dedicated modules (diffs, branches, history,
-//! conflicts, undo, push/fetch) and wire them into [`backend`] without changing the
+//! Later M1 issues (#18–#30) can add dedicated modules (diffs, history,
+//! conflicts, undo) and wire them into [`backend`] without changing the
 //! core process pool, detection or registry APIs.
 
 #![forbid(unsafe_code)]
 
 pub mod backend;
+pub mod branch;
+pub mod commit;
 pub mod detect;
 pub mod error;
 pub mod paths;
 pub mod process;
 pub mod repos;
 pub mod staging;
+pub mod stash;
 pub mod status;
+pub mod sync;
 pub mod watch;
 
 pub use backend::{GitBackend, GitBackendConfig};
+pub use branch::{
+    BRANCH_COMMANDS, BranchInfo, BranchSwitchOutcome, DeleteBranchApproval, DeleteBranchOutcome,
+    GitCommandSpec, branch_command, safe_rev, search_branch_commands,
+};
+pub use commit::{
+    CONVENTIONAL_COMMIT_TYPES, CommitOptions, CommitOutcome, Commits, SigningConfig, SigningMode,
+    conventional_commit_hint, is_conventional_commit, load_commit_template,
+    strip_template_comments,
+};
 pub use detect::{
     BinaryStatus, VcsDetection, detect_git, detect_vcs, ensure_git, ensure_vcs_binary, find_binary,
     git_capabilities, missing_vcs_binary_error,
@@ -46,8 +63,41 @@ pub use repos::{
     RepoRegistry,
 };
 pub use staging::{DiscardApproval, SnapshotFile, Staging, UndoKind, UndoSnapshot};
+pub use stash::{
+    AUTO_STASH_PREFIX, AutoStashEntry, AutoStashOptions, AutoStashSwitchOutcome, StashAction,
+    StashManager, auto_stash_label, is_auto_stash_label, parse_conflict_markers,
+};
 pub use status::{STATUS_LATENCY_TARGET, StageStatus, Status, StatusEntry, status_at};
+pub use sync::{
+    ForcePushApproval, PullStrategy, PushOptions, Sync, SyncReport, SyncStatus,
+    explain_sync_failure,
+};
 pub use watch::{RepoWatcher, WatchConfig, WatchNotification};
+
+/// Resolve `(working_tree_root, git_dir)` for a registered repository.
+///
+/// Shared by the `impl GitBackend` blocks in dedicated feature modules.
+pub(crate) fn backend_repo_paths(
+    backend: &GitBackend,
+    repo: &hallmark_core::RepoId,
+) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
+    use hallmark_core::CoreError;
+
+    let managed = backend
+        .registry()
+        .managed(repo)
+        .ok_or_else(|| CoreError::NotFound {
+            kind: "repository",
+            id: repo.0.clone(),
+        })?;
+    let root = std::path::PathBuf::from(&managed.repo.root);
+    let git_dir = managed
+        .detection
+        .git_dir
+        .clone()
+        .unwrap_or_else(|| root.join(".git"));
+    Ok((root, git_dir))
+}
 
 /// Name of this crate, useful for diagnostics and capability reporting.
 pub const NAME: &str = "hallmark-git";
