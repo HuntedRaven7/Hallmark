@@ -201,7 +201,7 @@ pub fn skip_planned(feature: &str, reason: &str) {
 
 /// Whether the current app registers a command by id.
 #[must_use]
-pub fn has_command(id: &str) -> bool {
+pub fn has_command(id: &'static str) -> bool {
     hallmark_app::State::default().registry.get(id).is_some()
 }
 

@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use hallmark_core::VcsBackend;
 use hallmark_git::{GitBackend, process::block_on, stash::AutoStashOptions};
 use hallmark_test::git::{GitFixture, GitRepo, MergeOutcome};
 use hallmark_test::headless::{assert_png_diff, assert_png_eq};
@@ -137,9 +138,7 @@ fn m1_clone_open_switch() {
             .any(|m| m.repo.id == second_id)
     );
     assert_eq!(
-        block_on(backend.switch(&first_id))
-            .expect("switch back")
-            .name,
+        backend.switch(&first_id).expect("switch back").name,
         "checkout"
     );
 
@@ -502,7 +501,7 @@ fn m1_history_side_by_side() {
     assert!(
         side_tree
             .by_key("diff-viewport")
-            .and_then(|e| e.label)
+            .and_then(|e| e.label.as_deref())
             .is_some_and(|label| label.contains("Side-by-side diff")),
         "diff viewport should announce side-by-side mode"
     );

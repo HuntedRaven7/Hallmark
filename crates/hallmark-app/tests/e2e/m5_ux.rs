@@ -4,6 +4,7 @@
 //! diff in the headless Rune app and verifies `virtual_rows` keeps the mounted row count bounded
 //! while scrolling advances the visible window.
 
+use hallmark_core::VcsBackend;
 use hallmark_git::{GitBackend, process::block_on};
 use hallmark_test::git::GitFixture;
 use hallmark_test::headless::{ElementTree, assert_png_diff};
