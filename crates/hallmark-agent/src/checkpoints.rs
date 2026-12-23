@@ -463,7 +463,13 @@ fn safe_segment(input: &str) -> Result<String> {
 }
 
 fn canonicalize(path: &Path) -> Result<PathBuf> {
-    std::fs::canonicalize(path).map_err(|e| CheckpointError::Io(e.to_string()))
+    let canonical = std::fs::canonicalize(path).map_err(|e| CheckpointError::Io(e.to_string()))?;
+    // `git` does not understand Rust's Windows `\\?\` verbatim prefix.
+    #[cfg(windows)]
+    if let Some(stripped) = canonical.to_string_lossy().strip_prefix(r"\\?\") {
+        return Ok(PathBuf::from(stripped));
+    }
+    Ok(canonical)
 }
 
 /// Captured output of one `git` invocation using an explicit argument vector.
