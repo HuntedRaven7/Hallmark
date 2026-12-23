@@ -209,9 +209,14 @@ async fn checks_report_maps_states_durations_links_and_required_policy() {
     assert_eq!(by_path["src/http/cache.rs"][0].start_line, 4);
     assert_eq!(by_path["docs/config.md"][0].start_line, 2);
     let links = report.diff_links(&pr_diff());
-    assert_eq!(links.len(), 1);
+    assert_eq!(
+        links.len(),
+        2,
+        "failure + warning annotations from failing check"
+    );
     assert_eq!(links[0].path, "src/http/cache.rs");
     assert_eq!(links[0].line, 4);
+    assert_eq!(links[1].line, 9);
     assert_eq!(links[0].check_name, "unit (Linux)");
 
     assert_eq!(
