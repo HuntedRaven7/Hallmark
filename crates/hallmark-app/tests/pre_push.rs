@@ -93,21 +93,6 @@ fn pre_push_reports_outgoing_commits_risk_flags_and_failed_verify() {
         .expect("pre-push risk capture");
     assert_png_size(&run.png().expect("PNG").path, 1800, 1280).expect("Rune scale 2");
     let tree = run.tree().expect("element tree");
-    if !tree.warnings.is_empty() {
-        for key in [
-            "shell-main",
-            "pre-push-view",
-            "review-summary",
-            "review-commits",
-            "review-controls",
-            "review-hunk-marks",
-            "review-flags",
-            "diff-viewer",
-            "diff-viewport",
-        ] {
-            eprintln!("RECT {key}: {:?}", tree.by_key(key).and_then(|e| e.rect));
-        }
-    }
     tree.assert_no_warnings().expect("no layout warnings");
     for key in [
         "pre-push-view",

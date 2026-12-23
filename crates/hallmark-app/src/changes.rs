@@ -1150,9 +1150,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             text(notice_text.as_str())
                 .key("changes-notice-text")
                 .font(type_::MONO_CAPTION)
-                .color(notice_color),
+                .color(notice_color)
+                .truncate_fade(),
         )
-        .child(el().grow(1.0))
+        .child(el().grow(1.0).min_w(0.0))
         .child(
             text(if s.changes.pending_discard.is_some() {
                 "Confirm: alt+y / alt+n"
@@ -1253,7 +1254,8 @@ fn render_list_row(s: &State, i: usize) -> El {
                             entry_index
                         ))
                         .font(type_::BODY)
-                        .color(t.text),
+                        .color(t.text)
+                        .truncate_fade(),
                 );
             if let Some(from) = &entry.rename_from {
                 r = r.child(

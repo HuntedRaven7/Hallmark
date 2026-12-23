@@ -614,7 +614,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             ))
             .key("review-ahead-behind")
             .font(type_::LABEL)
-            .color(t.text),
+            .color(t.text)
+            .truncate_fade(),
         )
         .child(
             text(format!(
@@ -623,13 +624,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             ))
             .key("review-commit-count")
             .font(type_::MONO_CAPTION)
-            .color(accent),
+            .color(accent)
+            .truncate_fade(),
         )
-        .child(el().grow(1.0))
+        .child(el().grow(1.0).min_w(0.0))
         .child(
             text(review.verify_status())
                 .key("review-verify-status")
                 .font(type_::MONO_CAPTION)
+                .truncate_fade()
                 .color(if review.verify_status().contains("passed") {
                     green
                 } else if review.verify_status().contains("FAILED")
@@ -670,11 +673,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             text(format!(
                 "{} {}",
                 commit.short_id,
-                truncate(&commit.subject, 48)
+                truncate(&commit.subject, 40)
             ))
             .key(format!("review-commit-row-{i}"))
             .font(type_::MONO_CAPTION)
-            .color(t.text),
+            .color(t.text)
+            .truncate_fade(),
         );
     }
 
@@ -836,13 +840,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         format!(
             "{} risk flag(s): {}",
             flags.len(),
-            truncate(&flags[0].message, 72)
+            truncate(&flags[0].message, 48)
         )
     };
     let decision_summary = if decision.reasons.is_empty() {
         "Ready to push".to_owned()
     } else {
-        format!("{}: {}", decision.kind.label(), decision.reasons.join("; "))
+        truncate(
+            &format!("{}: {}", decision.kind.label(), decision.reasons.join("; ")),
+            56,
+        )
     };
     let status_strip = row()
         .key("review-flags")
@@ -863,9 +870,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     green
                 } else {
                     tok::accent(4, true)
-                }),
+                })
+                .truncate_fade(),
         )
-        .child(el().grow(1.0))
+        .child(el().grow(1.0).min_w(0.0))
         .child(
             text(decision_summary)
                 .key("review-push-status")
@@ -874,7 +882,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     red
                 } else {
                     t.text_secondary
-                }),
+                })
+                .truncate_fade(),
         );
 
     let diff_pane = diff_view::view(s, cx);
