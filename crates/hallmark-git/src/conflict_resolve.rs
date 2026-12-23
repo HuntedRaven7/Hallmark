@@ -444,6 +444,7 @@ pub fn detect_operation(
 ) -> ConflictOperation {
     if git_dir.join("rebase-merge").is_dir() || git_dir.join("rebase-apply").is_dir() {
         let onto = read_trimmed(&git_dir.join("rebase-merge/onto_name"))
+            .or_else(|| read_trimmed(&git_dir.join("rebase-merge/onto")))
             .or_else(|| read_trimmed(&git_dir.join("rebase-apply/onto")));
         let current = read_trimmed(&git_dir.join("rebase-merge/msgnum"))
             .or_else(|| read_trimmed(&git_dir.join("rebase-apply/next")))
@@ -548,7 +549,18 @@ impl ConflictResolver {
     pub async fn session(&self, root: &Path, git_dir: &Path) -> Result<ConflictSession> {
         let rerere = self.run_rerere(root).await?;
         let session = read_stash_session(git_dir);
-        let operation = detect_operation(git_dir, session.as_ref());
+        let operation = match detect_operation(git_dir, session.as_ref()) {
+            ConflictOperation::Rebase {
+                onto,
+                current,
+                total,
+            } => ConflictOperation::Rebase {
+                onto: self.display_onto(root, onto.as_deref()).await,
+                current,
+                total,
+            },
+            other => other,
+        };
         let unmerged = self.unmerged_paths(root).await?;
         let branch = self
             .pool
@@ -1015,6 +1027,31 @@ impl ConflictResolver {
             reused,
             remaining,
         })
+    }
+
+    /// Turn `rebase-merge/onto`'s OID into a readable ref name such as `main`.
+    async fn display_onto(&self, root: &Path, onto: Option<&str>) -> Option<String> {
+        let raw = onto?;
+        if (raw.len() == 40 || raw.len() == 64) && raw.chars().all(|c| c.is_ascii_hexdigit()) {
+            let out = self
+                .pool
+                .git(["name-rev", "--name-only", raw], root)
+                .await
+                .ok()?;
+            let name = out.stdout_trimmed();
+            if name.is_empty() || name == "undefined" {
+                return Some(raw[..8].to_owned());
+            }
+            let cleaned = name.trim_start_matches("remotes/");
+            return Some(
+                cleaned
+                    .split(['~', '^'])
+                    .next()
+                    .unwrap_or(cleaned)
+                    .to_owned(),
+            );
+        }
+        Some(raw.to_owned())
     }
 
     async fn rerere_enabled(&self, root: &Path) -> Result<bool> {
