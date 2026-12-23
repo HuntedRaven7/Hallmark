@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hallmark_core::{
-    CapabilitySet, CheckStatus, DiffSide, ForgeCapabilities, ForgeKind, NewComment,
+    CapabilitySet, CheckStatus, DiffSide, ForgeCapabilities, ForgeKind, ForgeProvider, NewComment,
     PullRequestFilter, Remote, ReviewEvent, ReviewState,
 };
 use hallmark_forge::accounts::AccountId;
