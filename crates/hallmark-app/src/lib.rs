@@ -17,6 +17,7 @@ pub mod huge_diff;
 pub mod jj_view;
 pub mod pre_push;
 pub mod reorder;
+pub mod session;
 pub mod shell;
 pub mod syntax;
 pub mod word_diff;
@@ -89,6 +90,8 @@ pub struct State {
     pub reorder_events: Arc<Mutex<Vec<reorder::ReorderEvent>>>,
     /// Worktree dashboard state (#62).
     pub worktrees: worktree_dashboard::WorktreeDashboardState,
+    /// Workspace session registry backing the M7 tab strip (#115).
+    pub sessions: session::SessionRegistry,
     /// Events emitted by off-thread worktree tasks.
     pub worktree_events: Arc<Mutex<Vec<worktree_dashboard::WorktreeEvent>>>,
     /// Headless E2E runs perform repository work synchronously so captures are deterministic.
@@ -159,6 +162,7 @@ impl State {
             reorder: reorder::ReorderState::new(),
             reorder_events: Arc::new(Mutex::new(Vec::new())),
             worktrees: worktree_dashboard::WorktreeDashboardState::new(),
+            sessions: session::SessionRegistry::new(),
             worktree_events: Arc::new(Mutex::new(Vec::new())),
             headless: false,
         }

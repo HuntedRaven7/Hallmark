@@ -21,6 +21,7 @@ release-tooling = ["rune/tooling"]
 [dependencies]
 gix.workspace = true
 hallmark-core.workspace = true
+hallmark-forge.workspace = true
 hallmark-git.workspace = true
 hallmark-jj.workspace = true
 hallmark-review.workspace = true
@@ -29,7 +30,6 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-hallmark-forge.workspace = true
 hallmark-jj.workspace = true
 hallmark-test.workspace = true
 proptest.workspace = true
