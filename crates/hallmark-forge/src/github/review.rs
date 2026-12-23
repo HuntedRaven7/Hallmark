@@ -1473,7 +1473,6 @@ fn redact_secret(text: &str, secret: &str) -> String {
 
 #[derive(Deserialize)]
 struct GraphQlEnvelope<T> {
-    #[serde(default)]
     data: Option<T>,
     #[serde(default)]
     errors: Vec<GraphQlErrorWire>,
