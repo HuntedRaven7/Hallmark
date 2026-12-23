@@ -308,6 +308,43 @@ impl PrCheckoutManager {
             return Err(err);
         }
 
+        if let PrCheckoutTracking::Upstream {
+            remote,
+            branch: upstream_branch,
+        } = &tracking
+        {
+            let upstream = format!("refs/remotes/{remote}/{upstream_branch}");
+            let result = self
+                .pool
+                .git(
+                    [
+                        "branch",
+                        &format!("--set-upstream-to={upstream}"),
+                        &spec.branch,
+                    ],
+                    &before.root,
+                )
+                .await;
+            if let Err(err) = result {
+                let _ = self
+                    .pool
+                    .git(
+                        [
+                            "worktree",
+                            "remove",
+                            "--force",
+                            &slash_string(&worktree_path),
+                        ],
+                        &before.root,
+                    )
+                    .await;
+                if let Some(remote) = &added_remote {
+                    self.remove_remote(&before.root, Some(remote)).await?;
+                }
+                return Err(err);
+            }
+        }
+
         let records = self.worktree_records(&before.root).await?;
         let (worktree_path, worktree_head) = records
             .iter()
