@@ -316,12 +316,14 @@ async fn per_forge_account_scoping_and_permissions() {
         "read-only review"
     );
 
-    // Least-privilege capable selection picks the narrowest sufficient account.
+    // Least-privilege capable selection: with the GitHub forge override at
+    // Comment, the default account (alice) is already sufficient; no account
+    // grants Approve or Push for other repositories.
     let other = remote("https://github.com/other/project.git");
     let (chosen, grants) = accounts
         .account_for_remote_with_permission(&other, Permission::Comment)
         .unwrap();
-    assert_eq!(chosen.id, bob);
+    assert_eq!(chosen.id, alice);
     assert_eq!(
         PermissionLevel::from_grants(grants),
         PermissionLevel::Comment
@@ -814,6 +816,7 @@ async fn mount_not_modified(server: &MockServer, url_path: &str, auth: (&str, &s
         .and(header(auth.0, auth.1))
         .and(header_exists("if-none-match"))
         .respond_with(ResponseTemplate::new(304))
+        .with_priority(1)
         .mount(server)
         .await;
 }
