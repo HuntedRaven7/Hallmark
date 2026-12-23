@@ -19,8 +19,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use hallmark_core::{
-    CheckStatus, CommitId, CoreError, Diff, PullRequest, PullRequestFilter, Remote,
-    Result as CoreResult, ReviewState,
+    CheckStatus, CommitId, CoreError, Diff, ForgeProvider, PullRequest, PullRequestFilter, Remote,
+    ReviewState,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -646,7 +646,7 @@ impl GitHubProvider {
         }
         let gh_repo = parse_repo(repo)?;
         let base = validate_branch_ref("base branch", &request.base)?;
-        let head = validate_branch_ref("head branch", &request.head)?;
+        let _ = validate_branch_ref("head branch", &request.head)?;
         if let Some(head_repo) = &request.head_repo {
             validate_branch_ref("head repository", head_repo)?;
         }

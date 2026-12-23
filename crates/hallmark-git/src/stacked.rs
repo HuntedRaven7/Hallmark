@@ -763,7 +763,7 @@ impl StackOps {
             return Ok(RestackOutcome {
                 branch,
                 old_tip,
-                new_tip: old_tip,
+                new_tip: old_tip.clone(),
                 new_base,
                 backup_ref,
                 rewritten: false,
@@ -792,13 +792,14 @@ impl StackOps {
                     .await
                     .ok_or_else(|| StackError::BranchNotFound(branch.clone()))?;
                 self.restore_head(root, original_head.as_deref()).await;
+                let rewritten = new_tip != old_tip;
                 Ok(RestackOutcome {
                     branch,
                     old_tip,
                     new_tip,
                     new_base,
                     backup_ref,
-                    rewritten: new_tip != old_tip,
+                    rewritten,
                 })
             }
             Err(GitError::CommandFailed { stdout, stderr, .. }) => {
