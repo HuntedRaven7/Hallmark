@@ -1730,7 +1730,6 @@ impl ThemeConfig {
 /// Both nested (`[tokens]` / `"tokens": { ... }`) and flat token keys are accepted, so a user
 /// can write only the handful of tokens they want to change. Unknown fields, invalid hex and
 /// malformed syntax return descriptive errors that include the file path (and TOML line number).
-#[must_use]
 pub fn parse_custom_theme(text: &str, path: &Path) -> Result<ThemeOverride, ThemeError> {
     ensure_no_secrets(text, path)?;
     let is_json = path
@@ -2168,8 +2167,8 @@ pub fn detect_system_dark() -> bool {
         {
             return true;
         }
-    } else if cfg!(target_os = "windows") {
-        if let Ok(output) = ProcessCommand::new("reg")
+    } else if cfg!(target_os = "windows")
+        && let Ok(output) = ProcessCommand::new("reg")
             .args([
                 "query",
                 r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
@@ -2177,13 +2176,10 @@ pub fn detect_system_dark() -> bool {
                 "AppsUseLightTheme",
             ])
             .output()
-            && output.status.success()
-        {
-            let text = String::from_utf8_lossy(&output.stdout);
-            if text.contains("0x0") {
-                return true;
-            }
-        }
+        && output.status.success()
+        && String::from_utf8_lossy(&output.stdout).contains("0x0")
+    {
+        return true;
     }
     false
 }
@@ -2829,12 +2825,12 @@ pub fn register_commands(registry: &mut CommandRegistry) -> Result<(), KeymapErr
 }
 
 fn cycle_mode(s: &mut State, _tx: &mut Tx) {
-    s.theme.cycle_mode();
+    let _ = s.theme.cycle_mode();
     s.set_status(s.theme.status_message());
 }
 
 fn select_accent(s: &mut State, _tx: &mut Tx) {
-    s.theme.next_accent();
+    let _ = s.theme.next_accent();
     s.set_status(s.theme.status_message());
 }
 
