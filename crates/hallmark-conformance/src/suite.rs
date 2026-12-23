@@ -419,27 +419,29 @@ pub async fn run_all<B: VcsBackend + ?Sized>(
     record(&mut report, "working_copy_write", write_result);
 
     let wc_diff = match backend.diff(&repo.id, &wc_id).await {
-        Ok(diff) => diff,
+        Ok(diff) => Some(diff),
         Err(err) => {
             record_check(&mut report, "working_copy_diff", false, err.to_string());
-            return report;
+            None
         }
     };
-    record(
-        &mut report,
-        "working_copy_diff",
-        wc_diff.validate().and_then(|()| {
-            check(
-                wc_diff.file(file).is_some_and(|f| {
-                    f.hunks
-                        .iter()
-                        .any(|h| h.lines.iter().any(|l| l.text.contains("beta")))
-                }),
-                "working_copy_diff",
-                format!("missing working-copy diff for {file}: {:?}", wc_diff.files),
-            )
-        }),
-    );
+    if let Some(diff) = &wc_diff {
+        record(
+            &mut report,
+            "working_copy_diff",
+            diff.validate().and_then(|()| {
+                check(
+                    diff.file(file).is_some_and(|f| {
+                        f.hunks
+                            .iter()
+                            .any(|h| h.lines.iter().any(|l| l.text.contains("beta")))
+                    }),
+                    "working_copy_diff",
+                    format!("missing working-copy diff for {file}: {:?}", diff.files),
+                )
+            }),
+        );
+    }
 
     if gate(
         &mut report,
@@ -454,7 +456,10 @@ pub async fn run_all<B: VcsBackend + ?Sized>(
             async {
                 let wc = backend.change(&repo.id, &wc_id).await?;
                 check(
-                    wc.is_working_copy && wc.is_mutable() && wc.diff == wc_diff,
+                    wc.is_working_copy
+                        && wc.is_mutable()
+                        && !wc.diff.is_empty()
+                        && wc_diff.is_none_or(|d| wc.diff == d),
                     "working_copy_change",
                     format!("{wc:?}"),
                 )
