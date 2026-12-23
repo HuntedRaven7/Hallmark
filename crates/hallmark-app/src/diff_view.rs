@@ -19,8 +19,8 @@ use hallmark_core::{
 };
 use rune::tok::{self, space, type_};
 use rune::{
-    Chord, ChordKey, ChordMod, Color, ColorSpan, Cx, El, GrowthSpec, ScrollSpec, TextHighlight, Tx,
-    col, el, row, text,
+    Chord, ChordKey, ChordMod, Color, ColorSpan, Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, row,
+    text,
 };
 
 use crate::State;
@@ -367,6 +367,19 @@ impl DiffViewerState {
     /// Row at `index`, if mounted.
     pub fn row(&self, index: usize) -> Option<&DiffRow> {
         self.rows.get(index)
+    }
+
+    /// Non-color cue (sign symbol, hatching, accessible label) for a diff row (#140).
+    #[must_use]
+    pub fn row_cue(&self, index: usize) -> Option<crate::contrast::DiffCue> {
+        match self.row(index)? {
+            DiffRow::Unified { sign, .. } => Some(crate::contrast::diff_cue(*sign)),
+            DiffRow::SideBySide { left, right, .. } => left
+                .as_deref()
+                .or(right.as_deref())
+                .map(|cell| crate::contrast::diff_cue(cell.sign)),
+            _ => None,
+        }
     }
 
     /// Hunk anchors in document order.
@@ -1110,6 +1123,8 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
 
 fn render_row(s: &State, i: usize) -> El {
     let t = tok::theme(true);
+    let tokens = s.theme.tokens();
+    let high_contrast = tokens.is_high_contrast();
     let accent = tok::accent(2, true);
     let red = tok::accent(0, true);
     let green = tok::accent(3, true);
@@ -1196,12 +1211,10 @@ fn render_row(s: &State, i: usize) -> El {
                 '-' => red,
                 _ => t.text_secondary,
             };
-            let gutter = format!(
-                "{:>4} {:>4} {sign} {}",
-                old_line.map_or(String::new(), |n| n.to_string()),
-                new_line.map_or(String::new(), |n| n.to_string()),
-                marker.unwrap_or(" ")
-            );
+            // Non-color cues: explicit sign glyph and High Contrast hatching in the gutter
+            // (#140), plus opaque fill + outline ring for changed words.
+            let gutter =
+                crate::contrast::diff_gutter(sign, old_line, new_line, marker, high_contrast);
             let mut text_el = text(display.as_str())
                 .font(type_::MONO_CAPTION)
                 .color(color);
@@ -1209,10 +1222,11 @@ fn render_row(s: &State, i: usize) -> El {
                 text_el = text_el.color_spans_shared(spans.clone());
             }
             for &(start, end) in highlights {
-                text_el = text_el.text_highlight(TextHighlight::new(
-                    start as usize..end as usize,
-                    color.alpha(0.35),
-                ));
+                if let Some(highlight) =
+                    crate::contrast::word_highlight(&tokens, start as usize..end as usize, sign)
+                {
+                    text_el = text_el.text_highlight(highlight);
+                }
             }
             base.child(
                 text(gutter)
@@ -1231,7 +1245,13 @@ fn render_row(s: &State, i: usize) -> El {
                         '-' => red,
                         _ => t.text_secondary,
                     };
-                    let gutter = format!("{:>4} {}", cell.line, cell.sign);
+                    let gutter = crate::contrast::diff_gutter(
+                        cell.sign,
+                        Some(cell.line),
+                        None,
+                        None,
+                        high_contrast,
+                    );
                     let mut text_el = text(cell.display.as_str())
                         .font(type_::MONO_CAPTION)
                         .color(color);
@@ -1239,10 +1259,13 @@ fn render_row(s: &State, i: usize) -> El {
                         text_el = text_el.color_spans_shared(cell.spans.clone());
                     }
                     for &(start, end) in &cell.highlights {
-                        text_el = text_el.text_highlight(TextHighlight::new(
+                        if let Some(highlight) = crate::contrast::word_highlight(
+                            &tokens,
                             start as usize..end as usize,
-                            color.alpha(0.35),
-                        ));
+                            cell.sign,
+                        ) {
+                            text_el = text_el.text_highlight(highlight);
+                        }
                     }
                     c = c.child(
                         row()

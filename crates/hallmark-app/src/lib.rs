@@ -11,6 +11,7 @@
 pub mod agent_review;
 pub mod changes;
 pub mod command;
+pub mod contrast;
 pub mod diff_view;
 pub mod history;
 pub mod huge_diff;
