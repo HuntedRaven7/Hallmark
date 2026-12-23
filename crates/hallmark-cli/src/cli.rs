@@ -201,7 +201,7 @@ async fn run_serve(opts: &Opts) -> Result<()> {
     } else if let Some(addr) = opts.get("tcp") {
         LoopbackConfig::LoopbackTcp {
             addr: addr.parse().map_err(|_| {
-                AgentError::InvalidRequest("--tcp must be a loopback socket address")
+                AgentError::InvalidRequest("--tcp must be a loopback socket address".to_owned())
             })?,
         }
     } else {

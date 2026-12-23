@@ -106,9 +106,12 @@ pub async fn call(config: &ClientConfig, method: &str, params: Value) -> Result<
     check_response(response)
 }
 
-async fn connect(
-    endpoint: &LoopbackEndpoint,
-) -> Result<Box<dyn tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send>> {
+/// Supertrait unifying the platform-specific stream types.
+trait SocketStream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
+
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> SocketStream for T {}
+
+async fn connect(endpoint: &LoopbackEndpoint) -> Result<Box<dyn SocketStream>> {
     match endpoint {
         LoopbackEndpoint::UnixSocket(path) => {
             let stream = tokio::net::UnixStream::connect(path).await.map_err(|e| {
