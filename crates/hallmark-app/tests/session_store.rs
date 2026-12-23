@@ -558,7 +558,7 @@ fn arb_session(id: &'static str) -> impl Strategy<Value = Session> {
         any::<bool>(),
         0usize..3,
     )
-        .prop_map(|(kind, title, pinned, lane_count)| {
+        .prop_map(move |(kind, title, pinned, lane_count)| {
             let mut session = Session::new(kind, title, RepoId::new("repo"), NOW);
             session.id = SessionId::new(id);
             session.pinned = pinned;
@@ -636,7 +636,7 @@ proptest! {
         let json = serde_json::to_string(&store).expect("serialize");
         let (decoded, status) = session_store::load_str(&json);
         prop_assert_eq!(status, LoadStatus::Loaded);
-        prop_assert_eq!(decoded, store);
+        prop_assert_eq!(&decoded, &store);
         prop_assert_eq!(serde_json::to_string(&decoded).expect("reserialize"), json);
     }
 
@@ -665,7 +665,7 @@ proptest! {
         let base = PathBuf::from("/workspace");
         let relative = parts.join("/");
         let absolute = format!("/workspace/{relative}");
-        prop_assert_eq!(session_store::relativize_path(&base, &absolute), relative);
+        prop_assert_eq!(session_store::relativize_path(&base, &absolute), relative.clone());
         prop_assert_eq!(session_store::resolve_path(&base, &relative), absolute);
     }
 
