@@ -30,7 +30,7 @@ pub fn parse_suggestion_blocks(body: &str) -> Vec<String> {
     let mut index = 0;
     while index < lines.len() {
         let trimmed = lines[index].trim();
-        let Some(info) = fence_opening(trimmed) else {
+        let Some((fence_ticks, info)) = fence_opening(trimmed) else {
             index += 1;
             continue;
         };
@@ -45,7 +45,7 @@ pub fn parse_suggestion_blocks(body: &str) -> Vec<String> {
         let mut content = Vec::new();
         let mut closed = false;
         for next in lines.iter().skip(index + 1) {
-            if closing_fence(next.trim()) {
+            if closing_fence(next.trim(), fence_ticks) {
                 closed = true;
                 break;
             }
@@ -90,19 +90,19 @@ pub fn render_suggestion_comment(body: &str, suggestion: Option<&str>) -> String
     out
 }
 
-fn fence_opening(trimmed: &str) -> Option<&str> {
+fn fence_opening(trimmed: &str) -> Option<(usize, &str)> {
     let ticks = trimmed.bytes().take_while(|b| *b == b'`').count();
     if ticks < 3 {
         return None;
     }
     let rest = trimmed[ticks..].trim();
     // A closing fence has no info string; an opening fence starts with `suggestion`.
-    (!rest.is_empty()).then_some(rest)
+    (!rest.is_empty()).then_some((ticks, rest))
 }
 
-fn closing_fence(trimmed: &str) -> bool {
+fn closing_fence(trimmed: &str, min_ticks: usize) -> bool {
     let ticks = trimmed.bytes().take_while(|b| *b == b'`').count();
-    ticks >= 3 && trimmed[ticks..].trim().is_empty()
+    ticks >= min_ticks && trimmed[ticks..].trim().is_empty()
 }
 
 /// A suggestion extracted from an inline [`Comment`].
@@ -374,10 +374,11 @@ fn detect_line_ending(lines: &[String]) -> &'static str {
     }
 }
 
-fn join_file_lines(lines: &[String], ending: &str, trailing_newline: bool) -> String {
-    let mut out = lines.join(ending);
+/// Rejoin lines split by [`split_file_lines`], which already retains any CR from CRLF.
+fn join_file_lines(lines: &[String], trailing_newline: bool) -> String {
+    let mut out = lines.join("\n");
     if trailing_newline && !lines.is_empty() {
-        out.push_str(ending);
+        out.push('\n');
     }
     out
 }
@@ -387,8 +388,7 @@ pub fn apply_suggestion(content: &str, suggestion: &Suggestion) -> Result<String
     suggestion.validate()?;
     let lines = split_file_lines(content);
     let applied = apply_suggestion_to_lines(&lines, suggestion)?;
-    let ending = detect_line_ending(&lines);
-    Ok(join_file_lines(&applied, ending, content.ends_with('\n')))
+    Ok(join_file_lines(&applied, content.ends_with('\n')))
 }
 
 /// Apply one suggestion to already split lines (CR retained as part of each line).

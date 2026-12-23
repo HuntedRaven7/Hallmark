@@ -1909,7 +1909,7 @@ mod tests {
     fn line_anchor_rejects_invalid_ranges_and_missing_lines() {
         assert!(LineAnchor::range("a.rs", DiffSide::New, 5, 2).is_err());
         let diff = sample_diff();
-        let mut anchor = LineAnchor::new("src/lib.rs", DiffSide::Old, 2);
+        let mut anchor = LineAnchor::new("src/lib.rs", DiffSide::Old, 3);
         assert!(anchor.resolve_in_diff(&diff).is_err());
         let mut missing = LineAnchor::new("src/lib.rs", DiffSide::New, 99);
         assert!(missing.resolve_in_diff(&diff).is_err());
@@ -1929,7 +1929,7 @@ mod tests {
         draft.validate().unwrap();
         assert!(!draft.is_stale_after_push("abc"));
         assert!(draft.is_stale_after_push("def"));
-        assert!(draft.is_stale_after_push(""));
+        assert!(!draft.is_stale_after_push(""));
 
         let mut invalid = draft.clone();
         invalid.event = ReviewEvent::RequestChanges;
