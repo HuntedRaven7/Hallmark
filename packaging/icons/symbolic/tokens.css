@@ -1,0 +1,153 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * Original Hallmark theme token bindings for symbolic icons (ADR 0007, #141).
+ * Runtime UI overrides --hallmark-token-* from the active `ThemeTokens`.
+ * High Contrast reinforces strokes to 2px and removes soft cues. */
+
+.hallmark-symbolic {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--hallmark-token-text, #333333);
+  stroke-width: var(--hallmark-symbolic-stroke-width, 1.5);
+}
+
+.hallmark-symbolic[data-token="accent"] { color: var(--hallmark-token-accent); }
+.hallmark-symbolic[data-token="ci_cancelled"] { color: var(--hallmark-token-ci-cancelled); }
+.hallmark-symbolic[data-token="ci_failure"] { color: var(--hallmark-token-ci-failure); }
+.hallmark-symbolic[data-token="ci_neutral"] { color: var(--hallmark-token-ci-neutral); }
+.hallmark-symbolic[data-token="ci_pending"] { color: var(--hallmark-token-ci-pending); }
+.hallmark-symbolic[data-token="ci_running"] { color: var(--hallmark-token-ci-running); }
+.hallmark-symbolic[data-token="ci_success"] { color: var(--hallmark-token-ci-success); }
+.hallmark-symbolic[data-token="danger"] { color: var(--hallmark-token-danger); }
+.hallmark-symbolic[data-token="diff_add_text"] { color: var(--hallmark-token-diff-add-text); }
+.hallmark-symbolic[data-token="diff_hunk_header_text"] { color: var(--hallmark-token-diff-hunk-header-text); }
+.hallmark-symbolic[data-token="diff_remove_text"] { color: var(--hallmark-token-diff-remove-text); }
+.hallmark-symbolic[data-token="header_accent"] { color: var(--hallmark-token-header-accent); }
+.hallmark-symbolic[data-token="info"] { color: var(--hallmark-token-info); }
+.hallmark-symbolic[data-token="review_approved"] { color: var(--hallmark-token-review-approved); }
+.hallmark-symbolic[data-token="review_changes_requested"] { color: var(--hallmark-token-review-changes-requested); }
+.hallmark-symbolic[data-token="review_commented"] { color: var(--hallmark-token-review-commented); }
+.hallmark-symbolic[data-token="review_draft"] { color: var(--hallmark-token-review-draft); }
+.hallmark-symbolic[data-token="risk_critical"] { color: var(--hallmark-token-risk-critical); }
+.hallmark-symbolic[data-token="risk_high"] { color: var(--hallmark-token-risk-high); }
+.hallmark-symbolic[data-token="risk_low"] { color: var(--hallmark-token-risk-low); }
+.hallmark-symbolic[data-token="risk_medium"] { color: var(--hallmark-token-risk-medium); }
+.hallmark-symbolic[data-token="secondary_accent"] { color: var(--hallmark-token-secondary-accent); }
+.hallmark-symbolic[data-token="text"] { color: var(--hallmark-token-text); }
+.hallmark-symbolic[data-token="text_secondary"] { color: var(--hallmark-token-text-secondary); }
+.hallmark-symbolic[data-token="warning"] { color: var(--hallmark-token-warning); }
+
+[data-hallmark-theme="light"] {
+  --hallmark-token-accent: #c8481c;
+  --hallmark-token-ci-cancelled: #666666;
+  --hallmark-token-ci-failure: #a50e0e;
+  --hallmark-token-ci-neutral: #666666;
+  --hallmark-token-ci-pending: #9c6500;
+  --hallmark-token-ci-running: #0b5394;
+  --hallmark-token-ci-success: #1b5e20;
+  --hallmark-token-danger: #a50e0e;
+  --hallmark-token-diff-add-text: #1b5e20;
+  --hallmark-token-diff-hunk-header-text: #77216f;
+  --hallmark-token-diff-remove-text: #a50e0e;
+  --hallmark-token-header-accent: #e95420;
+  --hallmark-token-info: #0b5394;
+  --hallmark-token-review-approved: #1b5e20;
+  --hallmark-token-review-changes-requested: #a50e0e;
+  --hallmark-token-review-commented: #0b5394;
+  --hallmark-token-review-draft: #666666;
+  --hallmark-token-risk-critical: #a50e0e;
+  --hallmark-token-risk-high: #c8481c;
+  --hallmark-token-risk-low: #657b69;
+  --hallmark-token-risk-medium: #9c6500;
+  --hallmark-token-secondary-accent: #77216f;
+  --hallmark-token-text: #333333;
+  --hallmark-token-text-secondary: #666666;
+  --hallmark-token-warning: #a06600;
+}
+
+[data-hallmark-theme="dark"] {
+  --hallmark-token-accent: #ee7d56;
+  --hallmark-token-ci-cancelled: #bdbdbd;
+  --hallmark-token-ci-failure: #f5b7b1;
+  --hallmark-token-ci-neutral: #bdbdbd;
+  --hallmark-token-ci-pending: #f2c879;
+  --hallmark-token-ci-running: #9ad0f5;
+  --hallmark-token-ci-success: #a8e6b8;
+  --hallmark-token-danger: #f5b7b1;
+  --hallmark-token-diff-add-text: #a8e6b8;
+  --hallmark-token-diff-hunk-header-text: #c58bc0;
+  --hallmark-token-diff-remove-text: #f5b7b1;
+  --hallmark-token-header-accent: #ee7d56;
+  --hallmark-token-info: #9ad0f5;
+  --hallmark-token-review-approved: #a8e6b8;
+  --hallmark-token-review-changes-requested: #f5b7b1;
+  --hallmark-token-review-commented: #9ad0f5;
+  --hallmark-token-review-draft: #bdbdbd;
+  --hallmark-token-risk-critical: #f5b7b1;
+  --hallmark-token-risk-high: #ee7d56;
+  --hallmark-token-risk-low: #a8d5b5;
+  --hallmark-token-risk-medium: #f2c879;
+  --hallmark-token-secondary-accent: #c58bc0;
+  --hallmark-token-text: #fafafa;
+  --hallmark-token-text-secondary: #bdbdbd;
+  --hallmark-token-warning: #f2c879;
+}
+
+[data-hallmark-theme="mixed"] {
+  --hallmark-token-accent: #c8481c;
+  --hallmark-token-ci-cancelled: #666666;
+  --hallmark-token-ci-failure: #a50e0e;
+  --hallmark-token-ci-neutral: #666666;
+  --hallmark-token-ci-pending: #9c6500;
+  --hallmark-token-ci-running: #0b5394;
+  --hallmark-token-ci-success: #1b5e20;
+  --hallmark-token-danger: #a50e0e;
+  --hallmark-token-diff-add-text: #1b5e20;
+  --hallmark-token-diff-hunk-header-text: #77216f;
+  --hallmark-token-diff-remove-text: #a50e0e;
+  --hallmark-token-header-accent: #e95420;
+  --hallmark-token-info: #0b5394;
+  --hallmark-token-review-approved: #1b5e20;
+  --hallmark-token-review-changes-requested: #a50e0e;
+  --hallmark-token-review-commented: #0b5394;
+  --hallmark-token-review-draft: #666666;
+  --hallmark-token-risk-critical: #a50e0e;
+  --hallmark-token-risk-high: #c8481c;
+  --hallmark-token-risk-low: #657b69;
+  --hallmark-token-risk-medium: #9c6500;
+  --hallmark-token-secondary-accent: #77216f;
+  --hallmark-token-text: #333333;
+  --hallmark-token-text-secondary: #666666;
+  --hallmark-token-warning: #a06600;
+}
+
+[data-hallmark-theme="high-contrast"] {
+  --hallmark-token-accent: #b64219;
+  --hallmark-token-ci-cancelled: #222222;
+  --hallmark-token-ci-failure: #6e0000;
+  --hallmark-token-ci-neutral: #222222;
+  --hallmark-token-ci-pending: #663c00;
+  --hallmark-token-ci-running: #003c6e;
+  --hallmark-token-ci-success: #003b12;
+  --hallmark-token-danger: #6e0000;
+  --hallmark-token-diff-add-text: #003b12;
+  --hallmark-token-diff-hunk-header-text: #5e2750;
+  --hallmark-token-diff-remove-text: #6e0000;
+  --hallmark-token-header-accent: #b64219;
+  --hallmark-token-info: #003c6e;
+  --hallmark-token-review-approved: #003b12;
+  --hallmark-token-review-changes-requested: #6e0000;
+  --hallmark-token-review-commented: #003c6e;
+  --hallmark-token-review-draft: #222222;
+  --hallmark-token-risk-critical: #6e0000;
+  --hallmark-token-risk-high: #6e0000;
+  --hallmark-token-risk-low: #1b4d2e;
+  --hallmark-token-risk-medium: #663c00;
+  --hallmark-token-secondary-accent: #5e2750;
+  --hallmark-token-text: #000000;
+  --hallmark-token-text-secondary: #222222;
+  --hallmark-token-warning: #663c00;
+  --hallmark-symbolic-stroke-width: 2;
+}
+
+[data-hallmark-theme="high-contrast"] .hallmark-symbolic { stroke-width: 2; }

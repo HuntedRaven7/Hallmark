@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: Apache-2.0
+     Original Hallmark artwork; Yaru-inspired geometry (ADR 0007).
+     No verbatim CC-BY-SA Yaru assets copied. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"
+     fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
+     role="img" aria-label="session-pr">
+  <title>session-pr</title>
+  <circle cx="4" cy="3.5" r="1.5"/>
+  <circle cx="4" cy="12.5" r="1.5"/>
+  <circle cx="12" cy="12.5" r="1.5"/>
+  <path d="M4 5V11"/>
+  <path d="M5.5 12.5H10.5"/>
+  <path d="M8 3.5H13.5"/>
+  <path d="M11 1.5L13.5 3.5L11 5.5"/>
+</svg>

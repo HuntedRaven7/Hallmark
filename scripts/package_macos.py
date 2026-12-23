@@ -150,15 +150,15 @@ def main() -> int:
         if not src.is_file():
             raise SystemExit(f"ERROR: missing binary {src}")
 
+    # Deterministic ICNS from the same generator that produces packaging/icons/hallmark.icns.
     subprocess.run(
         [
             sys.executable,
             str(common.ROOT / "scripts" / "build_icons.py"),
-            "--iconset", str(work / "Hallmark.iconset"),
+            "--icns", str(work / "Hallmark.icns"),
         ],
         check=True,
     )
-    common.run(["iconutil", "-c", "icns", str(work / "Hallmark.iconset"), "-o", str(work / "Hallmark.icns")])
 
     app = work / "Hallmark.app"
     contents = app / "Contents"
@@ -169,6 +169,7 @@ def main() -> int:
     common.copy_file(args.bin_dir / common.BINARY_APP, macos / common.BINARY_APP, ts)
     common.copy_file(args.bin_dir / common.BINARY_CLI, macos / common.BINARY_CLI, ts)
     common.copy_file(work / "Hallmark.icns", resources / "Hallmark.icns", ts)
+    common.stage_symbolic_icons(resources / "icons" / "symbolic", ts)
     common.stage_licenses(resources, ts)
     common.write_text(contents / "Info.plist", info_plist(version, ts), ts)
     common.normalize_tree(app, ts)

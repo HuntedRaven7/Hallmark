@@ -50,6 +50,7 @@ modules:
       - for size in 16 32 48 64 128 256 512; do
           install -Dm644 "packaging/icons/hallmark-${size}.png" "/app/share/icons/hicolor/${size}x${size}/apps/hallmark.png";
         done
+      - cp -r packaging/icons/symbolic /app/share/hallmark/icons/symbolic
     sources:
       - type: dir
         path: ../..

@@ -2,11 +2,13 @@
 """Static validation of Hallmark packaging metadata and assets (no Rust build needed).
 
 Checks:
-  * committed PNG/ICO icons match the deterministic generator
+  * committed PNG/ICO/ICNS icons match the deterministic generator
+  * original symbolic SVGs are recolorable (currentColor), sharp and token-bound
   * Flatpak manifest YAML parses and declares the expected id/command/runtime
   * desktop entry has required keys, valid icon references and generated icon files
   * AppStream metainfo XML is well-formed and matches the Flatpak app id
   * Apache-2.0 LICENSE, Rune MIT notice, and SIL OFL 1.1 font notices are present
+  * third-party notices document original Apache-2.0 icons and CC-BY-SA obligations
 
 Usage:
     python3 scripts/check_packaging.py
@@ -26,6 +28,78 @@ MANIFEST = PACKAGING / "flatpak" / "io.github.HuntedRaven7.Hallmark.yml"
 DESKTOP = PACKAGING / "hallmark.desktop"
 METAINFO = PACKAGING / "io.github.HuntedRaven7.Hallmark.metainfo.xml"
 ICON_SIZES = (16, 32, 48, 64, 128, 256, 512)
+SYMBOLIC = PACKAGING / "icons" / "symbolic"
+HEX_COLOR = re.compile(r"#[0-9a-fA-F]{3,8}\b")
+
+
+def theme_token_fields() -> set[str]:
+    """Read the exact ThemeTokens field names from theme.rs (no Rust build needed)."""
+    source = (ROOT / "crates" / "hallmark-app" / "src" / "theme.rs").read_text(encoding="utf-8")
+    start = source.index("theme_tokens![")
+    end = source.index("];", start)
+    return set(re.findall(r"^\s*\((\w+),\s*(?:ThemeColor|f32|FontStack)\)", source[start:end], re.MULTILINE))
+
+
+def check_symbolic_icons(problems: list[str]) -> int:
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "build_symbolic_icons.py"), "--check"],
+        check=True,
+    )
+    fields = theme_token_fields()
+    manifest = json.loads((SYMBOLIC / "manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("license") != "Apache-2.0" or manifest.get("recolor") != "currentColor":
+        problems.append("symbolic manifest must declare Apache-2.0 and currentColor recoloring")
+    if manifest.get("view_box") != "0 0 16 16":
+        problems.append("symbolic manifest must declare a 0 0 16 16 viewBox")
+    entries = manifest.get("icons", [])
+    if len(entries) < 40:
+        problems.append(f"symbolic icon set is unexpectedly small ({len(entries)} icons)")
+    seen: set[str] = set()
+    for entry in entries:
+        name = entry["name"]
+        seen.add(name)
+        path = SYMBOLIC / entry["file"]
+        if entry["file"] != f"{name}.svg":
+            problems.append(f"symbolic file name mismatch for {name}: {entry['file']}")
+        if entry["token"] not in fields:
+            problems.append(f"symbolic icon {name} references unknown ThemeTokens field {entry['token']!r}")
+        try:
+            root = ET.parse(path).getroot()
+        except (ET.ParseError, OSError) as err:
+            problems.append(f"invalid symbolic SVG {path.name}: {err}")
+            continue
+        if root.attrib.get("viewBox") != "0 0 16 16":
+            problems.append(f"symbolic SVG {path.name} must use viewBox='0 0 16 16'")
+        if root.attrib.get("stroke") != "currentColor":
+            problems.append(f"symbolic SVG {path.name} must stroke currentColor")
+        try:
+            stroke_width = float(root.attrib.get("stroke-width", "0"))
+        except ValueError:
+            stroke_width = 0.0
+        if stroke_width < 1.25:
+            problems.append(f"symbolic SVG {path.name} has a hairline stroke-width")
+        text = path.read_text(encoding="utf-8")
+        if HEX_COLOR.search(text):
+            problems.append(f"symbolic SVG {path.name} contains a hardcoded color")
+        if "SPDX-License-Identifier: Apache-2.0" not in text:
+            problems.append(f"symbolic SVG {path.name} is missing the Apache-2.0 SPDX header")
+        for elem in root.iter():
+            tag = elem.tag.rsplit("}", 1)[-1]
+            if tag == "image":
+                problems.append(f"symbolic SVG {path.name} embeds a raster image")
+            if "href" in elem.attrib and not elem.attrib["href"].startswith("#"):
+                problems.append(f"symbolic SVG {path.name} has an external reference")
+            width = elem.attrib.get("stroke-width")
+            if width is not None:
+                try:
+                    if float(width) < 1.25:
+                        problems.append(f"symbolic SVG {path.name} has a hairline element stroke")
+                except ValueError:
+                    problems.append(f"symbolic SVG {path.name} has an invalid stroke-width")
+    for path in sorted(SYMBOLIC.glob("*.svg")):
+        if path.stem not in seen:
+            problems.append(f"symbolic SVG {path.name} is missing from manifest.json")
+    return len(entries)
 
 
 def simple_yaml_parse(path: Path) -> dict:
@@ -78,7 +152,7 @@ def parse_yaml(path: Path) -> dict:
 def main() -> int:
     problems: list[str] = []
 
-    # Deterministic icon check.
+    # Deterministic app icon check (PNG, ICO, ICNS and SVG parity).
     subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "build_icons.py"), "--check"],
         check=True,
@@ -86,6 +160,15 @@ def main() -> int:
     for size in ICON_SIZES:
         if not (PACKAGING / "icons" / f"hallmark-{size}.png").is_file():
             problems.append(f"missing icon: hallmark-{size}.png")
+    for name in ("hallmark.ico", "hallmark.icns", "hallmark.svg"):
+        if not (PACKAGING / "icons" / name).is_file():
+            problems.append(f"missing icon: {name}")
+    app_svg = (PACKAGING / "icons" / "hallmark.svg").read_text(encoding="utf-8")
+    for color in ("#2c001e", "#5e2750", "#e95420", "#fafafa"):
+        if color not in app_svg.lower():
+            problems.append(f"hallmark.svg does not match the refreshed ADR 0007 palette ({color})")
+
+    icon_count = check_symbolic_icons(problems)
 
     # Flatpak manifest.
     manifest = parse_yaml(MANIFEST)
@@ -141,11 +224,26 @@ def main() -> int:
         elif needle not in path.read_text(encoding="utf-8", errors="replace"):
             problems.append(f"notice {path} does not contain expected text {needle!r}")
 
+    # ADR 0007 / #141 licensing boundary for icons.
+    notices_text = (PACKAGING / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    for needle in (
+        "original Apache-2.0 works",
+        "Yaru",
+        "No verbatim CC-BY-SA 4.0 Yaru SVGs",
+        "CC-BY-SA 4.0",
+        "ShareAlike",
+    ):
+        if needle not in notices_text:
+            problems.append(f"THIRD_PARTY_NOTICES.md must document {needle!r}")
+
     if problems:
         for problem in problems:
             print(f"ERROR: {problem}", file=sys.stderr)
         return 1
-    print(f"OK: packaging metadata, Flatpak manifest {app_id}, icons and licence notices valid")
+    print(
+        f"OK: packaging metadata, Flatpak manifest {app_id}, "
+        f"PNG/ICO/ICNS + {icon_count} symbolic icons and licence notices valid"
+    )
     return 0
 
 

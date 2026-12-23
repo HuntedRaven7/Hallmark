@@ -10,6 +10,7 @@ on:
       - '.github/workflows/packaging-smoke.yml'
       - 'packaging/**'
       - 'scripts/build_icons.py'
+      - 'scripts/build_symbolic_icons.py'
       - 'scripts/check_packaging.py'
       - 'scripts/packaging_common.py'
       - 'scripts/package_*.py'
