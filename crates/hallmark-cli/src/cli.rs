@@ -98,14 +98,12 @@ struct GlobalOptions {
 struct Opts {
     values: std::collections::BTreeMap<String, String>,
     flags: std::collections::BTreeSet<String>,
-    positional: Vec<String>,
 }
 
 impl Opts {
     fn new(args: &[String]) -> Self {
         let mut values = std::collections::BTreeMap::new();
         let mut flags = std::collections::BTreeSet::new();
-        let mut positional = Vec::new();
         let mut iter = args.iter().cloned();
         while let Some(arg) = iter.next() {
             if let Some(key) = arg.strip_prefix("--") {
@@ -116,15 +114,9 @@ impl Opts {
                 } else if let Some(value) = iter.next() {
                     values.insert(key.to_owned(), value);
                 }
-            } else {
-                positional.push(arg);
             }
         }
-        Self {
-            values,
-            flags,
-            positional,
-        }
+        Self { values, flags }
     }
 
     fn get(&self, key: &str) -> Option<&str> {
