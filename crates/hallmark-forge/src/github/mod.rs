@@ -23,10 +23,12 @@ use hallmark_core::{CoreError, Remote, Result};
 use crate::accounts::AccountId;
 use crate::http::HttpError;
 
+pub mod checks;
 pub mod inbox;
 pub mod provider;
 pub mod rest;
 pub mod review;
+pub mod since_last_review;
 pub mod stacked;
 pub mod suggestions;
 pub mod timeline;

@@ -13,6 +13,7 @@
 //! | [`error`] | [`GitError`] and result alias |
 //! | [`partial_stage`] | Hunk- and line-level staging via `git apply --cached` on synthesized patches |
 //! | [`paths`] | Cross-platform path normalization and repository ids |
+//! | [`pr_checkout`] | One-click PR checkout into a linked worktree (#44) |
 //! | [`process`] | Bounded `git` CLI process pool, cancellation and progress streaming |
 //! | [`rebase_ops`] | Scripted rebase todo reorder/squash, ordered cherry-pick, conflicts and undo |
 //! | [`repos`] | Open/init/clone, add many, recent list, quick switcher, worktrees |
@@ -38,6 +39,7 @@ pub mod error;
 pub mod history;
 pub mod partial_stage;
 pub mod paths;
+pub mod pr_checkout;
 pub mod process;
 pub mod rebase_ops;
 pub mod repos;
@@ -65,6 +67,10 @@ pub use detect::{
 };
 pub use error::{GitError, Result};
 pub use partial_stage::{PartialStaging, diff_args};
+pub use pr_checkout::{
+    PR_REF_PREFIX, PrCheckout, PrCheckoutManager, PrCheckoutSpec, PrCheckoutTracking, PrHeadSource,
+    checkout_not_found, is_full_oid, resolve_worktree_path, validate_branch_name,
+};
 pub use process::{
     CancelToken, CommandOutput, CommandSpec, ProcessPool, ProcessPoolConfig, ProcessTicket,
 };

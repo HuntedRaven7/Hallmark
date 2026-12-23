@@ -21,11 +21,11 @@ thiserror.workspace = true
 async-trait.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 tokio.workspace = true
 wiremock.workspace = true
 hallmark-git.workspace = true
 hallmark-test.workspace = true
-proptest.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,24 @@
+[
+  {
+    "path": "src/http/cache.rs",
+    "start_line": 4,
+    "end_line": 4,
+    "annotation_level": "failure",
+    "message": "assertion `left == right` failed: cached response missing",
+    "title": "Unit test failure"
+  },
+  {
+    "path": "src/http/cache.rs",
+    "start_line": 9,
+    "end_line": 11,
+    "annotation_level": "warning",
+    "message": "ETag header check could be simplified"
+  },
+  {
+    "path": "docs/config.md",
+    "start_line": 2,
+    "end_line": 2,
+    "annotation_level": "failure",
+    "message": "Example placeholder credential leaked into docs"
+  }
+]
