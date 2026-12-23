@@ -495,7 +495,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(true);
     let accent = tok::accent(2, true);
     let caps = s.jj_view.capabilities.or(s.changes.capabilities);
-    let section = section_label(caps);
+    let section = section_label(caps.as_ref());
     let notice = "jj automatically snapshots your working tree into @ — there is no staging area";
 
     let button = |key: &'static str, label: &'static str, run: fn(&mut State, &mut Tx)| -> El {

@@ -168,7 +168,7 @@ impl State {
         // An existing `.jj/` workspace uses the working-copy change view (#33). Detection is
         // read-only; Hallmark never creates `.jj/` implicitly.
         if let Some((jj, repo)) = jj_view::open_jj(path)? {
-            let (snapshot, meta) = jj_view::load_jj(&jj, &repo)?;
+            let (snapshot, meta) = jj_view::load_jj(&jj, &repo.id)?;
             let mut state = Self::new(0);
             state.title = format!("Hallmark — {} (jj @)", repo.name);
             state.jj = Some(Arc::new(jj));
