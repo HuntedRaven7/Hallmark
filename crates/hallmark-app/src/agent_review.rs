@@ -12,7 +12,8 @@ use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
 use hallmark_review::annotations::{
-    AgentReviewMetadata, ChangeGroup, Finding, FindingLocation, FindingVerification, GroupBy,
+    AgentReviewMetadata, ChangeGroup, DiffSide as FindingDiffSide, Finding, FindingLocation,
+    FindingVerification, GroupBy,
 };
 use hallmark_review::verify::{VerifyRequest, VerifyRunner, VerifyTarget, diff_digest};
 use rune::tok::{self, space, type_};
@@ -145,7 +146,7 @@ impl AgentReviewState {
 
     #[must_use]
     pub fn grouped_changes(&self, diff: &diff_view::DiffViewerState) -> Vec<ChangeGroup> {
-        let findings = self.all_findings();
+        let findings: Vec<Finding> = self.all_findings().into_iter().cloned().collect();
         hallmark_review::annotations::group_changes(
             &diff.diff,
             &self.metadata.intents,
@@ -234,7 +235,10 @@ fn anchor_for_finding(viewer: &DiffViewerState, location: &FindingLocation) -> L
     }
     fallback.unwrap_or(LineAnchor {
         path: location.path.clone(),
-        side: location.side,
+        side: match location.side {
+            FindingDiffSide::Old => DiffSide::Old,
+            FindingDiffSide::New => DiffSide::New,
+        },
         old_line: location.old_line,
         new_line: location.new_line,
         hunk_index: location.hunk_index,
@@ -504,11 +508,11 @@ pub fn decide_approval(s: &mut State, approval_id: &str, approve: bool) {
         return;
     };
     item.status = if approve { "granted" } else { "denied" }.to_owned();
+    let tool = item.tool.clone();
     s.agent_review.persist();
     s.set_status(format!(
-        "{} approval {approval_id} for {}",
-        if approve { "Granted" } else { "Denied" },
-        item.tool
+        "{} approval {approval_id} for {tool}",
+        if approve { "Granted" } else { "Denied" }
     ));
 }
 
@@ -665,9 +669,9 @@ pub fn cleanup_worktree(s: &mut State, task: &str, agent: &str) {
 
 /// Side-by-side summary of two agents on the same task, from their checkpoint ledgers.
 #[must_use]
-pub fn compare_agents(s: &State, task: &str) -> Option<String> {
+pub fn compare_agents(agent: &AgentReviewState, task: &str) -> Option<String> {
     let mut agents: BTreeSet<&str> = BTreeSet::new();
-    for cp in &s.agent_review.checkpoints {
+    for cp in &agent.checkpoints {
         if cp.task_id == task {
             agents.insert(&cp.agent);
         }
@@ -678,9 +682,8 @@ pub fn compare_agents(s: &State, task: &str) -> Option<String> {
     }
     let right = list.pop().unwrap_or_default();
     let left = list.pop().unwrap_or_default();
-    let summary = |agent: &str| {
-        let cps: Vec<&CheckpointSummary> = s
-            .agent_review
+    let summary = |who: &str| {
+        let cps: Vec<&CheckpointSummary> = agent
             .checkpoints
             .iter()
             .filter(|cp| cp.task_id == task && cp.agent == agent)
@@ -693,7 +696,7 @@ pub fn compare_agents(s: &State, task: &str) -> Option<String> {
                 || "not verified".to_owned(),
                 FindingVerification::status_label,
             );
-        format!("{}: {} checkpoint(s), {verify}", agent, cps.len())
+        format!("{}: {} checkpoint(s), {verify}", who, cps.len())
     };
     Some(format!("{} | {}", summary(left), summary(right)))
 }
@@ -776,7 +779,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .child(provenance_section(agent, &t, accent))
                 .child(groups_section(agent, s, &t, accent))
                 .child(findings_section(s, &t, accent, red))
-                .child(checkpoints_section(agent, s, &t, accent, green))
+                .child(checkpoints_section(agent, &t, accent, green))
                 .child(approvals_section(agent, s, &t, accent, red)),
         );
 
@@ -1027,7 +1030,9 @@ fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::C
             &format!("Findings ({})", agent.all_findings().len()),
             "agent-findings-title",
         ));
-    for (i, finding) in agent.all_findings().iter().enumerate() {
+    let findings = agent.all_findings();
+    for (i, finding) in findings.iter().enumerate() {
+        let finding_id = finding.id.clone();
         let selected = agent.selected_finding.as_deref() == Some(finding.id.as_str());
         col = col.child(
             row()
@@ -1051,7 +1056,7 @@ fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::C
                         .truncate_fade(),
                 )
                 .on_press(move |st: &mut State, _: &mut Tx| {
-                    select_finding(st, finding.id.as_str());
+                    select_finding(st, &finding_id);
                 }),
         );
         if let Some(verification) = &finding.verification {
@@ -1096,7 +1101,6 @@ fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::C
                         }),
                 );
             }
-            let id = finding.id.clone();
             actions = actions.child(
                 row()
                     .key(format!("agent-dismiss-{i}"))
@@ -1110,7 +1114,7 @@ fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::C
                     .border(1.0, t.card_border)
                     .child(text("Dismiss").font(type_::MONO_CAPTION).color(red))
                     .on_press(move |st: &mut State, _: &mut Tx| {
-                        dismiss_finding(st, &id);
+                        dismiss_finding(st, &finding_id);
                     }),
             );
             col = col.child(actions);
@@ -1121,7 +1125,6 @@ fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::C
 
 fn checkpoints_section(
     agent: &AgentReviewState,
-    s: &State,
     t: &tok::Theme,
     accent: rune::Color,
     green: rune::Color,
@@ -1197,7 +1200,7 @@ fn checkpoints_section(
         .map(|cp| cp.task_id.as_str())
         .collect();
     for task in tasks {
-        if let Some(summary) = compare_agents(s, task) {
+        if let Some(summary) = compare_agents(agent, task) {
             col = col.child(
                 text(summary.as_str())
                     .key(format!("agent-compare-{task}"))
@@ -1259,7 +1262,8 @@ fn approvals_section(
                 ),
         );
         if item.status == "pending" {
-            let id = item.approval_id.clone();
+            let grant_id = item.approval_id.clone();
+            let deny_id = grant_id.clone();
             let mut actions = row()
                 .key(format!("agent-approval-actions-{i}"))
                 .w_full()
@@ -1278,7 +1282,7 @@ fn approvals_section(
                     .border(1.0, t.card_border)
                     .child(text("Grant").font(type_::MONO_CAPTION).color(t.text))
                     .on_press(move |st: &mut State, _: &mut Tx| {
-                        decide_approval(st, &id, true);
+                        decide_approval(st, &grant_id, true);
                     }),
             );
             actions = actions.child(
@@ -1294,7 +1298,7 @@ fn approvals_section(
                     .border(1.0, t.card_border)
                     .child(text("Deny").font(type_::MONO_CAPTION).color(red))
                     .on_press(move |st: &mut State, _: &mut Tx| {
-                        decide_approval(st, &id, false);
+                        decide_approval(st, &deny_id, false);
                     }),
             );
             col = col.child(actions);
