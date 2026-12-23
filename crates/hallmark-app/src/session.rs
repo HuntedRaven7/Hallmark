@@ -1211,6 +1211,18 @@ impl SessionRegistry {
             .ok_or_else(|| SessionError::NotFound(id.clone()))
     }
 
+    /// Whether `action` is available for `id` under `caps`.
+    pub fn supports(
+        &self,
+        id: &SessionId,
+        caps: CapabilitySet,
+        action: SessionAction,
+    ) -> Result<bool, SessionError> {
+        self.find(id)
+            .map(|session| session.supports(caps, action))
+            .ok_or_else(|| SessionError::NotFound(id.clone()))
+    }
+
     /// Runtime guard returning the first missing capability when `action` is unavailable.
     pub fn require_action(
         &self,
@@ -1454,7 +1466,7 @@ mod tests {
         // 2. Existing local and remote branches.
         let local = Session::from_branch(RepoId::new("repo"), &branch("feature/x"), NOW);
         assert_eq!(
-            local.lanes[0].ref_name.as_deref(),
+            local.lanes[0].ref_name.as_ref().map(RefName::as_str),
             Some("refs/heads/feature/x")
         );
         assert_eq!(local.target_branch.as_deref(), Some("main"));
@@ -1465,7 +1477,7 @@ mod tests {
             NOW,
         );
         assert_eq!(
-            remote.lanes[0].ref_name.as_deref(),
+            remote.lanes[0].ref_name.as_ref().map(RefName::as_str),
             Some("refs/remotes/origin/release")
         );
         assert_eq!(remote.title, "origin/release");
@@ -1502,7 +1514,10 @@ mod tests {
         assert_eq!(jj.kind, SessionKind::JjChange);
         assert_eq!(jj.vcs, VcsKind::Jj);
         assert!(jj.badges.dirty_worktree);
-        assert_eq!(jj.lanes[0].change_id.as_deref(), Some("xyz"));
+        assert_eq!(
+            jj.lanes[0].change_id.as_ref().map(ChangeId::as_str),
+            Some("xyz")
+        );
         let bookmark = Bookmark {
             name: "feature/jj".to_owned(),
             target: Some(CommitId::new("cccc")),
@@ -1517,7 +1532,7 @@ mod tests {
         );
         assert_eq!(jj_bookmark.title, "jj: adjust parser");
         assert_eq!(
-            jj_bookmark.lanes[0].ref_name.as_deref(),
+            jj_bookmark.lanes[0].ref_name.as_ref().map(RefName::as_str),
             Some("refs/bookmarks/feature/jj")
         );
 
