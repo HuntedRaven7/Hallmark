@@ -5,6 +5,7 @@
 
 use std::fs;
 
+use hallmark_core::VcsBackend;
 use hallmark_git::process::block_on;
 use hallmark_git::{
     AutoStashOptions, AutoStashSwitchOutcome, BRANCH_COMMANDS, DeleteBranchApproval, GitBackend,

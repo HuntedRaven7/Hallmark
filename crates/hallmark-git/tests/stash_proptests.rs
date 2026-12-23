@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use hallmark_core::VcsBackend;
 use hallmark_git::process::block_on;
 use hallmark_git::{AutoStashOptions, GitBackend, StashAction, status_at};
 use hallmark_test::git::{GitFixture, GitRepo};
