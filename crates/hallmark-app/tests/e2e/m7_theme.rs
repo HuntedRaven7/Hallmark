@@ -1,0 +1,199 @@
+//! M7 theming E2E: headless theme switching, persistence, custom theme recovery and PNG/tree checks.
+//!
+//! Drives the real `hallmark-app` binary through Rune's `--script` input replay to invoke
+//! `theme.cycle_mode`, `theme.select_accent` and `theme.reset` via the command palette, then
+//! verifies both the rendered PNG/element tree and the `.hallmark/theme.json` files on disk.
+
+use std::fs;
+use std::path::Path;
+
+use hallmark_test::git::GitFixture;
+use hallmark_test::headless::{HeadlessApp, InputScript};
+
+use crate::common::{
+    app, artifact_root, assert_snapshot, capture, has_command, repo_app, tree_text,
+};
+
+fn config_dir() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("hallmark-m7-theme-e2e-{}", std::process::id()));
+    fs::create_dir_all(dir.join(".hallmark")).expect("create theme config dir");
+    dir
+}
+
+fn write_config(path: &Path, text: &str) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).expect("create config parent");
+    }
+    fs::write(path, text).expect("write theme config");
+}
+
+fn palette_script(search: &str) -> InputScript {
+    InputScript::from_json(&format!(
+        r#"[
+          {{"t": 0.10, "type": "key", "name": "p", "cmd": true}},
+          {{"t": 0.20, "type": "type", "text": {search:?}}},
+          {{"t": 0.30, "type": "key", "name": "Enter"}}
+        ]"#
+    ))
+    .expect("valid palette script")
+}
+
+fn scripted_builder(builder: &HeadlessApp, name: &str, search: &str) -> HeadlessApp {
+    let path = artifact_root("m7-theme").join(format!("{name}.json"));
+    palette_script(search)
+        .write(&path)
+        .expect("write input script");
+    builder.clone().script_file(path).frames(30).every(5)
+}
+
+#[test]
+fn m7_theme_runtime_switch_and_persistence() {
+    for id in ["theme.cycle_mode", "theme.select_accent", "theme.reset"] {
+        assert!(has_command(id), "missing command {id}");
+    }
+
+    let dir = config_dir();
+    let global = dir.join(".hallmark/theme.json");
+    write_config(
+        &global,
+        r#"{"version":1,"mode":"light","accent":"ubuntu_orange"}"#,
+    );
+    let builder = app().env("HALLMARK_CONFIG_DIR", &dir);
+
+    let initial = capture(&builder, "m7-theme", "light-default");
+    assert_snapshot(&initial, "m7-theme", "light-default");
+    initial
+        .tree()
+        .expect("element tree")
+        .assert_key("status-message")
+        .expect("status message");
+
+    // Palette → Cycle theme mode: Light → Dark, persisted to the global theme.json.
+    let cycle = scripted_builder(&builder, "cycle-mode", "cycle theme mode");
+    let run = capture(&cycle, "m7-theme", "cycle-mode");
+    assert_snapshot(&run, "m7-theme", "cycle-mode");
+    let status = tree_text(&run);
+    assert!(
+        status.contains("Theme: Yaru Dark · Ubuntu Orange"),
+        "expected dark theme status, got: {status}"
+    );
+    let persisted = fs::read_to_string(&global).expect("persisted theme.json");
+    assert!(
+        persisted.contains("\"mode\": \"dark\""),
+        "theme mode was not persisted: {persisted}"
+    );
+    assert!(
+        !persisted.contains("#") && !persisted.contains("token"),
+        "config must not store color tokens or secrets: {persisted}"
+    );
+
+    // Palette → Select next accent: Ubuntu Orange → Bark.
+    let accent = scripted_builder(&builder, "select-accent", "select next accent");
+    let run = capture(&accent, "m7-theme", "select-accent");
+    assert_snapshot(&run, "m7-theme", "select-accent");
+    let status = tree_text(&run);
+    assert!(
+        status.contains("Bark"),
+        "expected accent status, got: {status}"
+    );
+    let persisted = fs::read_to_string(&global).expect("persisted theme.json");
+    assert!(
+        persisted.contains("\"accent\": \"bark\""),
+        "accent was not persisted: {persisted}"
+    );
+
+    // Palette → Reset theme to default: Yaru Light / Ubuntu Orange.
+    let reset = scripted_builder(&builder, "reset", "reset theme to default");
+    let run = capture(&reset, "m7-theme", "reset");
+    assert_snapshot(&run, "m7-theme", "reset");
+    let status = tree_text(&run);
+    assert!(
+        status.contains("Theme: Yaru Light · Ubuntu Orange"),
+        "expected reset status, got: {status}"
+    );
+}
+
+#[test]
+fn m7_theme_per_repo_override_and_corrupt_config_recovery() {
+    let dir = config_dir();
+    let global = dir.join(".hallmark/theme.json");
+    write_config(
+        &global,
+        r#"{"version":1,"mode":"light","accent":"ubuntu_orange"}"#,
+    );
+
+    let fixture = GitFixture::new().expect("git fixture");
+    let repo = fixture.init("theme-repo").expect("init repo");
+    let repo_config = repo.path().join(".hallmark/theme.json");
+    write_config(
+        &repo_config,
+        r#"{"version":1,"mode":"mixed","accent":"purple"}"#,
+    );
+
+    let builder = repo_app(repo.path(), None).env("HALLMARK_CONFIG_DIR", &dir);
+    let run = capture(&builder, "m7-theme", "mixed-repo");
+    assert_snapshot(&run, "m7-theme", "mixed-repo");
+
+    let cycle = scripted_builder(&builder, "repo-cycle", "cycle theme mode");
+    let run = capture(&cycle, "m7-theme", "repo-cycle");
+    assert_snapshot(&run, "m7-theme", "repo-cycle");
+    assert!(
+        tree_text(&run).contains("Theme: Yaru High Contrast · Purple"),
+        "Mixed → HighContrast should be effective in repo override"
+    );
+    let repo_persisted = fs::read_to_string(&repo_config).expect("repo theme.json");
+    assert!(
+        repo_persisted.contains("\"mode\": \"high_contrast\""),
+        "per-repo mode not persisted: {repo_persisted}"
+    );
+    assert_eq!(
+        fs::read_to_string(&global).expect("global config"),
+        r#"{"version":1,"mode":"light","accent":"ubuntu_orange"}"#,
+        "global config must stay untouched when a repo override is active"
+    );
+
+    // Corrupt global theme.json: safe fallback to Yaru Light, valid PNG/tree.
+    write_config(&global, "{ not valid json");
+    let run = capture(
+        &app().env("HALLMARK_CONFIG_DIR", &dir),
+        "m7-theme",
+        "corrupt-recovery",
+    );
+    assert_snapshot(&run, "m7-theme", "corrupt-recovery");
+    assert!(tree_text(&run).contains("View: Changes"));
+
+    // An invalid custom theme file reports its error without breaking rendering.
+    let bad_custom = dir.join(".hallmark/bad.toml");
+    write_config(&bad_custom, "bg = \"not-hex-color\"\n");
+    write_config(
+        &global,
+        &format!(
+            r#"{{"version":1,"mode":"dark","custom_theme":{:?}}}"#,
+            bad_custom.to_string_lossy()
+        ),
+    );
+    let run = capture(
+        &app().env("HALLMARK_CONFIG_DIR", &dir),
+        "m7-theme",
+        "invalid-custom",
+    );
+    assert_snapshot(&run, "m7-theme", "invalid-custom");
+    let status = tree_text(&run);
+    assert!(
+        status.contains("custom theme ignored"),
+        "expected custom theme error in status, got: {status}"
+    );
+    let _ = fs::remove_dir_all(dir);
+
+    // Explicit high-contrast startup override renders a valid PNG and tree.
+    let hc = capture(
+        &app().env("HALLMARK_THEME", "high_contrast:blue"),
+        "m7-theme",
+        "high-contrast",
+    );
+    assert_snapshot(&hc, "m7-theme", "high-contrast");
+    assert!(
+        tree_text(&hc).contains("Theme: Yaru High Contrast · Blue"),
+        "expected high contrast status"
+    );
+}

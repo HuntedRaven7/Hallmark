@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 use hallmark_app::command::{Command, CommandRegistry};
 use hallmark_app::shell::default_commands;
+use hallmark_app::theme;
 use rune::KeyPlatform;
 
 const HEADER: &str = r#"# Keyboard shortcuts
@@ -45,7 +46,9 @@ Commands are grouped by category in registration order.
 "#;
 
 fn render() -> String {
-    let registry = CommandRegistry::new(default_commands()).expect("built-in commands");
+    let mut all_commands = default_commands();
+    all_commands.extend(theme::commands());
+    let registry = CommandRegistry::new(all_commands).expect("built-in commands");
     for platform in [KeyPlatform::Linux, KeyPlatform::Mac, KeyPlatform::Windows] {
         assert!(
             registry.conflicts(platform).is_empty(),

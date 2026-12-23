@@ -20,6 +20,7 @@ pub mod reorder;
 pub mod session;
 pub mod shell;
 pub mod syntax;
+pub mod theme;
 pub mod word_diff;
 pub mod worktree_dashboard;
 
@@ -92,6 +93,8 @@ pub struct State {
     pub worktrees: worktree_dashboard::WorktreeDashboardState,
     /// Workspace session registry backing the M7 tab strip (#115).
     pub sessions: session::SessionRegistry,
+    /// Active Yaru theme state, persistence and OS preference (#137).
+    pub theme: theme::ThemeState,
     /// Events emitted by off-thread worktree tasks.
     pub worktree_events: Arc<Mutex<Vec<worktree_dashboard::WorktreeEvent>>>,
     /// Headless E2E runs perform repository work synchronously so captures are deterministic.
@@ -133,6 +136,15 @@ impl State {
             });
         }
         let diff_view = diff_view::DiffViewerState::from_unified_lines(&lines, &hunk_lines);
+        let mut registry =
+            CommandRegistry::new(shell::default_commands()).expect("built-in commands");
+        theme::register_commands(&mut registry).expect("theme commands");
+        let theme = theme::ThemeState::new();
+        let status = if theme.override_mode.is_some() || theme.override_accent.is_some() {
+            theme.status_message()
+        } else {
+            format!("View: {}", ViewId::Changes.label())
+        };
         Self {
             title: "Hallmark — Diff".to_owned(),
             lines,
@@ -143,8 +155,8 @@ impl State {
             view: ViewId::Changes,
             sidebar_open: true,
             palette: None,
-            registry: CommandRegistry::new(shell::default_commands()).expect("built-in commands"),
-            status: format!("View: {}", ViewId::Changes.label()),
+            registry,
+            status,
             last_command: None,
             changes: changes::ChangesState::new(),
             pre_push: pre_push::PrePushState::new(),
@@ -163,6 +175,7 @@ impl State {
             reorder_events: Arc::new(Mutex::new(Vec::new())),
             worktrees: worktree_dashboard::WorktreeDashboardState::new(),
             sessions: session::SessionRegistry::new(),
+            theme,
             worktree_events: Arc::new(Mutex::new(Vec::new())),
             headless: false,
         }
@@ -186,6 +199,7 @@ impl State {
             state.jj_view.meta = meta;
             state.repo_id = Some(repo.id.clone());
             state.changes.repo_root = Some(PathBuf::from(&repo.root));
+            state.theme.set_repo_root(Some(Path::new(&repo.root)));
             state.history = history::HistoryState::from_repo(
                 path,
                 hallmark_git::history::LoadOptions::default(),
@@ -205,6 +219,7 @@ impl State {
         state.backend = Some(Arc::clone(&backend));
         state.repo_id = Some(repo.id.clone());
         state.changes.repo_root = Some(PathBuf::from(&repo.root));
+        state.theme.set_repo_root(Some(Path::new(&repo.root)));
         state.agent_review = agent_review::AgentReviewState::load_from_repo(Path::new(&repo.root));
         state.changes.capabilities = Some(backend.capabilities());
         state.history =
@@ -240,8 +255,11 @@ impl State {
         Ok(state)
     }
 
-    /// Installs the runtime wakeup hook so off-thread Git work schedules a frame.
+    /// Installs the runtime wakeup hook so off-thread Git work and OS theme changes schedule a frame.
     pub fn set_waker(&mut self, waker: Waker) {
+        if !self.headless {
+            self.theme.install_os_watcher(waker.clone());
+        }
         self.waker = Some(waker);
     }
 
