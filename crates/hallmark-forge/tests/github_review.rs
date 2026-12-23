@@ -600,10 +600,16 @@ proptest! {
         crlf in any::<bool>(),
         trailing_newline in any::<bool>(),
     ) {
-        let ending = if crlf { "\r\n" } else { "\n" };
         let mut all = prefix_lines.clone();
         all.extend(target_lines.iter().cloned());
         all.extend(suffix_lines.iter().cloned());
+        // CRLF is only observable when the generated file actually contains a
+        // CRLF line ending (between lines or at the end).
+        let ending = if crlf && (trailing_newline || all.len() > 1) {
+            "\r\n"
+        } else {
+            "\n"
+        };
         let mut content = all.join(ending);
         if trailing_newline && !all.is_empty() {
             content.push_str(ending);
