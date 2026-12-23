@@ -8,7 +8,11 @@
 #![forbid(unsafe_code)]
 
 pub mod command;
+pub mod diff_view;
+pub mod history;
 pub mod shell;
+pub mod syntax;
+pub mod word_diff;
 
 use command::{CommandId, CommandRegistry};
 use shell::{PaletteState, ViewId};
@@ -30,6 +34,8 @@ pub struct State {
     /// Line indices of hunk headers, for keyboard hunk navigation.
     pub hunk_lines: Vec<usize>,
     pub selected_hunk: usize,
+    pub diff_view: diff_view::DiffViewerState,
+    pub history: history::HistoryState,
     pub view: ViewId,
     pub sidebar_open: bool,
     pub palette: Option<PaletteState>,
@@ -63,15 +69,22 @@ impl State {
                 2 | 3 => '-',
                 _ => ' ',
             };
+            let indent = if i % 3 == 0 { "  " } else { " " };
+            let crlf = if matches!(kind, '+' | '-') { "\r" } else { "" };
             lines.push(DiffLine {
                 kind,
-                text: format!("{kind} fn review_change_{i}() -> Result<Diff, Error> {{"),
+                text: format!(
+                    "{kind}{indent}fn review_change_{i}() -> Result<Diff, Error> {{{crlf}"
+                ),
             });
         }
+        let diff_view = diff_view::DiffViewerState::from_unified_lines(&lines, &hunk_lines);
         Self {
             title: "Hallmark — Diff".to_owned(),
             lines,
             hunk_lines,
+            diff_view,
+            history: history::HistoryState::new(2_000),
             selected_hunk: 0,
             view: ViewId::Changes,
             sidebar_open: true,

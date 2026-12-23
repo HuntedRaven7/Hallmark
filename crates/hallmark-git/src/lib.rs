@@ -32,6 +32,8 @@ pub mod branch;
 pub mod commit;
 pub mod detect;
 pub mod error;
+/// Visual commit graph built from `gix` revwalk, with lane layout and filters.
+pub mod history;
 pub mod partial_stage;
 pub mod paths;
 pub mod process;

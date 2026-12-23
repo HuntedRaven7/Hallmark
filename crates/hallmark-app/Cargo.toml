@@ -13,10 +13,14 @@ path = "src/main.rs"
 
 [dependencies]
 hallmark-core.workspace = true
+hallmark-git.workspace = true
 rune.workspace = true
 
 [dev-dependencies]
+hallmark-test.workspace = true
+proptest.workspace = true
 rune-fs-watch.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

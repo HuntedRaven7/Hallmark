@@ -1,15 +1,14 @@
 //! Window layout, command palette, and the built-in keybinding model.
 
-use std::borrow::Cow;
-
 use rune::tok::{self, space, type_};
 use rune::{
-    App, AppSpec, Chord, ChordKey, ChordMod, Color, Cx, El, Env, GrowthSpec, Key, KeyEvent,
-    KeyPlatform, Mods, ScrollSpec, Tx, col, el, row, text, text_input,
+    App, AppSpec, Chord, ChordKey, ChordMod, Color, Cx, El, Env, Key, KeyEvent, KeyPlatform, Mods,
+    ScrollSpec, Tx, col, el, row, text, text_input,
 };
 
 use crate::State;
 use crate::command::{Command, CommandId, CommandRegistry, SearchHit};
+use crate::{diff_view, history};
 
 /// The active view in the main pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +52,7 @@ const fn mod_key(key: ChordKey) -> Chord {
 
 /// Built-in commands. Feature modules add commands here or call [`CommandRegistry::register`].
 pub fn default_commands() -> Vec<Command> {
-    vec![
+    let mut commands = vec![
         Command {
             id: "palette.open",
             title: "Open command palette",
@@ -152,7 +151,10 @@ pub fn default_commands() -> Vec<Command> {
             chord: mod_key(ChordKey::Up),
             run: previous_hunk,
         },
-    ]
+    ];
+    commands.extend(diff_view::commands());
+    commands.extend(history::commands());
+    commands
 }
 
 /// Sets the main view.
@@ -161,6 +163,9 @@ pub fn set_view(s: &mut State, tx: &mut Tx, view: ViewId) {
         close_palette(s, tx);
     }
     s.view = view;
+    if view == ViewId::History {
+        s.history.sync_filters();
+    }
     s.status = format!("View: {}", view.label());
 }
 
@@ -274,6 +279,7 @@ pub fn next_hunk(s: &mut State, _: &mut Tx) {
         return;
     }
     s.selected_hunk = (s.selected_hunk + 1).min(s.hunk_lines.len() - 1);
+    s.diff_view.select_hunk(s.selected_hunk);
     s.status = format!("Hunk {} of {}", s.selected_hunk + 1, s.hunk_lines.len());
 }
 
@@ -282,6 +288,7 @@ pub fn previous_hunk(s: &mut State, _: &mut Tx) {
         return;
     }
     s.selected_hunk = s.selected_hunk.saturating_sub(1);
+    s.diff_view.select_hunk(s.selected_hunk);
     s.status = format!("Hunk {} of {}", s.selected_hunk + 1, s.hunk_lines.len());
 }
 
@@ -303,6 +310,8 @@ pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
 /// While the palette is open, text editing keys pass through to its focused `text_input` and
 /// [`palette_hits`] derives results from the edited query text.
 pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // History filter inputs mutate `TextEdit` directly; recompute only when their text changed.
+    s.history.sync_filters();
     if s.palette.is_some() && tx.text_focused() && is_text_editing_key(ev) {
         return false;
     }
@@ -414,7 +423,7 @@ fn nav_button(
     })
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
+fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(true);
     let accent = tok::accent(2, true);
     let count = s.lines.len();
@@ -525,10 +534,10 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                 .color(t.text_secondary),
         );
 
-    let main_body = if s.view == ViewId::Keymap {
-        keymap_view(s, &t, accent)
-    } else {
-        diff_view(s)
+    let main_body = match s.view {
+        ViewId::Keymap => keymap_view(s, &t, accent),
+        ViewId::History => history::view(s, cx),
+        ViewId::Changes | ViewId::Review => diff_view::view(s, cx),
     };
 
     let main = col()
@@ -582,64 +591,6 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         root = root.child(palette_overlay(s, palette, &t, accent));
     }
     root
-}
-
-fn diff_view(s: &State) -> El {
-    let count = s.lines.len();
-    let selected_hunk_line = s.hunk_lines.get(s.selected_hunk).copied();
-    col()
-        .key("diff-viewport")
-        .role("region")
-        .label("Unified diff")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec::default())
-        .child(
-            col()
-                .key("diff-rows")
-                .w_full()
-                .growth(GrowthSpec::default())
-                .virtual_rows(
-                    count,
-                    20.0,
-                    |_s: &State, i| Cow::Owned(format!("diff-line-{i}")),
-                    move |s: &State, i| {
-                        let t = tok::theme(true);
-                        let line = &s.lines[i];
-                        let color = match line.kind {
-                            '+' => tok::accent(2, true),
-                            '-' => tok::accent(0, true),
-                            _ => t.text_secondary,
-                        };
-                        row()
-                            .h(20.0)
-                            .px(space::S3)
-                            .gap(space::S3)
-                            .fill(if selected_hunk_line == Some(i) {
-                                tok::accent(2, true).alpha(0.12)
-                            } else {
-                                Color::TRANSPARENT
-                            })
-                            .child(
-                                text(format!("{:>4}", i + 1))
-                                    .font(type_::MONO_CAPTION)
-                                    .color(t.text_secondary),
-                            )
-                            .child(
-                                text(line.kind)
-                                    .key("gutter")
-                                    .font(type_::MONO_CAPTION)
-                                    .color(color),
-                            )
-                            .child(
-                                text(line.text.as_str())
-                                    .font(type_::MONO_CAPTION)
-                                    .color(color),
-                            )
-                    },
-                ),
-        )
 }
 
 fn keymap_view(s: &State, t: &tok::Theme, accent: Color) -> El {
