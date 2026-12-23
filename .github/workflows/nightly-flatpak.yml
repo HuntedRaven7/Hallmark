@@ -73,6 +73,8 @@ jobs:
           if-no-files-found: error
 
       - name: Publish rolling nightly release
+        # PR builds validate the Flatpak but must not replace the main nightly release.
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUNDLE: ${{ steps.bundle.outputs.bundle }}
