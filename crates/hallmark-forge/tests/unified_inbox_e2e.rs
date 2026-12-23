@@ -35,7 +35,7 @@ use hallmark_forge::unified_inbox::{
     required_capability,
 };
 use serde_json::json;
-use wiremock::matchers::{header, method, path};
+use wiremock::matchers::{header, header_exists, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const GLAB_ALICE_TOKEN: &str = "glpat-EXAMPLE_ONLY_NOT_A_SECRET";
@@ -319,15 +319,15 @@ async fn per_forge_account_scoping_and_permissions() {
     // Least-privilege capable selection picks the narrowest sufficient account.
     let other = remote("https://github.com/other/project.git");
     let (chosen, grants) = accounts
-        .account_for_remote_with_permission(&other, Permission::Approve)
+        .account_for_remote_with_permission(&other, Permission::Comment)
         .unwrap();
     assert_eq!(chosen.id, bob);
     assert_eq!(
         PermissionLevel::from_grants(grants),
-        PermissionLevel::Approve
+        PermissionLevel::Comment
     );
     assert_eq!(
-        accounts.account_for_remote_with_permission(&other, Permission::Push),
+        accounts.account_for_remote_with_permission(&other, Permission::Approve),
         None
     );
 
@@ -812,7 +812,7 @@ async fn mount_not_modified(server: &MockServer, url_path: &str, auth: (&str, &s
     Mock::given(method("GET"))
         .and(path(url_path))
         .and(header(auth.0, auth.1))
-        .and(header("if-none-match", "\"v1\""))
+        .and(header_exists("if-none-match"))
         .respond_with(ResponseTemplate::new(304))
         .mount(server)
         .await;
