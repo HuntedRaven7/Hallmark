@@ -222,6 +222,11 @@ impl ChangesState {
         apply_renames(&mut entries, &self.staged_diff);
         apply_renames(&mut entries, &self.unstaged_diff);
 
+        if self.entries.is_empty()
+            && let Some(first) = entries.first()
+        {
+            self.active_section = first.section;
+        }
         let mut display_rows = Vec::new();
         for section in [ChangeSection::Staged, ChangeSection::Unstaged] {
             let count = entries.iter().filter(|e| e.section == section).count();
