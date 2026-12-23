@@ -7,8 +7,8 @@ use std::sync::{Arc, mpsc};
 use async_trait::async_trait;
 use hallmark_core::{
     Bookmark, Branch, CapabilitySet, Change, ChangeId, ChangeKind, ChangeStatus, CommitId,
-    CoreError, Diff, HunkSelection, RefName, Repo, RepoId, Result, VcsBackend, VcsCapability,
-    Worktree,
+    Conflict, ConflictResolution, CoreError, Diff, HunkSelection, Operation, OperationId, RefName,
+    Repo, RepoId, Result, VcsBackend, VcsCapability, Worktree,
 };
 
 use crate::detect::{detect_git, git_capabilities, require_git_capability};
@@ -294,6 +294,20 @@ impl VcsBackend for GitBackend {
         Ok(Vec::new())
     }
 
+    async fn operations(&self, repo: &RepoId, limit: usize) -> Result<Vec<Operation>> {
+        let (root, git_dir) = self.repo_paths(repo)?;
+        let entries = crate::undo::UndoManager::new(Arc::clone(&self.pool))
+            .entries(&root, &git_dir, repo, limit)
+            .await
+            .map_err(CoreError::from)?;
+        Ok(entries.into_iter().map(|e| e.to_operation()).collect())
+    }
+
+    async fn conflicts(&self, repo: &RepoId, _id: &ChangeId) -> Result<Vec<Conflict>> {
+        let session = self.conflict_session(repo).await.map_err(CoreError::from)?;
+        Ok(session.conflicts.into_iter().map(|c| c.to_core()).collect())
+    }
+
     async fn stage_hunks(&self, repo: &RepoId, hunks: &[HunkSelection]) -> Result<()> {
         require_git_capability(VcsCapability::PartialStaging).map_err(CoreError::from)?;
         let (root, _) = self.repo_paths(repo)?;
@@ -366,6 +380,26 @@ impl VcsBackend for GitBackend {
             is_working_copy: false,
             has_conflicts: false,
         })
+    }
+
+    async fn undo(&self, repo: &RepoId, op: Option<&OperationId>) -> Result<Operation> {
+        let outcome = self
+            .undo_operation(repo, op)
+            .await
+            .map_err(CoreError::from)?;
+        Ok(outcome.entry.to_operation())
+    }
+
+    async fn resolve_conflict(
+        &self,
+        repo: &RepoId,
+        conflict: &Conflict,
+        resolution: ConflictResolution,
+    ) -> Result<()> {
+        self.resolve_conflict_view(repo, &conflict.path, resolution)
+            .await
+            .map_err(CoreError::from)?;
+        Ok(())
     }
 
     async fn push(&self, repo: &RepoId, target: &RefName, remote: &str) -> Result<()> {

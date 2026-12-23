@@ -12,15 +12,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hallmark_core::{
-    Author, ChangeId, CommitId, CoreError, Operation, OperationId, OperationKind, RepoId,
-    VcsCapability,
+    Author, ChangeId, CommitId, Operation, OperationId, OperationKind, RepoId, VcsCapability,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::backend::GitBackend;
 use crate::detect::require_git_capability;
 use crate::error::{GitError, Result};
-use crate::paths::validate_rel_path;
 use crate::process::ProcessPool;
 use crate::staging::{Staging, UndoSnapshot};
 use crate::stash::{StashAction, StashManager};
@@ -184,7 +182,7 @@ pub fn describe_reflog(
     }
     if let Some(rest) = trimmed.strip_prefix("cherry-pick: ") {
         return (
-            OperationKind::CherryPick,
+            OperationKind::Restore,
             format!("Cherry-picked: {}", rest.trim()),
         );
     }
@@ -554,7 +552,7 @@ impl UndoManager {
             let warning = safety_warning(
                 in_progress,
                 &dirty,
-                current_head.as_deref().unwrap_or(""),
+                current_head.as_ref().map_or("", |c| c.0.as_str()),
                 &restore_oid,
             );
             entries.push(UndoEntry {
@@ -638,7 +636,7 @@ impl UndoManager {
                 let warning = safety_warning(
                     has_in_progress_operation(git_dir),
                     &dirty_tracked_paths(&status_at(root)?),
-                    entry.current_head.as_deref().unwrap_or(""),
+                    entry.current_head.as_ref().map_or("", |c| c.0.as_str()),
                     target,
                 );
                 (
@@ -739,7 +737,7 @@ impl UndoManager {
                 let warning = safety_warning(
                     in_progress,
                     &dirty,
-                    current_head.as_deref().unwrap_or(""),
+                    current_head.as_ref().map_or("", |c| c.0.as_str()),
                     &target,
                 );
                 if let Some(warning) = warning {
@@ -770,7 +768,7 @@ impl UndoManager {
                     )?
                     .await?;
                 let after = self.head_oid(root).await;
-                if after.as_deref() != Some(target.as_str()) {
+                if after.as_ref().map(|c| c.0.as_str()) != Some(target.as_str()) {
                     return Err(GitError::backend(format!(
                         "git reset completed but HEAD is not at {target} (output: {})",
                         out.stdout_trimmed()
@@ -900,7 +898,14 @@ impl UndoEntry {
             OperationKind::Amend => "amend",
             OperationKind::Merge => "merge",
             OperationKind::Checkout => "checkout",
-            OperationKind::CherryPick => "cherry-pick",
+            OperationKind::Restore
+                if self
+                    .description
+                    .to_ascii_lowercase()
+                    .contains("cherry-picked") =>
+            {
+                "cherry-pick"
+            }
             OperationKind::Stash => "stash",
             OperationKind::Pull => "pull",
             _ => "operation",
@@ -1066,34 +1071,6 @@ impl GitBackend {
     }
 }
 
-#[async_trait::async_trait]
-impl hallmark_core::VcsBackend for GitBackend {
-    async fn operations(
-        &self,
-        repo: &hallmark_core::RepoId,
-        limit: usize,
-    ) -> hallmark_core::Result<Vec<Operation>> {
-        let (root, git_dir) = crate::backend_repo_paths(self, repo).map_err(CoreError::from)?;
-        let entries = UndoManager::new(Arc::clone(self.pool()))
-            .entries(&root, &git_dir, repo, limit)
-            .await
-            .map_err(CoreError::from)?;
-        Ok(entries.into_iter().map(|e| e.to_operation()).collect())
-    }
-
-    async fn undo(
-        &self,
-        repo: &hallmark_core::RepoId,
-        op: Option<&OperationId>,
-    ) -> hallmark_core::Result<Operation> {
-        let outcome = self
-            .undo_operation(repo, op)
-            .await
-            .map_err(CoreError::from)?;
-        Ok(outcome.entry.to_operation())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1111,8 +1088,8 @@ mod tests {
 
     #[test]
     fn reflog_parsing_pairs_previous_head() {
-        let output = "HEAD@{0}\0aaaa\0rebase (finish): returning to refs/heads/feature\01700000001\0A\0a@x\n\
-                      HEAD@{1}\0bbbb\0rebase (start): checkout main\01700000000\0A\0a@x\n";
+        let output = "HEAD@{0}\0aaaa\0rebase (finish): returning to refs/heads/feature\x001700000001\0A\0a@x\n\
+                      HEAD@{1}\0bbbb\0rebase (start): checkout main\x001700000000\0A\0a@x\n";
         let rows = parse_reflog(output);
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].oid, "aaaa");

@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use hallmark_core::{
-    ChangeId, Conflict, ConflictResolution, ConflictSide, ConflictStatus, CoreError, VcsCapability,
+    ChangeId, Conflict, ConflictResolution, ConflictSide, ConflictStatus, VcsCapability,
 };
 use serde::{Deserialize, Serialize};
 
@@ -619,13 +619,15 @@ impl ConflictResolver {
             .iter()
             .all(|c| c.status != ConflictStatus::Unresolved);
 
+        let continue_hint = operation.continue_hint();
+        let abort_hint = operation.abort_hint();
         Ok(ConflictSession {
             operation,
             conflicts,
             rerere,
             can_continue,
-            continue_hint: operation.continue_hint(),
-            abort_hint: operation.abort_hint(),
+            continue_hint,
+            abort_hint,
             warnings,
         })
     }
@@ -682,7 +684,7 @@ impl ConflictResolver {
             })?
             .await?;
 
-        if self.rerere_enabled(root).await? {
+        if self.rerere_enabled(&root).await? {
             // Record the resolution in rr-cache while the path is still unmerged.
             let _ = self.pool.git(["rerere"], &root).await;
         }
@@ -782,7 +784,7 @@ impl ConflictResolver {
             ConflictOperation::Revert { .. } => {
                 self.pool.git(["revert", "--continue"], root).await?;
             }
-            ConflictOperation::StashPop { stash_ref, .. } | ConflictOperation::Unmerged => {
+            ConflictOperation::StashPop { .. } | ConflictOperation::Unmerged => {
                 if let Some(session) = read_stash_session(git_dir) {
                     if let Some(stash_ref) = &session.stash_ref {
                         let _ = self
@@ -1338,37 +1340,11 @@ impl GitBackend {
     /// Read the effective `git rerere` configuration and reuse/remaining status.
     pub async fn rerere_status(&self, repo: &hallmark_core::RepoId) -> Result<RerereStatus> {
         require_git_capability(VcsCapability::Rerere)?;
-        let (root, git_dir) = crate::backend_repo_paths(self, repo)?;
+        let (root, _git_dir) = crate::backend_repo_paths(self, repo)?;
         let resolver = ConflictResolver::new(Arc::clone(self.pool()));
         let mut status = resolver.run_rerere(&root).await?;
         status.enabled = resolver.rerere_enabled(&root).await?;
         Ok(status)
-    }
-}
-
-#[async_trait::async_trait]
-impl hallmark_core::VcsBackend for GitBackend {
-    async fn conflicts(
-        &self,
-        repo: &hallmark_core::RepoId,
-        _id: &ChangeId,
-    ) -> hallmark_core::Result<Vec<Conflict>> {
-        require_git_capability(VcsCapability::ConflictMarkers).map_err(CoreError::from)?;
-        let session = self.conflict_session(repo).await.map_err(CoreError::from)?;
-        Ok(session.conflicts.into_iter().map(|c| c.to_core()).collect())
-    }
-
-    async fn resolve_conflict(
-        &self,
-        repo: &hallmark_core::RepoId,
-        conflict: &Conflict,
-        resolution: ConflictResolution,
-    ) -> hallmark_core::Result<()> {
-        require_git_capability(VcsCapability::ConflictMarkers).map_err(CoreError::from)?;
-        self.resolve_conflict_view(repo, &conflict.path, resolution)
-            .await
-            .map_err(CoreError::from)?;
-        Ok(())
     }
 }
 
@@ -1419,7 +1395,7 @@ mod tests {
     #[test]
     fn unmerged_index_and_batch_parsing() {
         let index =
-            b"100644 aaa111 1\tbase.txt\0100644 bbb222 2\tbase.txt\0100644 ccc333 3\tbase.txt\0";
+            b"100644 aaa111 1\tbase.txt\x00100644 bbb222 2\tbase.txt\x00100644 ccc333 3\tbase.txt\0";
         let records = parse_unmerged_index(index);
         assert_eq!(records.len(), 3);
         assert_eq!(records[0], ("base.txt".to_owned(), 1, "aaa111".to_owned()));
