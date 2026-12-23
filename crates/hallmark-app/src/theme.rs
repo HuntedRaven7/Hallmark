@@ -2404,10 +2404,9 @@ impl ThemeState {
             self.effective_mode().label(),
             self.accent().name()
         );
-        if let Some(err) = &self.custom_error {
-            message.push_str(" (custom theme ignored: ");
-            message.push_str(err);
-            message.push(')');
+        if self.custom_error.is_some() {
+            // Keep the status bar short; the full diagnostic stays in `ThemeState::custom_error`.
+            message.push_str(" (custom theme ignored)");
         }
         message
     }

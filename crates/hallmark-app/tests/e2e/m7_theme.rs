@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hallmark_test::git::GitFixture;
 use hallmark_test::headless::{HeadlessApp, HeadlessRun, InputScript};
@@ -23,7 +24,12 @@ fn status_text(run: &HeadlessRun) -> String {
 }
 
 fn config_dir() -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("hallmark-m7-theme-e2e-{}", std::process::id()));
+    // Both E2E scenarios run in parallel in the same process, so each needs a unique config dir.
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let dir =
+        std::env::temp_dir().join(format!("hallmark-m7-theme-e2e-{}-{n}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join(".hallmark")).expect("create theme config dir");
     dir
 }
