@@ -175,9 +175,10 @@ Risk flags and verification are part of M1 and M3 for *all* changes, not just ag
 statuses). Every provider normalizes into the same `PullRequest`, `Comment` and `CheckRun`
 model, and `ForgeCapabilities` exposes the differences: GitLab uses merge-request terminology
 and pipelines but no `request_changes`; Forgejo/Gitea currently have a conservative baseline
-without resolvable threads, suggested changes or CI log retrieval. Credentials are imported
-from `glab` and `tea` as a convenience. **Multi-account scoping and the cross-forge "waiting on
-you" inbox are Planned for M4.** See [ADR 0003](adr/0003-forge-http-and-credentials.md).
+without resolvable threads, suggested changes or CI log retrieval. Credentials can be imported
+read-only from `glab` and `tea` as a convenience. Multi-account scoping and the cross-forge
+"waiting on you" unified inbox are implemented in `hallmark-forge`; **wiring them into the
+desktop UI is planned for M4.** See [ADR 0003](adr/0003-forge-http-and-credentials.md).
 
 ## Jujutsu (opt-in colocation)
 
