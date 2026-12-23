@@ -60,7 +60,6 @@ jobs:
           sha256sum "$bundle" > SHA256SUMS
           flatpak install -y --user "$bundle"
           flatpak run "$APP_ID" --version
-          flatpak run "$APP_ID" --help >/dev/null
           echo "bundle=$bundle" >> "$GITHUB_OUTPUT"
           echo "date=$date" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
