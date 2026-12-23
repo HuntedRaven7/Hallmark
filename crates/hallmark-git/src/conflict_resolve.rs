@@ -395,7 +395,7 @@ pub fn parse_marker_sections(
     for (index, line) in lines.iter().enumerate().skip(start + 1) {
         if line.starts_with("|||||||") && base_sep.is_none() {
             base_sep = Some(index);
-        } else if (line == "=======" || line.starts_with("=======\r")) && sep.is_none() {
+        } else if (*line == "=======" || line.starts_with("=======\r")) && sep.is_none() {
             sep = Some(index);
         } else if line.starts_with(">>>>>>>") {
             end = Some(index);
