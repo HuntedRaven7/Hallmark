@@ -268,7 +268,7 @@ fn filter_input(
         .label(label)
         .placeholder(placeholder, t.text_secondary)
         .single_line()
-        .w(180.0)
+        .w(132.0)
         .px(space::S2)
         .radius(tok::radius::SM)
         .fill(t.bg)
@@ -335,7 +335,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .child(el().grow(1.0))
         .child(
             text(format!(
-                "{}/{} commits · {} lanes",
+                "{}/{} · L{}",
                 s.history.row_count(),
                 s.history.graph.nodes.len(),
                 s.history.graph.lanes

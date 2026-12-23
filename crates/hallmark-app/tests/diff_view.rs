@@ -113,7 +113,7 @@ fn history_graph_renders_png_and_live_filters() {
     ] {
         tree.assert_key(key).expect("history key present");
     }
-    tree.assert_text_contains("history-match-count", "2000/2000 commits")
+    tree.assert_text_contains("history-match-count", "2000/2000")
         .expect("unfiltered history count");
     assert_png_diff(&history.snap_path, &base.snap_path).expect("history view changes PNG");
 
@@ -128,7 +128,7 @@ fn history_graph_renders_png_and_live_filters() {
         .expect("filtered capture");
     let filtered_tree = filtered.tree().expect("filtered tree");
     filtered_tree
-        .assert_text_contains("history-match-count", "/2000 commits")
+        .assert_text_contains("history-match-count", "/2000")
         .expect("filtered count");
     let count_text = filtered_tree
         .text_for_key("history-match-count")
@@ -199,5 +199,8 @@ fn real_gix_graph_renders_branches_and_merges_in_headless_runtime() {
     }
     assert_eq!(rt.state.history.row_count(), 1);
     assert!(rt.find("history-row-0").is_some());
-    assert!(rt.find("history-row-1").is_none());
+    assert!(
+        !rt.accessibility_json().to_string().contains("update docs"),
+        "filtered-out commit should not be rendered"
+    );
 }
