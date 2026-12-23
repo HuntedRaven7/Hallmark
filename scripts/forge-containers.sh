@@ -55,7 +55,10 @@ compose() {
 
 cli_run() {
   local file="$1" service="$2" binary="$3"; shift 3
-  compose "$file" exec -T "$service" "$binary" \
+  # Compose starts as root so the entrypoint can chown the named volume, then
+  # drops to git (1000:1000). Exec as that non-root user too: Forgejo/Gitea
+  # refuse to run admin CLI commands as root.
+  compose "$file" exec -T -u 1000:1000 "$service" "$binary" \
     --work-path /data --config /data/gitea/conf/app.ini "$@"
 }
 
