@@ -121,6 +121,14 @@ jobs:
       - name: cargo clippy (-D warnings)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: cargo test
+        id: test
+        # Rune is pre-release; its Windows headless renderer can intermittently
+        # exit with 0xC0000005 in --snap/--tree tests (see ADR 0001).
+        continue-on-error: ${{ runner.os == 'Windows' }}
+        run: cargo test --workspace --locked -- --nocapture
+      - name: Retry cargo test on Windows (Rune headless flake)
+        if: steps.test.outcome == 'failure' && runner.os == 'Windows'
+        shell: bash
         run: cargo test --workspace --locked -- --nocapture
       - name: Check Rune pins
         shell: bash
