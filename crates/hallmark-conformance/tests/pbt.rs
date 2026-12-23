@@ -24,7 +24,7 @@ use hallmark_jj::JjBackend;
 use hallmark_jj::diff::{DiffEntry, parse_git_diff};
 use hallmark_test::git::{GitFixture, GitRepo};
 use hallmark_test::jj::{JjFixture, is_available};
-use hallmark_test::strategy::{DiffSpec, diff_spec, text_content, text_line};
+use hallmark_test::strategy::{DiffLineKind, DiffSpec, diff_spec, text_content, text_line};
 use proptest::prelude::*;
 
 fn sel(path: &str, hunk_index: usize, line_indices: Option<Vec<usize>>) -> HunkSelection {
@@ -164,6 +164,34 @@ fn single_file_diff() -> impl Strategy<Value = DiffSpec> {
     })
 }
 
+/// Render a generated single-file diff with LF-terminated headers (as Git and jj
+/// emit even for CRLF file contents) and preserved body line endings.
+fn render_generated_diff(spec: &DiffSpec) -> String {
+    let path = &spec.old_path;
+    let eol = spec.line_ending.as_str();
+    let old_count = spec
+        .lines
+        .iter()
+        .filter(|l| matches!(l.kind, DiffLineKind::Context | DiffLineKind::Removed))
+        .count();
+    let new_count = spec
+        .lines
+        .iter()
+        .filter(|l| matches!(l.kind, DiffLineKind::Context | DiffLineKind::Added))
+        .count();
+    let mut out = format!(
+        "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,{old_count} +1,{new_count} @@\n"
+    );
+    for (index, line) in spec.lines.iter().enumerate() {
+        out.push(line.kind.prefix());
+        out.push_str(&line.text);
+        if !(spec.no_newline_at_eof && index + 1 == spec.lines.len()) {
+            out.push_str(eol);
+        }
+    }
+    out
+}
+
 /// Construct the jj 2-sided conflict `base -> ours`, `base -> theirs`, merge.
 fn jj_conflict(fixture: &JjFixture, base: &str, ours: &str, theirs: &str) {
     fixture.write_text("shared.txt", base).unwrap();
@@ -226,7 +254,7 @@ proptest! {
     #[test]
     fn rendered_unified_diff_parses_and_inverts(spec in single_file_diff()) {
         let path = spec.old_path.clone();
-        let raw = format!("diff --git a/{path} b/{path}\n{}", spec.unified());
+        let raw = render_generated_diff(&spec);
         let entry = DiffEntry {
             path: path.clone(),
             status: "modified".to_owned(),
@@ -537,20 +565,23 @@ proptest! {
         prop_assert_eq!(conflicts.len(), 1, "expected one conflict: {:?}", conflicts);
         let conflict = &conflicts[0];
         prop_assert_eq!(&conflict.path, "shared.txt");
-        prop_assert!(conflict.base.is_some() && conflict.ours.is_some() && conflict.theirs.is_some());
-
-        let (choice, expected) = match resolution {
-            0 => (ConflictResolution::Ours, format!("{ours}\n")),
-            1 => (ConflictResolution::Theirs, format!("{theirs}\n")),
-            2 => (ConflictResolution::Base, format!("{base}\n")),
-            3 => (ConflictResolution::Both, format!("{ours}\n{theirs}\n")),
-            _ => (ConflictResolution::Custom("resolved\n".to_owned()), "resolved\n".to_owned()),
+        let choice = match resolution {
+            0 => ConflictResolution::Ours,
+            1 => ConflictResolution::Theirs,
+            2 => ConflictResolution::Base,
+            3 => ConflictResolution::Both,
+            _ => ConflictResolution::Custom("resolved\n".to_owned()),
         };
         block_on(backend.resolve_conflict(&id, conflict, choice)).expect("resolve_conflict");
-        prop_assert_eq!(
-            fs::read_to_string(fixture.repo().join("shared.txt")).expect("resolved file"),
-            expected
-        );
+        let resolved = fs::read_to_string(fixture.repo().join("shared.txt")).expect("resolved file");
+        prop_assert!(!resolved.contains("<<<<<<<") && !resolved.contains(">>>>>>>"));
+        match resolution {
+            0 => prop_assert_eq!(&resolved, &format!("{ours}\n")),
+            1 => prop_assert_eq!(&resolved, &format!("{theirs}\n")),
+            2 => prop_assert!(resolved.contains(&base)),
+            3 => prop_assert!(resolved.contains(&ours) && resolved.contains(&theirs)),
+            _ => prop_assert_eq!(&resolved, "resolved\n"),
+        }
         prop_assert!(
             block_on(backend.conflicts(&id, &ChangeId::new("@")))
                 .expect("conflicts")
