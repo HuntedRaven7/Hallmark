@@ -774,11 +774,11 @@ async fn write_backup(
         let mut files = Vec::with_capacity(paths.len());
         for path in paths {
             let rel = validate_rel_path(&path)?;
-            let target = root.join(rel);
+            let target = root.join(&rel);
             match fs::symlink_metadata(&target) {
                 Ok(meta) if !meta.is_dir() => {
                     let bytes = fs::read(&target)?;
-                    let saved = dir.join("worktree").join(rel);
+                    let saved = dir.join("worktree").join(&rel);
                     if let Some(parent) = saved.parent() {
                         fs::create_dir_all(parent)?;
                     }
