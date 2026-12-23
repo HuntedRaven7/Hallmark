@@ -1,0 +1,7 @@
+gitlab.com
+  ✓ Logged in to gitlab.com as alice (keyring)
+  ✓ API calls for gitlab.com are made over https protocol
+
+gitlab.corp.example
+  ✓ Logged in to gitlab.corp.example as bob (keyring)
+  ✓ API calls for gitlab.corp.example are made over https protocol

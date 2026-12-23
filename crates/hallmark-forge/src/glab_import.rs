@@ -213,7 +213,7 @@ impl GlabImportConfirmation {
         &self.account_ids
     }
 
-    fn allows(&self, preview: &GlabImportPreview) -> bool {
+    pub(crate) fn allows(&self, preview: &GlabImportPreview) -> bool {
         !self.account_ids.is_empty()
             && self.account_ids.iter().all(|id| {
                 preview
@@ -533,7 +533,8 @@ impl GlabImporter {
             .filter(|candidate| {
                 confirmation
                     .account_ids
-                    .contains(&candidate.account_id().as_str())
+                    .iter()
+                    .any(|id| id == candidate.account_id().as_str())
             })
             .collect();
         for candidate in &selected {
@@ -561,7 +562,8 @@ impl GlabImporter {
             .filter(|candidate| {
                 confirmation
                     .account_ids
-                    .contains(&candidate.account_id().as_str())
+                    .iter()
+                    .any(|id| id == candidate.account_id().as_str())
             })
             .collect();
         let store = creds.async_store();
@@ -584,7 +586,8 @@ fn preview_row(
     candidate: &GlabAccountCandidate,
     preview: &GlabImportPreview,
 ) -> GlabAccountPreview {
-    let id = candidate.account_id().as_str();
+    let account_id = candidate.account_id();
+    let id = account_id.as_str();
     preview
         .accounts
         .iter()
@@ -1000,21 +1003,24 @@ mod tests {
         assert!(!format!("{candidates:?}").contains(EXAMPLE_TOKEN));
 
         // With no config tokens, only the read-only CLI is used.
-        let cli_runner = Arc::new(FnGlabCliRunner::new(|args| match args.as_slice() {
-            ["auth", "status"] => Ok(GlabCliOutput {
-                stdout:
-                    "gitlab.corp.example\n  ✓ Logged in to gitlab.corp.example as bob (keyring)\n"
-                        .to_owned(),
-                ..GlabCliOutput::default()
-            }),
-            ["auth", "token", "--hostname", host] => {
-                assert_eq!(host, "gitlab.corp.example");
-                Ok(GlabCliOutput {
-                    stdout: format!("{EXAMPLE_TOKEN_2}\n"),
+        let cli_runner = Arc::new(FnGlabCliRunner::new(|args| {
+            let parts: Vec<&str> = args.iter().map(String::as_str).collect();
+            match parts.as_slice() {
+                ["auth", "status"] => Ok(GlabCliOutput {
+                    stdout:
+                        "gitlab.corp.example\n  ✓ Logged in to gitlab.corp.example as bob (keyring)\n"
+                            .to_owned(),
                     ..GlabCliOutput::default()
-                })
+                }),
+                ["auth", "token", "--hostname", host] => {
+                    assert_eq!(*host, "gitlab.corp.example");
+                    Ok(GlabCliOutput {
+                        stdout: format!("{EXAMPLE_TOKEN_2}\n"),
+                        ..GlabCliOutput::default()
+                    })
+                }
+                _ => panic!("unexpected args: {args:?}"),
             }
-            _ => panic!("unexpected args: {args:?}"),
         }));
         let importer = GlabImporter::system()
             .with_config_path(config.with_extension("missing"))

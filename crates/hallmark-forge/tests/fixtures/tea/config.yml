@@ -1,0 +1,8 @@
+# Sanitized fixture: placeholder tokens only, never real credentials.
+default:
+    codeberg.org:
+        user: alice
+        token: tea_EXAMPLE_ONLY_NOT_A_SECRET
+    gitea.com:
+        user: bob
+        token: tea_SECOND_EXAMPLE_ONLY

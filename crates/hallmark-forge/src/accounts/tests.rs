@@ -157,15 +157,18 @@ fn mapping_rules_match_hosts_repos_and_orgs() {
         host: "GitHub.COM.".to_owned(),
         repo: "ACME/Widget".to_owned(),
         account: account_id("github/github.com/alice"),
+        permissions: None,
     };
     let org = AccountMappingRule::Org {
         host: "github.com".to_owned(),
         org: "acme".to_owned(),
         account: account_id("github/github.com/bob"),
+        permissions: None,
     };
     let host = AccountMappingRule::Host {
         host: "github.com".to_owned(),
         account: account_id("github/github.com/carol"),
+        permissions: None,
     };
     assert!(repo.matches(&identity));
     assert!(org.matches(&identity));
@@ -471,23 +474,23 @@ fn remote_scoped_rules_and_permission_overrides() {
     let alice = account_id("github/github.com/alice");
     let bob = account_id("github/github.com/bob");
     let url = "https://github.com/acme/widget.git";
-    let remote = remote("https://github.com/acme/widget.git", None);
+    let target = remote("https://github.com/acme/widget.git", None);
 
     accounts
         .select_account_for_remote(url, bob.clone(), Some(PermissionLevel::Approve))
         .unwrap();
-    assert_eq!(accounts.account_for_remote(&remote).unwrap().id, bob);
-    let (info, grants, origin) = accounts.permission_details_for_remote(&remote).unwrap();
+    assert_eq!(accounts.account_for_remote(&target).unwrap().id, bob);
+    let (info, grants, origin) = accounts.permission_details_for_remote(&target).unwrap();
     assert_eq!(info.id, bob);
     assert!(grants.allows(Permission::Approve));
     assert_eq!(origin, PermissionOrigin::Rule);
     assert!(
         accounts
-            .check_permission(&remote, Permission::Approve)
+            .check_permission(&target, Permission::Approve)
             .is_ok()
     );
     assert!(matches!(
-        accounts.check_permission(&remote, Permission::Push),
+        accounts.check_permission(&target, Permission::Push),
         Err(AccountError::PermissionDenied { .. })
     ));
 
@@ -495,7 +498,7 @@ fn remote_scoped_rules_and_permission_overrides() {
     accounts
         .select_account_for_repo(&RemoteIdentity::parse(url).unwrap(), alice.clone())
         .unwrap();
-    assert_eq!(accounts.account_for_remote(&remote).unwrap().id, bob);
+    assert_eq!(accounts.account_for_remote(&target).unwrap().id, bob);
     let json = serde_json::to_string(&accounts.mappings()).unwrap();
     let rules: Vec<AccountMappingRule> = serde_json::from_str(&json).unwrap();
     assert_eq!(rules.len(), 2);
@@ -516,11 +519,11 @@ fn remote_scoped_rules_and_permission_overrides() {
         .set_account_permissions(&bob, PermissionLevel::Comment)
         .unwrap();
     assert_eq!(
-        accounts.permissions_for_remote(&remote),
+        accounts.permissions_for_remote(&target),
         Some(PermissionLevel::Comment.grants())
     );
     assert_eq!(
-        accounts.permission_details_for_remote(&remote).unwrap().2,
+        accounts.permission_details_for_remote(&target).unwrap().2,
         PermissionOrigin::Account
     );
 

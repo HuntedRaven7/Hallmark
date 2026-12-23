@@ -35,7 +35,7 @@ use hallmark_core::{
 };
 
 use crate::accounts::{AccountId, AccountInfo, AccountStore, Permission, RemoteIdentity};
-use crate::credentials::{CredentialError, ForgeCredentials};
+use crate::credentials::{CredentialError, ForgeCredentials, SecretToken};
 use crate::github::inbox::{
     InboxCandidate, InboxFilter, InboxItem, InboxReason, InboxSort, TriageKey, priority_score,
     triage_key_from_char,
@@ -106,7 +106,7 @@ pub fn gate_reasons(
     let mut supported = Vec::new();
     let mut unsupported = Vec::new();
     for &reason in reasons {
-        if capabilities.get(required_capability(reason)) {
+        if capabilities.forge.get(required_capability(reason)) {
             supported.push(reason);
         } else {
             unsupported.push(reason);
@@ -595,17 +595,17 @@ impl HttpInboxSource {
         let sha = wire.head_sha();
         if authored {
             // CI signal for the account's own PRs/MRs.
-            if self.capabilities.get(ForgeCapability::CiStatus)
+            if self.capabilities.forge.get(ForgeCapability::CiStatus)
                 && !sha.is_empty()
                 && let Some(path) = ci_path(self.forge, identity, &sha)
                 && let Ok(response) = self.get_json::<InboxCiWire>(&path, token, cache).await
             {
                 record_response(&response, not_modified, fetched);
                 all_cached &= response.from_cache();
-                failing_ci = wire.pipeline_failed() || response.is_failing();
+                failing_ci = wire.pipeline_failed() || response.body.is_failing();
             }
             // Changes-requested signal for the account's own PRs/MRs.
-            if self.capabilities.get(ForgeCapability::RequestChanges)
+            if self.capabilities.forge.get(ForgeCapability::RequestChanges)
                 && number > 0
                 && let Ok(response) = self
                     .get_json::<Vec<InboxReviewWire>>(
@@ -1330,7 +1330,7 @@ pub fn default_auth_scheme(forge: ForgeKind) -> AuthScheme {
 
 /// Default REST API base URL for an account's host.
 pub fn default_api_base(account: &AccountInfo) -> String {
-    default_api_base_for(account.forge(), &account.host)
+    default_api_base_for(account.forge, &account.host)
 }
 
 fn default_api_base_for(forge: ForgeKind, host: &str) -> String {
@@ -1485,8 +1485,8 @@ mod tests {
                     priority: priority_score(&c, &reasons, 3000),
                     pr: c.pr,
                     repo_slug: c.repo_slug,
-                    reasons,
                     summary: reasons[0].label().to_owned(),
+                    reasons,
                 }
             })
             .collect();
@@ -1559,11 +1559,11 @@ mod tests {
             assert_eq!(
                 visible
                     .iter()
-                    .map(|row| row.item.title.clone())
+                    .map(|row| row.item.pr.title.clone())
                     .collect::<Vec<_>>(),
                 gh_items
                     .iter()
-                    .map(|item| item.title.clone())
+                    .map(|item| item.pr.title.clone())
                     .collect::<Vec<_>>()
             );
             assert_eq!(unified_triage.handle_char('j'), None);

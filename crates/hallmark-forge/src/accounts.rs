@@ -835,6 +835,7 @@ impl AccountStore {
             host: identity.host.clone(),
             repo: identity.repo(),
             account,
+            permissions: None,
         };
         self.upsert_rule(rule)
     }
@@ -850,6 +851,7 @@ impl AccountStore {
             host: normalize_host(host),
             org: org.to_ascii_lowercase(),
             account,
+            permissions: None,
         })
     }
 
@@ -862,6 +864,7 @@ impl AccountStore {
         self.upsert_rule(AccountMappingRule::Host {
             host: normalize_host(host),
             account,
+            permissions: None,
         })
     }
 
@@ -994,8 +997,9 @@ impl AccountStore {
         }
         for candidate in &candidates {
             if !confirmation
-                .account_ids
-                .contains(&candidate.account_id().as_str())
+                .account_ids()
+                .iter()
+                .any(|id| id == candidate.account_id().as_str())
             {
                 continue;
             }
@@ -1023,8 +1027,9 @@ impl AccountStore {
         }
         for candidate in &candidates {
             if !confirmation
-                .account_ids
-                .contains(&candidate.account_id().as_str())
+                .account_ids()
+                .iter()
+                .any(|id| id == candidate.account_id().as_str())
             {
                 continue;
             }

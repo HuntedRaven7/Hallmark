@@ -79,7 +79,7 @@ pub enum TeaTokenSource {
 /// Codeberg (and `forgejo.org`) run Forgejo; all other `tea` hosts default to
 /// Gitea (including `gitea.com` and self-hosted instances).
 pub fn forge_for_tea_host(host: &str) -> ForgeKind {
-    match crate::accounts::normalize_host_for_import(host).as_str() {
+    match crate::accounts::normalize_host(host).as_str() {
         "codeberg.org" | "forgejo.org" => ForgeKind::Forgejo,
         _ => ForgeKind::Gitea,
     }
@@ -217,7 +217,7 @@ impl TeaImportConfirmation {
         &self.account_ids
     }
 
-    fn allows(&self, preview: &TeaImportPreview) -> bool {
+    pub(crate) fn allows(&self, preview: &TeaImportPreview) -> bool {
         !self.account_ids.is_empty()
             && self.account_ids.iter().all(|id| {
                 preview
@@ -484,7 +484,8 @@ impl TeaImporter {
             .filter(|candidate| {
                 confirmation
                     .account_ids
-                    .contains(&candidate.account_id().as_str())
+                    .iter()
+                    .any(|id| id == candidate.account_id().as_str())
             })
             .collect();
         for candidate in &selected {
@@ -512,7 +513,8 @@ impl TeaImporter {
             .filter(|candidate| {
                 confirmation
                     .account_ids
-                    .contains(&candidate.account_id().as_str())
+                    .iter()
+                    .any(|id| id == candidate.account_id().as_str())
             })
             .collect();
         let store = creds.async_store();
@@ -532,7 +534,8 @@ impl TeaImporter {
 }
 
 fn preview_row(candidate: &TeaAccountCandidate, preview: &TeaImportPreview) -> TeaAccountPreview {
-    let id = candidate.account_id().as_str();
+    let account_id = candidate.account_id();
+    let id = account_id.as_str();
     preview
         .accounts
         .iter()
