@@ -18,6 +18,7 @@ pub mod forgejo;
 pub mod gitea;
 pub mod github;
 pub mod gitlab;
+pub mod glab_import;
 pub mod http;
 
 mod gitea_family;
