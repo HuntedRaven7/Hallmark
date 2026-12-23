@@ -1666,6 +1666,7 @@ dependencies = [
  "hallmark-core",
  "rune",
  "rune-fs-watch",
+ "serde_json",
 ]
 
 [[package]]

@@ -578,15 +578,16 @@ impl DiffViewerState {
                         for slot in 0..old.len().max(new.len()) {
                             let left = old.get(slot).map(|&(index, line)| {
                                 let (display, map) = format_line(&line.text, &options);
+                                let spans = if options.syntax_highlighting {
+                                    syntax::highlight_line(&display, lang, &theme)
+                                } else {
+                                    Rc::from([])
+                                };
                                 DiffCell {
                                     line: line.old_line.unwrap_or(0),
                                     sign: sign_of(line.kind),
                                     display,
-                                    spans: if options.syntax_highlighting {
-                                        syntax::highlight_line(&display, lang, &theme)
-                                    } else {
-                                        Rc::from([])
-                                    },
+                                    spans,
                                     highlights: if options.word_highlights {
                                         map_ranges(word_map.get(&index).map(Vec::as_slice), &map)
                                     } else {
@@ -597,15 +598,16 @@ impl DiffViewerState {
                             });
                             let right = new.get(slot).map(|&(index, line)| {
                                 let (display, map) = format_line(&line.text, &options);
+                                let spans = if options.syntax_highlighting {
+                                    syntax::highlight_line(&display, lang, &theme)
+                                } else {
+                                    Rc::from([])
+                                };
                                 DiffCell {
                                     line: line.new_line.unwrap_or(0),
                                     sign: sign_of(line.kind),
                                     display,
-                                    spans: if options.syntax_highlighting {
-                                        syntax::highlight_line(&display, lang, &theme)
-                                    } else {
-                                        Rc::from([])
-                                    },
+                                    spans,
                                     highlights: if options.word_highlights {
                                         map_ranges(word_map.get(&index).map(Vec::as_slice), &map)
                                     } else {
