@@ -7,8 +7,8 @@ use std::sync::{Arc, mpsc};
 use async_trait::async_trait;
 use hallmark_core::{
     Bookmark, Branch, CapabilitySet, Change, ChangeId, ChangeKind, ChangeStatus, CommitId,
-    Conflict, ConflictResolution, CoreError, Diff, HunkSelection, Operation, OperationId, RefName,
-    Repo, RepoId, Result, VcsBackend, VcsCapability, Worktree,
+    CoreError, Diff, HunkSelection, RefName, Repo, RepoId, Result, VcsBackend, VcsCapability,
+    Worktree,
 };
 
 use crate::detect::{detect_git, git_capabilities, require_git_capability};
@@ -294,23 +294,6 @@ impl VcsBackend for GitBackend {
         Ok(Vec::new())
     }
 
-    async fn operations(&self, repo: &RepoId, limit: usize) -> Result<Vec<Operation>> {
-        let (_, git_dir) = self.repo_paths(repo).map_err(CoreError::from)?;
-        Ok(self
-            .staging
-            .snapshots(&git_dir)
-            .into_iter()
-            .take(limit)
-            .map(|snapshot| snapshot.to_operation())
-            .collect())
-    }
-
-    async fn conflicts(&self, _repo: &RepoId, _id: &ChangeId) -> Result<Vec<Conflict>> {
-        Err(CoreError::Backend(
-            "conflict parsing will land with conflict resolution (#23)".to_owned(),
-        ))
-    }
-
     async fn stage_hunks(&self, repo: &RepoId, hunks: &[HunkSelection]) -> Result<()> {
         require_git_capability(VcsCapability::PartialStaging).map_err(CoreError::from)?;
         let (root, _) = self.repo_paths(repo)?;
@@ -383,22 +366,6 @@ impl VcsBackend for GitBackend {
             is_working_copy: false,
             has_conflicts: false,
         })
-    }
-
-    async fn undo(&self, repo: &RepoId, op: Option<&OperationId>) -> Result<Operation> {
-        let snapshot = self.undo_discard(repo, op).await.map_err(CoreError::from)?;
-        Ok(snapshot.to_operation())
-    }
-
-    async fn resolve_conflict(
-        &self,
-        _repo: &RepoId,
-        _conflict: &Conflict,
-        _resolution: ConflictResolution,
-    ) -> Result<()> {
-        Err(CoreError::Backend(
-            "conflict resolution will land in #23".to_owned(),
-        ))
     }
 
     async fn push(&self, repo: &RepoId, target: &RefName, remote: &str) -> Result<()> {
