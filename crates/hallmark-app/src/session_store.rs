@@ -696,7 +696,7 @@ pub fn relativize_path(base: &Path, path: &str) -> String {
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
     }
     let candidate = Path::new(&path);
-    let absolute = if candidate.is_absolute() {
+    let absolute = if candidate.is_absolute() || candidate.has_root() {
         candidate.to_path_buf()
     } else {
         base.join(Path::new(&sanitize_relative_path(&path)))
@@ -716,7 +716,7 @@ pub fn resolve_path(base: &Path, stored: &str) -> String {
         return String::new();
     }
     let candidate = Path::new(stored);
-    let absolute = if candidate.is_absolute() {
+    let absolute = if candidate.is_absolute() || candidate.has_root() {
         candidate.to_path_buf()
     } else {
         base.join(candidate)
@@ -978,7 +978,9 @@ pub fn sanitize_relative_path(path: &str) -> String {
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
     }
     let candidate = Path::new(&redacted);
-    if candidate.is_absolute() {
+    // Treat root-relative Unix paths as absolute on every platform so `/home/...`
+    // never leaks into the store from a Windows host.
+    if candidate.is_absolute() || candidate.has_root() {
         return candidate
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());

@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use hallmark_app::session::{Session, SessionBadges, SessionId, SessionKind, SessionLane};
 use hallmark_app::session_store::{
@@ -666,11 +666,15 @@ proptest! {
 
     #[test]
     fn relative_paths_round_trip_inside_base(parts in prop::collection::vec("[a-z][a-z0-9]{1,8}", 1..4)) {
-        let base = PathBuf::from("/workspace");
+        let base = std::env::temp_dir().join("hallmark-store-proptest-base");
         let relative = parts.join("/");
-        let absolute = format!("/workspace/{relative}");
-        prop_assert_eq!(session_store::relativize_path(&base, &absolute), relative.clone());
-        prop_assert_eq!(session_store::resolve_path(&base, &relative), absolute);
+        let absolute = base.join(&relative);
+        let absolute_str = absolute.to_string_lossy().into_owned();
+        prop_assert_eq!(session_store::relativize_path(&base, &absolute_str), relative.clone());
+        let resolved = session_store::resolve_path(&base, &relative);
+        prop_assert!(resolved.ends_with(&relative));
+        prop_assert!(!resolved.contains('\\'));
+        prop_assert_eq!(session_store::relativize_path(&base, &resolved), relative);
     }
 
     #[test]
