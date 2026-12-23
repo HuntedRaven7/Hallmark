@@ -116,7 +116,7 @@ pub fn open_jj(path: &Path) -> Result<Option<(JjBackend, Repo)>, String> {
 /// `OpLog` and `Split` are present, so the UI reads flags rather than guessing a backend name.
 pub fn apply_capabilities(state: &mut State) {
     let caps = CapabilitySet::vcs(VcsCapabilities::jj());
-    state.changes.capabilities = Some(caps.clone());
+    state.changes.capabilities = Some(caps);
     state.jj_view.capabilities = Some(caps);
 }
 
@@ -306,7 +306,7 @@ pub fn perform(
             ))
         })
         .map_err(|e| e.to_string()),
-        JjAction::RestoreFile(path) => block_on(backend.restore(repo, &[path.clone()]))
+        JjAction::RestoreFile(path) => block_on(backend.restore(repo, std::slice::from_ref(&path)))
             .map(|_| Some(format!("Restored {path} to its parent")))
             .map_err(|e| e.to_string()),
         JjAction::RestoreAll => block_on(backend.restore(repo, &[]))
