@@ -20,6 +20,7 @@ pub mod reorder;
 pub mod session;
 pub mod shell;
 pub mod syntax;
+pub mod tabs;
 pub mod theme;
 pub mod word_diff;
 pub mod worktree_dashboard;
@@ -93,6 +94,8 @@ pub struct State {
     pub worktrees: worktree_dashboard::WorktreeDashboardState,
     /// Workspace session registry backing the M7 tab strip (#115).
     pub sessions: session::SessionRegistry,
+    /// UI state of the session tab strip (#113).
+    pub tabs: tabs::TabsState,
     /// Active Yaru theme state, persistence and OS preference (#137).
     pub theme: theme::ThemeState,
     /// Events emitted by off-thread worktree tasks.
@@ -178,6 +181,7 @@ impl State {
             reorder_events: Arc::new(Mutex::new(Vec::new())),
             worktrees: worktree_dashboard::WorktreeDashboardState::new(),
             sessions: session::SessionRegistry::new(),
+            tabs: tabs::TabsState::default(),
             theme,
             worktree_events: Arc::new(Mutex::new(Vec::new())),
             headless: false,

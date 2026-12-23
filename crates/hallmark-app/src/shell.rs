@@ -12,7 +12,7 @@ use crate::State;
 use crate::agent_review;
 use crate::changes;
 use crate::command::{Command, CommandId, CommandRegistry, SearchHit};
-use crate::{diff_view, history, huge_diff, jj_view, pre_push, reorder, worktree_dashboard};
+use crate::{diff_view, history, huge_diff, jj_view, pre_push, reorder, tabs, worktree_dashboard};
 
 /// The active view in the main pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,6 +172,7 @@ pub fn default_commands() -> Vec<Command> {
     commands.extend(reorder::commands());
     commands.extend(worktree_dashboard::commands());
     commands.extend(agent_review::commands());
+    commands.extend(tabs::commands());
     commands
 }
 
@@ -366,6 +367,26 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.palette.is_some() && tx.text_focused() && is_text_editing_key(ev) {
         return false;
     }
+    if s.tabs.menu_open() && ev.key == Key::Escape {
+        tabs::close_menus(s, tx);
+        return true;
+    }
+    // M7 direct tab activation: `mod+1..9` when multiple session tabs are open.
+    // Registered numeric chords use `mod+alt+1..9` so CommandRegistry stays conflict-free
+    // with `view.*` (`mod+1..4`) on every platform.
+    if s.sessions.len() > 1 && ev.mods.cmd && !ev.mods.alt && !ev.mods.shift {
+        let digit = match &ev.key {
+            Key::Command(d @ '1'..='9') => Some(*d),
+            Key::Text(text) if text.len() == 1 => {
+                text.chars().next().filter(|c| ('1'..='9').contains(c))
+            }
+            _ => None,
+        };
+        if let Some(digit) = digit {
+            tabs::activate_index(s, tx, (digit as u32 - '1' as u32) as usize);
+            return true;
+        }
+    }
     let Some(command) = s.registry.lookup_tx(ev, tx).copied() else {
         return false;
     };
@@ -440,6 +461,9 @@ pub fn state_from_args() -> State {
     let mut huge_diff_lines = std::env::var("HALLMARK_HUGE_DIFF")
         .ok()
         .and_then(|value| value.parse::<usize>().ok());
+    let mut tab_count = std::env::var("HALLMARK_TABS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok());
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -461,6 +485,12 @@ pub fn state_from_args() -> State {
                     i += 1;
                 }
             }
+            "--hallmark-tabs" => {
+                if let Some(value) = args.get(i + 1) {
+                    tab_count = value.parse::<usize>().ok();
+                    i += 1;
+                }
+            }
             other if other.starts_with("--hallmark-repo=") => {
                 repo = Some(other.trim_start_matches("--hallmark-repo=").to_owned());
             }
@@ -470,6 +500,12 @@ pub fn state_from_args() -> State {
             other if other.starts_with("--hallmark-huge-diff=") => {
                 huge_diff_lines = other
                     .trim_start_matches("--hallmark-huge-diff=")
+                    .parse::<usize>()
+                    .ok();
+            }
+            other if other.starts_with("--hallmark-tabs=") => {
+                tab_count = other
+                    .trim_start_matches("--hallmark-tabs=")
                     .parse::<usize>()
                     .ok();
             }
@@ -487,6 +523,9 @@ pub fn state_from_args() -> State {
     if let Some(lines) = huge_diff_lines {
         state.huge_diff = Some(huge_diff::generated(lines));
         state.title = format!("Hallmark — Huge diff ({lines} rows)");
+    }
+    if let Some(count) = tab_count {
+        tabs::seed_demo_sessions(&mut state, count);
     }
     if let Some(view_name) = view.as_deref() {
         state.view = match view_name {
@@ -767,12 +806,15 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(t.bg)
+        .child(tabs::view(s, cx))
         .child(header)
         .child(body)
         .child(status);
 
     if let Some(palette) = &s.palette {
         root = root.child(palette_overlay(s, palette, &t, accent));
+    } else if let Some(overlay) = tabs::overlay(s, &t, accent) {
+        root = root.child(overlay);
     } else if let Some(overlay) = reorder::overlay(s, &t, accent) {
         root = root.child(overlay);
     }

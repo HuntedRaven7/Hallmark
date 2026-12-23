@@ -1,0 +1,1642 @@
+//! Top session tab strip over [`State::sessions`] (M7, issue #113).
+//!
+//! Each tab represents one [`session::Session`] from [`session::SessionRegistry`]: a branch lane,
+//! dependent stack, PR review, jj change stack or agent worktree task. The strip is rendered with
+//! Rune's `scroll_x` + `virtual_cols` so 30+ tabs stay bounded, and each tab preserves its own
+//! lane/selection, active diff anchor, hunk, filter and review marks across switches.
+//!
+//! No I/O happens here: row builders read in-memory `State` only. Drag payloads and their keyboard
+//! equivalents (`alt+shift+left`/`right`) share the same [`SessionRegistry::reorder`] transition,
+//! which respects pinned tab slots and never discards work on close.
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::State;
+use crate::command::Command;
+use crate::session::{self, Session, SessionId, SessionKind, SessionRegistry};
+use crate::shell::ViewId;
+use hallmark_core::RepoId;
+use rune::tok::{self, space, type_};
+use rune::{
+    Chord, ChordKey, ChordMod, Color, Cx, DragPayload, El, PayloadHoverPhase, ScrollPos,
+    ScrollSpec, Tx, col, el, row, text,
+};
+
+/// Height of the tab strip row in logical points.
+pub const TAB_STRIP_HEIGHT: f32 = 36.0;
+/// Estimated width of one tab used by `virtual_cols`.
+pub const TAB_WIDTH: f32 = 184.0;
+/// Height of one tab.
+pub const TAB_HEIGHT: f32 = 30.0;
+/// Height of one overflow-menu row.
+pub const OVERFLOW_ROW_HEIGHT: f32 = 28.0;
+/// Horizontal overscan for the virtualized tab strip.
+pub const TAB_OVERSCAN_VIEWPORTS: f32 = 0.5;
+pub const TAB_OVERSCAN_EDGE: f32 = 2.0;
+/// Number of tabs shown before the overflow menu button appears.
+pub const OVERFLOW_VISIBLE_LIMIT: usize = 6;
+/// Maximum number of badges painted inside one tab (all badges remain in its accessible label).
+pub const MAX_VISIBLE_BADGES: usize = 4;
+
+fn mod_key(key: ChordKey) -> Chord {
+    Chord::new(key).with(ChordMod::Primary)
+}
+
+fn mod_alt_key(key: ChordKey) -> Chord {
+    Chord::new(key).with(ChordMod::Primary).with(ChordMod::Alt)
+}
+
+fn mod_shift_key(key: ChordKey) -> Chord {
+    Chord::new(key)
+        .with(ChordMod::Primary)
+        .with(ChordMod::Shift)
+}
+
+fn alt_shift_key(key: ChordKey) -> Chord {
+    Chord::new(key).with(ChordMod::Alt).with(ChordMod::Shift)
+}
+
+/// Activity state of an agent-backed worktree task.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentRunState {
+    #[default]
+    Idle,
+    Running,
+    Failed,
+}
+
+/// Per-tab UI state preserved when switching sessions.
+///
+/// Everything here is serde-safe so tabs can be persisted with `.hallmark/sessions.json` (#116)
+/// without storing `Diff` or `LineAnchor` structs that depend on the current diff snapshot.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TabState {
+    /// Selected lane index within the session.
+    pub selected_lane: usize,
+    /// Selected file index in the Changes view.
+    pub selected_file: usize,
+    /// Active Changes section (`"staged"` or `"unstaged"`).
+    pub active_section: String,
+    /// Active hunk index in the shared diff viewer.
+    pub selected_hunk: usize,
+    /// Stable [`crate::diff_view::LineAnchor::key`] of the active diff line.
+    pub active_anchor: Option<String>,
+    /// Preserved vertical scroll offset of the diff viewport.
+    pub diff_scroll: f32,
+    /// Preserved vertical scroll offset of the lane commit rail.
+    pub lane_scroll: f32,
+    /// Active history / lane filter text.
+    pub filter: String,
+    /// Reviewed `(path, hunk_index)` marks from the pre-push review view.
+    pub review_marks: BTreeSet<(String, usize)>,
+    /// Number of active risk flags for this tab.
+    pub risk_flags: usize,
+    /// Number of unassigned/changed files last observed for this tab.
+    pub changed_count: usize,
+    /// Agent task state for running/failed badge rendering.
+    pub agent_state: AgentRunState,
+    /// Last view active while working in this tab (`"changes"`, `"review"`, ...).
+    pub view: String,
+}
+
+/// Live UI state of the tab strip.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TabsState {
+    /// Preserved state keyed by [`SessionId`].
+    pub states: BTreeMap<SessionId, TabState>,
+    /// Whether the `+` session creation menu is open.
+    pub new_menu: bool,
+    /// Whether the overflow menu listing every tab is open.
+    pub overflow_menu: bool,
+    /// Index of the most recently focused tab, for keyboard navigation.
+    pub focused: Option<usize>,
+    /// Horizontal scroll offset of the tab strip viewport.
+    pub strip_scroll: f32,
+    /// Row currently highlighted by a dragged tab.
+    #[serde(skip)]
+    pub drop_hover: Option<usize>,
+    /// Last duplicate-session guard rejection.
+    #[serde(skip)]
+    pub duplicate_error: Option<String>,
+}
+
+impl TabsState {
+    /// Closes both tab-strip menus.
+    pub fn close_menus(&mut self) {
+        self.new_menu = false;
+        self.overflow_menu = false;
+    }
+
+    /// Whether either tab-strip menu is open.
+    #[must_use]
+    pub fn menu_open(&self) -> bool {
+        self.new_menu || self.overflow_menu
+    }
+
+    /// Returns the preserved state for `id`, inserting a default entry when absent.
+    pub fn state_mut(&mut self, id: &SessionId) -> &mut TabState {
+        self.states.entry(id.clone()).or_default()
+    }
+}
+
+/// Typed in-app drag payload for reordering session tabs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabDrag {
+    pub session_id: SessionId,
+    pub from: usize,
+}
+
+/// Tone of a compact status badge on a session tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BadgeTone {
+    Neutral,
+    Accent,
+    Success,
+    Warn,
+    Danger,
+}
+
+impl BadgeTone {
+    fn color(self, t: &tok::Theme, accent: Color) -> Color {
+        match self {
+            Self::Neutral => t.text_secondary,
+            Self::Accent => accent,
+            Self::Success => tok::accent(3, true),
+            Self::Warn => tok::accent(4, true),
+            Self::Danger => tok::accent(0, true),
+        }
+    }
+}
+
+/// One status badge rendered inside a tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabBadge {
+    pub key: &'static str,
+    pub text: String,
+    pub tone: BadgeTone,
+    /// Human-readable description included in the tab's accessibility label.
+    pub label: String,
+}
+
+/// Derived presentation of one tab: kind icon, repo indicator and status badges.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabBadges {
+    pub kind_icon: &'static str,
+    pub kind_label: &'static str,
+    pub repo: String,
+    pub vcs: &'static str,
+    pub badges: Vec<TabBadge>,
+}
+
+impl TabBadges {
+    /// Full accessible description of this tab's status.
+    #[must_use]
+    pub fn accessible_summary(&self) -> String {
+        let mut out = format!("{} {} {} tab", self.kind_label, self.vcs, self.repo);
+        for badge in &self.badges {
+            out.push_str("; ");
+            out.push_str(&badge.label);
+        }
+        out
+    }
+}
+
+/// Compact, ASCII-safe kind icon guaranteed to render with Rune's embedded fonts.
+#[must_use]
+pub const fn kind_icon(kind: SessionKind) -> &'static str {
+    match kind {
+        SessionKind::BranchLane => "~",
+        SessionKind::Stack => "=",
+        SessionKind::PullRequest => "#",
+        SessionKind::JjChange => "@",
+        SessionKind::WorktreeTask => "*",
+    }
+}
+
+fn vcs_label(vcs: hallmark_core::VcsKind) -> &'static str {
+    match vcs {
+        hallmark_core::VcsKind::Git => "git",
+        hallmark_core::VcsKind::Jj => "jj",
+    }
+}
+
+fn short_repo(repo: &RepoId) -> String {
+    let raw = repo.as_str();
+    let name = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
+    let name = name.trim();
+    if name.is_empty() {
+        "workspace".to_owned()
+    } else {
+        name.chars().take(14).collect()
+    }
+}
+
+/// Stable element key for a session's tab.
+#[must_use]
+pub fn tab_key(id: &SessionId) -> String {
+    format!("session-tab-{id}")
+}
+
+/// Stable version token for `virtual_cols` keys, bumped on reorder/close/add.
+#[must_use]
+pub fn tab_order_version(registry: &SessionRegistry) -> String {
+    registry
+        .sessions()
+        .iter()
+        .map(|session| session.id.as_str())
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+/// Derives the badges for `session` from its [`session::SessionBadges`] and preserved `state`.
+#[must_use]
+pub fn badge_summary(session: &Session, state: &TabState) -> TabBadges {
+    let b = &session.badges;
+    let mut badges = Vec::new();
+    let mut push = |key: &'static str, text: String, tone: BadgeTone, label: String| {
+        badges.push(TabBadge {
+            key,
+            text,
+            tone,
+            label,
+        });
+    };
+
+    let changed = state.changed_count.max(usize::from(b.dirty_worktree));
+    if changed > 0 {
+        push(
+            "changed",
+            format!("+{changed}"),
+            BadgeTone::Warn,
+            format!("{changed} changed or unassigned file(s)"),
+        );
+    }
+    let risk = state.risk_flags + usize::from(b.conflicted);
+    if risk > 0 {
+        push(
+            "risk",
+            format!("!{risk}"),
+            BadgeTone::Danger,
+            format!("{risk} risk flag(s) or conflict(s)"),
+        );
+    }
+    if b.ci_failed {
+        push(
+            "ci",
+            "CIx".to_owned(),
+            BadgeTone::Danger,
+            "CI failed".to_owned(),
+        );
+    } else if b.ci_running {
+        push(
+            "ci",
+            "CI~".to_owned(),
+            BadgeTone::Warn,
+            "CI running".to_owned(),
+        );
+    } else if session.kind == SessionKind::PullRequest {
+        push(
+            "ci",
+            "CIok".to_owned(),
+            BadgeTone::Success,
+            "CI passed".to_owned(),
+        );
+    }
+    if b.ahead > 0 || b.behind > 0 {
+        push(
+            "ahead_behind",
+            format!("^{}v{}", b.ahead, b.behind),
+            BadgeTone::Neutral,
+            format!("{} ahead, {} behind", b.ahead, b.behind),
+        );
+    }
+    if b.approvals > 0 {
+        push(
+            "approvals",
+            format!("ok{}", b.approvals),
+            BadgeTone::Success,
+            format!("{} approval(s)", b.approvals),
+        );
+    } else if session.kind == SessionKind::PullRequest && session.pr_number.is_some() {
+        push(
+            "approvals",
+            "review".to_owned(),
+            BadgeTone::Accent,
+            "approvals needed".to_owned(),
+        );
+    }
+    match state.agent_state {
+        AgentRunState::Running => push(
+            "agent",
+            "run".to_owned(),
+            BadgeTone::Accent,
+            "agent running".to_owned(),
+        ),
+        AgentRunState::Failed => push(
+            "agent",
+            "fail".to_owned(),
+            BadgeTone::Danger,
+            "agent failed".to_owned(),
+        ),
+        AgentRunState::Idle => {
+            if let Some(agent) = &session.agent {
+                let short: String = agent.chars().take(8).collect();
+                push(
+                    "agent",
+                    short.clone(),
+                    BadgeTone::Neutral,
+                    format!("agent {agent} idle"),
+                );
+            }
+        }
+    }
+    if b.isolated {
+        push(
+            "isolated",
+            "wt".to_owned(),
+            BadgeTone::Accent,
+            "isolated worktree".to_owned(),
+        );
+    }
+    if b.draft {
+        push(
+            "draft",
+            "draft".to_owned(),
+            BadgeTone::Neutral,
+            "draft".to_owned(),
+        );
+    }
+    let comments = b.unread.max(b.comments);
+    if comments > 0 {
+        push(
+            "comments",
+            format!("c{comments}"),
+            BadgeTone::Neutral,
+            format!("{comments} comment(s), {} unread", b.unread),
+        );
+    }
+
+    TabBadges {
+        kind_icon: kind_icon(session.kind),
+        kind_label: session.kind.label(),
+        repo: short_repo(&session.repo_id),
+        vcs: vcs_label(session.vcs),
+        badges,
+    }
+}
+
+fn section_label(section: crate::changes::ChangeSection) -> &'static str {
+    match section {
+        crate::changes::ChangeSection::Staged => "staged",
+        crate::changes::ChangeSection::Unstaged => "unstaged",
+    }
+}
+
+fn view_label(view: ViewId) -> &'static str {
+    match view {
+        ViewId::Changes => "changes",
+        ViewId::Review => "review",
+        ViewId::History => "history",
+        ViewId::Worktrees => "worktrees",
+        ViewId::Keymap => "keymap",
+    }
+}
+
+fn view_from_label(label: &str) -> Option<ViewId> {
+    match label {
+        "changes" => Some(ViewId::Changes),
+        "review" => Some(ViewId::Review),
+        "history" => Some(ViewId::History),
+        "worktrees" => Some(ViewId::Worktrees),
+        "keymap" => Some(ViewId::Keymap),
+        _ => None,
+    }
+}
+
+/// Captures the active tab's selection, scroll offsets, filter and review marks into
+/// [`TabsState::states`] before switching away.
+pub fn save_active(s: &mut State) {
+    let Some(id) = s.sessions.active_id().cloned() else {
+        return;
+    };
+    let mut state = s.tabs.states.remove(&id).unwrap_or_default();
+    state.selected_lane = s
+        .sessions
+        .active()
+        .map_or(0, |session| session.selected_lane);
+    state.selected_file = s.changes.selected;
+    state.active_section = section_label(s.changes.active_section).to_owned();
+    state.selected_hunk = s.selected_hunk;
+    state.active_anchor = s.diff_view.selected_anchor().map(|a| a.key());
+    state.filter = s.history.message_query.clone();
+    state.review_marks = s.pre_push.reviewed.clone();
+    state.risk_flags = s.pre_push.risk_report.active().count();
+    state.changed_count = s.changes.entries.len();
+    state.view = view_label(s.view).to_owned();
+    s.tabs.states.insert(id, state);
+}
+
+/// Restores the target tab's preserved state into the live views.
+pub fn load_active(s: &mut State, tx: &mut Tx) {
+    let Some(id) = s.sessions.active_id().cloned() else {
+        return;
+    };
+    let state = s.tabs.states.get(&id).cloned().unwrap_or_default();
+    let _ = s.sessions.select_lane(&id, state.selected_lane);
+    s.changes.selected = state.selected_file;
+    s.changes.active_section = if state.active_section == "staged" {
+        crate::changes::ChangeSection::Staged
+    } else {
+        crate::changes::ChangeSection::Unstaged
+    };
+    s.selected_hunk = state.selected_hunk;
+    s.diff_view.select_hunk(state.selected_hunk);
+    if let Some(key) = &state.active_anchor
+        && let Some(row) = s
+            .diff_view
+            .rows()
+            .iter()
+            .find(|row| row.anchor().key() == *key)
+    {
+        s.diff_view.select_anchor(row.anchor().clone());
+    }
+    s.pre_push.selected_hunk = state.selected_hunk;
+    s.pre_push.reviewed = state.review_marks.clone();
+    s.history.message_query = rune::TextEdit::new(state.filter.as_str());
+    s.history.sync_filters();
+    if let Some(view) = view_from_label(&state.view) {
+        s.view = view;
+    }
+    tx.scroll_to_y("diff-viewport", state.diff_scroll);
+}
+
+/// Activates `id`, saving the outgoing tab's state and restoring the incoming tab's state.
+pub fn activate(s: &mut State, tx: &mut Tx, id: &SessionId) {
+    if s.sessions.active_id() == Some(id) {
+        tx.focus(tab_key(id), true);
+        return;
+    }
+    if s.sessions.find(id).is_none() {
+        return;
+    }
+    save_active(s);
+    let Ok(session) = s.sessions.switch(id) else {
+        return;
+    };
+    let title = session.title.clone();
+    let key = tab_key(id);
+    load_active(s, tx);
+    s.tabs.close_menus();
+    tx.focus(key, true);
+    s.set_status(format!("Session tab: {title}"));
+}
+
+/// Activates the tab at `index` (0-based), ignoring out-of-range indices.
+pub fn activate_index(s: &mut State, tx: &mut Tx, index: usize) {
+    let Some(session) = s.sessions.sessions().get(index).cloned() else {
+        return;
+    };
+    activate(s, tx, &session.id);
+}
+
+/// Activates the next tab, wrapping around.
+pub fn activate_next(s: &mut State, tx: &mut Tx) {
+    if s.sessions.is_empty() {
+        return;
+    }
+    save_active(s);
+    let Some(session) = s.sessions.activate_next() else {
+        return;
+    };
+    let id = session.id.clone();
+    let title = session.title.clone();
+    load_active(s, tx);
+    tx.focus(tab_key(&id), true);
+    s.set_status(format!("Session tab: {title}"));
+}
+
+/// Activates the previous tab, wrapping around.
+pub fn activate_previous(s: &mut State, tx: &mut Tx) {
+    if s.sessions.is_empty() {
+        return;
+    }
+    save_active(s);
+    let Some(session) = s.sessions.activate_previous() else {
+        return;
+    };
+    let id = session.id.clone();
+    let title = session.title.clone();
+    load_active(s, tx);
+    tx.focus(tab_key(&id), true);
+    s.set_status(format!("Session tab: {title}"));
+}
+
+/// Closes `id`, preserving all repository work and reporting dirty isolated worktrees.
+pub fn close_by_id(s: &mut State, tx: &mut Tx, id: &SessionId) {
+    let Some(session) = s.sessions.find(id).cloned() else {
+        return;
+    };
+    match s.sessions.close(id) {
+        Ok(outcome) => {
+            s.tabs.states.remove(id);
+            let message = if outcome.needs_confirmation() {
+                format!(
+                    "Closed {} — {} dirty isolated worktree(s) preserved",
+                    session.title,
+                    outcome.needs_confirmation.len()
+                )
+            } else {
+                format!("Closed {} — work preserved", session.title)
+            };
+            save_active(s);
+            load_active(s, tx);
+            if let Some(active) = s.sessions.active_id().cloned() {
+                tx.focus(tab_key(&active), true);
+            }
+            s.set_status(message);
+        }
+        Err(err) => s.set_status(err.to_string()),
+    }
+}
+
+/// Closes the active session tab.
+pub fn close_active(s: &mut State, tx: &mut Tx) {
+    let Some(id) = s.sessions.active_id().cloned() else {
+        return;
+    };
+    close_by_id(s, tx, &id);
+}
+
+/// Pins or unpins `id`. Pinned tabs keep their slot and cannot be closed or dragged.
+pub fn set_pinned(s: &mut State, tx: &mut Tx, id: &SessionId, pinned: bool) {
+    match s.sessions.pin(id, pinned) {
+        Ok(()) => {
+            let title = s
+                .sessions
+                .find(id)
+                .map_or_else(String::new, |s| s.title.clone());
+            s.set_status(if pinned {
+                format!("Pinned session tab: {title}")
+            } else {
+                format!("Unpinned session tab: {title}")
+            });
+        }
+        Err(err) => s.set_status(err.to_string()),
+    }
+    tx.focus(tab_key(id), true);
+}
+
+/// Toggles the pin state of the active tab.
+pub fn toggle_pin_active(s: &mut State, tx: &mut Tx) {
+    let Some(id) = s.sessions.active_id().cloned() else {
+        return;
+    };
+    let pinned = s.sessions.find(&id).is_some_and(|session| session.pinned);
+    set_pinned(s, tx, &id, !pinned);
+}
+
+/// Moves the active tab by `delta` slots (negative left, positive right), respecting pins.
+pub fn move_active(s: &mut State, tx: &mut Tx, delta: isize) {
+    let Some(id) = s.sessions.active_id().cloned() else {
+        return;
+    };
+    let Some(from) = s.sessions.index_of(&id) else {
+        return;
+    };
+    let target = from.saturating_add_signed(delta).min(s.sessions.len() - 1);
+    if target == from {
+        return;
+    }
+    match s.sessions.reorder(&id, target) {
+        Ok(()) => {
+            let position = s.sessions.index_of(&id).unwrap_or(target) + 1;
+            s.set_status(format!("Moved session tab to position {position}"));
+            tx.focus(tab_key(&id), true);
+        }
+        Err(err) => s.set_status(err.to_string()),
+    }
+}
+
+/// Applies a tab drag/drop onto `target_index`.
+pub fn reorder_drop(s: &mut State, tx: &mut Tx, drag: &TabDrag, target_index: usize) {
+    s.tabs.drop_hover = None;
+    let Some(target) = s.sessions.sessions().get(target_index).cloned() else {
+        return;
+    };
+    if drag.session_id == target.id {
+        return;
+    }
+    match s.sessions.reorder(&drag.session_id, target_index) {
+        Ok(()) => {
+            let position = s
+                .sessions
+                .index_of(&drag.session_id)
+                .unwrap_or(target_index)
+                + 1;
+            s.set_status(format!("Reordered session tab to position {position}"));
+            tx.focus(tab_key(&drag.session_id), true);
+        }
+        Err(err) => s.set_status(err.to_string()),
+    }
+}
+
+/// Detects a duplicate session by id, PR number or `(repo, kind, title)`.
+///
+/// Guards against opening two tabs for the same PR or branch lane while still allowing multiple
+/// distinct new sessions of the same kind.
+#[must_use]
+pub fn duplicate_guard(registry: &SessionRegistry, candidate: &Session) -> Option<SessionId> {
+    if let Some(existing) = registry.find(&candidate.id) {
+        return Some(existing.id.clone());
+    }
+    registry
+        .sessions()
+        .iter()
+        .find(|existing| {
+            if existing.repo_id != candidate.repo_id {
+                return false;
+            }
+            if existing.kind == SessionKind::PullRequest
+                && candidate.kind == SessionKind::PullRequest
+                && existing.pr_number.is_some()
+                && existing.pr_number == candidate.pr_number
+            {
+                return true;
+            }
+            existing.kind == candidate.kind
+                && !candidate.title.trim().is_empty()
+                && existing
+                    .title
+                    .trim()
+                    .eq_ignore_ascii_case(candidate.title.trim())
+        })
+        .map(|existing| existing.id.clone())
+}
+
+/// Opens an explicitly constructed [`Session`] with duplicate guard and state preservation.
+pub fn open_session(
+    s: &mut State,
+    tx: &mut Tx,
+    session: Session,
+) -> Result<SessionId, session::SessionError> {
+    if let Some(existing) = duplicate_guard(&s.sessions, &session) {
+        s.tabs.duplicate_error = Some(format!("Session already open: {}", session.title));
+        s.set_status(format!(
+            "Duplicate session — already open: {}",
+            session.title
+        ));
+        return Err(session::SessionError::Duplicate(existing));
+    }
+    save_active(s);
+    let id = s.sessions.add(session)?;
+    s.tabs.duplicate_error = None;
+    s.tabs.close_menus();
+    let title = s
+        .sessions
+        .find(&id)
+        .map_or_else(String::new, |session| session.title.clone());
+    load_active(s, tx);
+    tx.focus(tab_key(&id), true);
+    s.set_status(format!("Opened session tab: {title}"));
+    Ok(id)
+}
+
+/// Creates a new session of `kind` from the `+` menu or command palette.
+pub fn create_session(s: &mut State, tx: &mut Tx, kind: SessionKind) {
+    let repo_id = s
+        .repo_id
+        .clone()
+        .unwrap_or_else(|| RepoId::new("workspace"));
+    let seq = s
+        .sessions
+        .sessions()
+        .iter()
+        .filter(|session| session.kind == kind)
+        .count()
+        + 1;
+    let mut session = Session::new(kind, format!("{} {seq}", kind.label()), repo_id, 0);
+    if kind == SessionKind::WorktreeTask {
+        session.agent = Some("agent".to_owned());
+    }
+    if let Err(err) = open_session(s, tx, session) {
+        s.set_status(err.to_string());
+    }
+}
+
+/// Opens the `+` creation menu.
+pub fn open_new_menu(s: &mut State, tx: &mut Tx) {
+    if s.tabs.new_menu {
+        close_menus(s, tx);
+        return;
+    }
+    s.tabs.close_menus();
+    s.tabs.new_menu = true;
+    tx.focus("tabs-new-branch", true);
+    s.set_status("New session");
+}
+
+/// Opens the overflow menu listing all sessions.
+pub fn open_overflow_menu(s: &mut State, tx: &mut Tx) {
+    if s.tabs.overflow_menu {
+        close_menus(s, tx);
+        return;
+    }
+    if let Some(id) = s.sessions.active_id().cloned() {
+        save_active(s);
+        tx.focus(format!("tabs-overflow-row-{}", id.as_str()), true);
+    }
+    s.tabs.close_menus();
+    s.tabs.overflow_menu = true;
+    s.set_status(format!("{} session tabs", s.sessions.len()));
+}
+
+/// Dismisses any open tab-strip menu.
+pub fn close_menus(s: &mut State, tx: &mut Tx) {
+    let was_open = s.tabs.menu_open();
+    s.tabs.close_menus();
+    if was_open {
+        if let Some(id) = s.sessions.active_id().cloned() {
+            tx.focus(tab_key(&id), false);
+        }
+        s.status = format!("Session tab: {}", current_title(s));
+    }
+}
+
+fn current_title(s: &State) -> String {
+    s.sessions
+        .active()
+        .map_or_else(|| "No sessions".to_owned(), |session| session.title.clone())
+}
+
+/// Seeds `count` deterministic demo sessions for headless E2E captures (`--hallmark-tabs=N`).
+///
+/// No repository I/O is performed; badges are synthetic so 30+ tab virtualization and keyboard
+/// navigation can be tested on any platform.
+pub fn seed_demo_sessions(s: &mut State, count: usize) {
+    let kinds = [
+        SessionKind::BranchLane,
+        SessionKind::Stack,
+        SessionKind::PullRequest,
+        SessionKind::JjChange,
+        SessionKind::WorktreeTask,
+    ];
+    let repo = s
+        .repo_id
+        .clone()
+        .unwrap_or_else(|| RepoId::new("workspace"));
+    for i in 0..count {
+        let kind = kinds[i % kinds.len()];
+        let mut session = Session::new(
+            kind,
+            format!("Session {i:02} — {}", kind.label()),
+            repo.clone(),
+            1_700_000_000 + i as i64,
+        );
+        session.id = SessionId::new(format!("demo-{i:02}"));
+        if kind == SessionKind::JjChange {
+            session.vcs = hallmark_core::VcsKind::Jj;
+        }
+        if kind == SessionKind::PullRequest {
+            session.pr_number = Some((i + 1) as u64);
+        }
+        if kind == SessionKind::WorktreeTask {
+            session.agent = Some("agent".to_owned());
+        }
+        session.badges.dirty_worktree = i % 3 == 0;
+        session.badges.conflicted = i % 7 == 0;
+        session.badges.ci_failed = i % 11 == 0;
+        session.badges.ci_running = i % 5 == 0 && !session.badges.ci_failed;
+        session.badges.ahead = (i % 4) as u64;
+        session.badges.behind = (i % 3) as u64;
+        session.badges.approvals = i % 2;
+        session.badges.isolated =
+            matches!(kind, SessionKind::PullRequest | SessionKind::WorktreeTask);
+        session.pinned = i == 0;
+        let _ = s.sessions.add(session);
+    }
+    s.set_status(format!("{} session tabs", s.sessions.len()));
+}
+
+/// Commands registered by the tab strip in `default_commands()`.
+///
+/// Direct numeric chords use `mod+alt+1..9` so they never conflict with the existing `view.*`
+/// `mod+1..4` bindings on Linux, macOS or Windows. When two or more tabs are open, the shell's
+/// key capture also accepts `mod+1..9` for direct activation.
+#[must_use]
+pub fn commands() -> Vec<Command> {
+    let mut out = vec![
+        Command {
+            id: "tabs.new",
+            title: "New session tab",
+            category: "Session",
+            chord: mod_key(ChordKey::Char('t')),
+            run: |s, tx| open_new_menu(s, tx),
+        },
+        Command {
+            id: "tabs.new_branch_lane",
+            title: "Create branch lane session",
+            category: "Session",
+            chord: mod_alt_key(ChordKey::Char('n')),
+            run: |s, tx| create_session(s, tx, SessionKind::BranchLane),
+        },
+        Command {
+            id: "tabs.close",
+            title: "Close active session tab",
+            category: "Session",
+            chord: mod_key(ChordKey::Char('w')),
+            run: close_active,
+        },
+        Command {
+            id: "tabs.toggle_pin",
+            title: "Pin / unpin active tab",
+            category: "Session",
+            chord: mod_shift_key(ChordKey::Char('t')),
+            run: toggle_pin_active,
+        },
+        Command {
+            id: "tabs.next",
+            title: "Next session tab",
+            category: "Session",
+            chord: mod_key(ChordKey::Tab),
+            run: activate_next,
+        },
+        Command {
+            id: "tabs.previous",
+            title: "Previous session tab",
+            category: "Session",
+            chord: mod_shift_key(ChordKey::Tab),
+            run: activate_previous,
+        },
+        Command {
+            id: "tabs.move_left",
+            title: "Move active tab left",
+            category: "Session",
+            chord: alt_shift_key(ChordKey::Left),
+            run: |s, tx| move_active(s, tx, -1),
+        },
+        Command {
+            id: "tabs.move_right",
+            title: "Move active tab right",
+            category: "Session",
+            chord: alt_shift_key(ChordKey::Right),
+            run: |s, tx| move_active(s, tx, 1),
+        },
+        Command {
+            id: "tabs.overflow",
+            title: "Show all session tabs",
+            category: "Session",
+            chord: mod_alt_key(ChordKey::Char('o')),
+            run: open_overflow_menu,
+        },
+        Command {
+            id: "tabs.close_menu",
+            title: "Close tab menu",
+            category: "Session",
+            chord: mod_alt_key(ChordKey::Char('x')),
+            run: close_menus,
+        },
+    ];
+    for digit in '1'..='9' {
+        let index = (digit as u32 - '1' as u32) as usize;
+        out.push(Command {
+            id: match digit {
+                '1' => "tabs.switch_1",
+                '2' => "tabs.switch_2",
+                '3' => "tabs.switch_3",
+                '4' => "tabs.switch_4",
+                '5' => "tabs.switch_5",
+                '6' => "tabs.switch_6",
+                '7' => "tabs.switch_7",
+                '8' => "tabs.switch_8",
+                _ => "tabs.switch_9",
+            },
+            title: match digit {
+                '1' => "Switch to tab 1",
+                '2' => "Switch to tab 2",
+                '3' => "Switch to tab 3",
+                '4' => "Switch to tab 4",
+                '5' => "Switch to tab 5",
+                '6' => "Switch to tab 6",
+                '7' => "Switch to tab 7",
+                '8' => "Switch to tab 8",
+                _ => "Switch to tab 9",
+            },
+            category: "Session",
+            chord: mod_alt_key(ChordKey::Char(digit)),
+            run: move |s: &mut State, tx: &mut Tx| activate_index(s, tx, index),
+        });
+    }
+    out
+}
+
+fn focus_ring(el: El, accent: Color) -> El {
+    el.focusable(true)
+        .focus_ring(2.0, 2.0, accent)
+        .focus_ring_always()
+}
+
+/// Renders the top session tab strip, including `+` and overflow buttons.
+pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
+    let t = tok::theme(true);
+    let accent = tok::accent(2, true);
+    let count = s.sessions.len();
+
+    let mut strip = row()
+        .key("session-tab-strip")
+        .role("tablist")
+        .label("Session tabs")
+        .w_full()
+        .h(TAB_STRIP_HEIGHT)
+        .min_w(0.0)
+        .px(space::S2)
+        .gap(space::S2)
+        .items_center()
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .child(
+            row()
+                .key("session-tabs-viewport")
+                .role("region")
+                .label("Session tab rows")
+                .h_full()
+                .grow(1.0)
+                .min_w(0.0)
+                .scroll_x()
+                .on_scroll_offset_state(|st: &mut State, pos: ScrollPos, tx: &mut Tx| {
+                    if (st.tabs.strip_scroll - pos.offset[0]).abs() > 0.5 {
+                        st.tabs.strip_scroll = pos.offset[0];
+                        tx.live_only();
+                    }
+                })
+                .child(
+                    row()
+                        .key("session-tabs-columns")
+                        .h_full()
+                        .gap(2.0)
+                        .virtual_overscan(TAB_OVERSCAN_VIEWPORTS, TAB_OVERSCAN_EDGE)
+                        .virtual_rows_version(tab_order_version(&s.sessions))
+                        .virtual_cols(
+                            count,
+                            TAB_WIDTH,
+                            |s: &State, i| {
+                                Cow::Owned(format!("tab-{}", s.sessions.sessions()[i].id.as_str()))
+                            },
+                            render_tab,
+                        ),
+                ),
+        );
+
+    if count == 0 {
+        strip = strip.child(
+            text("No open sessions")
+                .key("tabs-empty")
+                .font(type_::MONO_CAPTION)
+                .color(t.text_secondary),
+        );
+    }
+    if count > OVERFLOW_VISIBLE_LIMIT {
+        strip = strip.child(focus_ring(
+            row()
+                .key("tabs-overflow-button")
+                .role("button")
+                .label(format!("Show all {count} session tabs"))
+                .h(24.0)
+                .px(space::S2)
+                .gap(space::S1)
+                .center_y()
+                .radius(tok::radius::SM)
+                .fill(t.control_off)
+                .border(1.0, t.card_border)
+                .child(
+                    text(format!("+{count}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(accent),
+                )
+                .on_press(open_overflow_menu),
+            accent,
+        ));
+    }
+    strip.child(focus_ring(
+        row()
+            .key("tabs-new-button")
+            .role("button")
+            .label("New session tab")
+            .h(24.0)
+            .w(28.0)
+            .center()
+            .radius(tok::radius::SM)
+            .fill(t.control_off)
+            .border(1.0, t.card_border)
+            .child(text("+").font(type_::TITLE).color(t.text))
+            .on_press(open_new_menu),
+        accent,
+    ))
+}
+
+fn render_tab(s: &State, i: usize) -> El {
+    let t = tok::theme(true);
+    let accent = tok::accent(2, true);
+    let Some(session) = s.sessions.sessions().get(i).cloned() else {
+        return row().w(TAB_WIDTH).h(TAB_HEIGHT);
+    };
+    let id = session.id.clone();
+    let active = s.sessions.active_id() == Some(&id);
+    let hovered = s.tabs.drop_hover == Some(i);
+    let state = s.tabs.states.get(&id).cloned().unwrap_or_default();
+    let badges = badge_summary(&session, &state);
+    let label = format!(
+        "{} tab {}{} {}",
+        session.title,
+        if session.pinned { "pinned " } else { "" },
+        badges.accessible_summary(),
+        if active { ", selected" } else { "" }
+    );
+
+    let mut inner = row()
+        .key(tab_key(&id))
+        .role("tab")
+        .label(label)
+        .checked(active)
+        .h(TAB_HEIGHT)
+        .w(TAB_WIDTH)
+        .px(space::S2)
+        .gap(space::S2)
+        .center_y()
+        .radius(tok::radius::SM)
+        .fill(if active {
+            accent.alpha(0.24)
+        } else if hovered {
+            tok::accent(3, true).alpha(0.35)
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(
+            1.0,
+            if active {
+                accent.alpha(0.7)
+            } else if hovered {
+                tok::accent(3, true)
+            } else {
+                t.separator
+            },
+        )
+        .child(
+            text(badges.kind_icon)
+                .key(format!("session-tab-kind-{}", id.as_str()))
+                .font(type_::MONO_CAPTION)
+                .color(if active { accent } else { t.text_secondary }),
+        )
+        .child(
+            text(session.title.as_str())
+                .key(format!("session-tab-title-{}", id.as_str()))
+                .font(type_::LABEL)
+                .color(t.text)
+                .truncate_fade(),
+        )
+        .child(el().grow(1.0).min_w(0.0))
+        .child(
+            text(format!("{}:{}", badges.repo, badges.vcs))
+                .key(format!("session-tab-repo-{}", id.as_str()))
+                .font(type_::MONO_CAPTION)
+                .color(t.text_secondary)
+                .truncate_fade(),
+        );
+
+    for badge in badges.badges.iter().take(MAX_VISIBLE_BADGES) {
+        inner = inner.child(
+            text(badge.text.as_str())
+                .key(format!("session-tab-badge-{}-{}", id.as_str(), badge.key))
+                .font(type_::MONO_CAPTION)
+                .color(badge.tone.color(&t, accent)),
+        );
+    }
+    if badges.badges.len() > MAX_VISIBLE_BADGES {
+        inner = inner.child(
+            text(format!("+{}", badges.badges.len() - MAX_VISIBLE_BADGES))
+                .font(type_::MONO_CAPTION)
+                .color(t.text_secondary),
+        );
+    }
+    if session.pinned {
+        inner = inner.child(
+            text("P")
+                .key(format!("session-tab-pin-{}", id.as_str()))
+                .font(type_::MONO_CAPTION)
+                .color(accent),
+        );
+    }
+    let inner = focus_ring(inner, accent).on_press(move |st: &mut State, tx: &mut Tx| {
+        activate(st, tx, &id);
+    });
+
+    let mut cell = row()
+        .key(format!("tab-cell-{}", id.as_str()))
+        .h(TAB_HEIGHT)
+        .w(TAB_WIDTH)
+        .items_center()
+        .child(inner);
+
+    if !session.pinned {
+        let drag_id = id.clone();
+        let drag_title = session.title.clone();
+        cell = cell
+            .on_drag_payload(move |st: &State| {
+                st.sessions.index_of(&drag_id).map(|from| {
+                    DragPayload::new(TabDrag {
+                        session_id: drag_id.clone(),
+                        from,
+                    })
+                })
+            })
+            .drag_preview_label(drag_title)
+            .child(focus_ring(
+                row()
+                    .key(format!("session-tab-close-{}", id.as_str()))
+                    .role("button")
+                    .label(format!("Close {} session tab", session.title))
+                    .h(20.0)
+                    .w(18.0)
+                    .center()
+                    .radius(tok::radius::SM)
+                    .fill(Color::TRANSPARENT)
+                    .child(text("x").font(type_::MONO_CAPTION).color(t.text_secondary))
+                    .on_press(move |st: &mut State, tx: &mut Tx| {
+                        close_by_id(st, tx, &id);
+                    }),
+                accent,
+            ));
+    }
+
+    let drop_id = session.id.clone();
+    cell.accepts_payload(|_: &State, p: &DragPayload| p.is::<TabDrag>())
+        .on_payload_hover(move |st: &mut State, hover, _tx| {
+            if hover.entered() {
+                st.tabs.drop_hover = Some(i);
+            } else if matches!(hover.phase(), PayloadHoverPhase::Leave)
+                && st.tabs.drop_hover == Some(i)
+            {
+                st.tabs.drop_hover = None;
+            }
+        })
+        .on_payload_drop_as(move |st: &mut State, drag: &TabDrag, _point, tx| {
+            reorder_drop(st, drag, i);
+        })
+}
+
+/// Builds the `+` creation menu or the overflow menu, when open.
+pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
+    if s.tabs.new_menu {
+        return Some(new_menu(s, t, accent));
+    }
+    if s.tabs.overflow_menu {
+        return Some(overflow_menu(s, t, accent));
+    }
+    None
+}
+
+fn new_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
+    let mut menu = col()
+        .key("tabs-new-menu")
+        .role("menu")
+        .label("New session menu")
+        .modal(true, |st: &mut State| st.tabs.close_menus())
+        .w(240.0)
+        .padding(space::S2)
+        .gap(2.0)
+        .radius(tok::radius::MD)
+        .fill(t.card)
+        .border(1.0, t.card_border);
+
+    for (key, label, kind) in [
+        (
+            "tabs-new-branch",
+            "New branch lane",
+            SessionKind::BranchLane,
+        ),
+        ("tabs-new-stack", "New dependent stack", SessionKind::Stack),
+        ("tabs-new-pr", "New PR review", SessionKind::PullRequest),
+        ("tabs-new-jj", "New jj change", SessionKind::JjChange),
+        (
+            "tabs-new-agent",
+            "New agent task",
+            SessionKind::WorktreeTask,
+        ),
+    ] {
+        menu = menu.child(focus_ring(
+            row()
+                .key(key)
+                .role("menuitem")
+                .label(label)
+                .h(28.0)
+                .w_full()
+                .px(space::S2)
+                .gap(space::S2)
+                .center_y()
+                .radius(tok::radius::SM)
+                .child(
+                    text(kind_icon(kind))
+                        .font(type_::MONO_CAPTION)
+                        .color(accent),
+                )
+                .child(text(label).font(type_::BODY).color(t.text))
+                .on_press(move |st: &mut State, tx: &mut Tx| {
+                    create_session(st, tx, kind);
+                }),
+            accent,
+        ));
+    }
+    if let Some(error) = &s.tabs.duplicate_error {
+        menu = menu.child(
+            text(error.as_str())
+                .key("tabs-duplicate-error")
+                .font(type_::MONO_CAPTION)
+                .color(tok::accent(0, true)),
+        );
+    }
+
+    el().key("tabs-menu-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(Color::TRANSPARENT)
+        .on_press(close_menus)
+        .child(menu.pin(Some(8.0), Some(TAB_STRIP_HEIGHT + 4.0), None, None))
+}
+
+fn overflow_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
+    let count = s.sessions.len();
+    let viewport = col()
+        .key("tabs-overflow-viewport")
+        .role("listbox")
+        .label("All session tabs")
+        .w(300.0)
+        .h(240.0)
+        .scroll(ScrollSpec::default())
+        .child(
+            col()
+                .key("tabs-overflow-rows")
+                .w_full()
+                .gap(2.0)
+                .virtual_rows(
+                    count,
+                    OVERFLOW_ROW_HEIGHT,
+                    |s: &State, i| {
+                        Cow::Owned(format!(
+                            "tabs-overflow-row-{}",
+                            s.sessions.sessions()[i].id.as_str()
+                        ))
+                    },
+                    |s: &State, i| render_overflow_row(s, i),
+                ),
+        );
+    let menu = col()
+        .key("tabs-overflow-menu")
+        .role("dialog")
+        .label("All session tabs")
+        .modal(true, |st: &mut State| st.tabs.close_menus())
+        .w(320.0)
+        .padding(space::S2)
+        .gap(space::S2)
+        .radius(tok::radius::MD)
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .child(
+            text(format!("{count} session tabs"))
+                .key("tabs-overflow-count")
+                .font(type_::SECTION)
+                .color(t.text_secondary),
+        )
+        .child(viewport);
+
+    el().key("tabs-overflow-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(Color::BLACK.alpha(0.30))
+        .on_press(close_menus)
+        .child(menu.pin(Some(8.0), Some(TAB_STRIP_HEIGHT + 4.0), None, None))
+}
+
+fn render_overflow_row(s: &State, i: usize) -> El {
+    let t = tok::theme(true);
+    let accent = tok::accent(2, true);
+    let Some(session) = s.sessions.sessions().get(i).cloned() else {
+        return row().h(OVERFLOW_ROW_HEIGHT);
+    };
+    let id = session.id.clone();
+    let active = s.sessions.active_id() == Some(&id);
+    let state = s.tabs.states.get(&id).cloned().unwrap_or_default();
+    let badges = badge_summary(&session, &state);
+    focus_ring(
+        row()
+            .key(format!("tabs-overflow-row-{}", id.as_str()))
+            .role("option")
+            .label(format!(
+                "{} tab {}",
+                session.title,
+                badges.accessible_summary()
+            ))
+            .checked(active)
+            .h(OVERFLOW_ROW_HEIGHT)
+            .w_full()
+            .px(space::S2)
+            .gap(space::S2)
+            .items_center()
+            .radius(tok::radius::SM)
+            .fill(if active {
+                accent.alpha(0.24)
+            } else {
+                Color::TRANSPARENT
+            })
+            .child(
+                text(badges.kind_icon)
+                    .font(type_::MONO_CAPTION)
+                    .color(accent),
+            )
+            .child(
+                text(session.title.as_str())
+                    .font(type_::LABEL)
+                    .color(t.text)
+                    .truncate_fade(),
+            )
+            .child(el().grow(1.0).min_w(0.0))
+            .child(
+                text(format!("{}:{}", badges.repo, badges.vcs))
+                    .font(type_::MONO_CAPTION)
+                    .color(t.text_secondary),
+            )
+            .on_press(move |st: &mut State, tx: &mut Tx| {
+                activate(st, tx, &id);
+            }),
+        accent,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::CommandRegistry;
+    use crate::diff_view::LineAnchor;
+    use crate::shell::default_commands;
+    use hallmark_core::ForgeKind;
+    use rune::KeyPlatform;
+
+    fn state_with(count: usize) -> State {
+        let mut s = State::new(20);
+        seed_demo_sessions(&mut s, count);
+        s
+    }
+
+    fn noop_tx() -> Tx {
+        Tx::default()
+    }
+
+    #[test]
+    fn tab_commands_are_conflict_free_on_all_platforms() {
+        let registry = CommandRegistry::new(default_commands()).expect("built-in commands");
+        for platform in [KeyPlatform::Linux, KeyPlatform::Mac, KeyPlatform::Windows] {
+            assert!(
+                registry.conflicts(platform).is_empty(),
+                "{platform:?}: {:?}",
+                registry.conflicts(platform)
+            );
+        }
+        for command in commands() {
+            assert_eq!(registry.get(command.id).unwrap().category, "Session");
+            assert!(registry.keymap().binding(command.id).is_some());
+        }
+        assert_eq!(
+            registry.get("tabs.next").unwrap().chord.to_string(),
+            "mod+tab"
+        );
+        assert_eq!(
+            registry.get("tabs.switch_1").unwrap().chord.to_string(),
+            "mod+alt+1"
+        );
+    }
+
+    #[test]
+    fn badge_summary_includes_all_status_families() {
+        let mut s = State::new(0);
+        let mut session = Session::new(
+            SessionKind::PullRequest,
+            "#42 Fix tabs",
+            RepoId::new("/repos/hallmark"),
+            1_700_000_000,
+        );
+        session.id = SessionId::new("pr-42");
+        session.pr_number = Some(42);
+        session.forge = Some(ForgeKind::GitHub);
+        session.badges.dirty_worktree = true;
+        session.badges.conflicted = true;
+        session.badges.ci_failed = true;
+        session.badges.ahead = 3;
+        session.badges.behind = 2;
+        session.badges.approvals = 1;
+        session.badges.isolated = true;
+        session.badges.unread = 4;
+        let mut tab = TabState {
+            changed_count: 5,
+            risk_flags: 2,
+            agent_state: AgentRunState::Running,
+            ..TabState::default()
+        };
+        let badges = badge_summary(&session, &tab);
+        let keys: Vec<&str> = badges.badges.iter().map(|b| b.key).collect();
+        for expected in [
+            "changed",
+            "risk",
+            "ci",
+            "ahead_behind",
+            "approvals",
+            "agent",
+            "isolated",
+            "comments",
+        ] {
+            assert!(keys.contains(&expected), "missing {expected} in {keys:?}");
+        }
+        assert_eq!(badges.kind_icon, "#");
+        assert_eq!(badges.repo, "hallmark");
+        assert_eq!(badges.vcs, "git");
+        assert!(badges.accessible_summary().contains("CI failed"));
+
+        tab.agent_state = AgentRunState::Failed;
+        let failed = badge_summary(&session, &tab);
+        assert_eq!(
+            failed
+                .badges
+                .iter()
+                .find(|b| b.key == "agent")
+                .unwrap()
+                .text,
+            "fail"
+        );
+        let mut agent_session = Session::new(
+            SessionKind::WorktreeTask,
+            "Agent task",
+            RepoId::new("workspace"),
+            0,
+        );
+        agent_session.agent = Some("claude".to_owned());
+        agent_session.badges.ci_running = true;
+        let agent_badges = badge_summary(&agent_session, &TabState::default());
+        let ci = agent_badges.badges.iter().find(|b| b.key == "ci").unwrap();
+        assert_eq!(ci.text, "CI~");
+    }
+
+    #[test]
+    fn tab_state_survives_switching() {
+        let mut s = state_with(3);
+        let mut tx = noop_tx();
+        let first = s.sessions.sessions()[0].id.clone();
+        let second = s.sessions.sessions()[1].id.clone();
+        assert_eq!(s.sessions.active_id(), Some(&first));
+
+        // Mutate the active tab's selection, hunk, anchor, filter and review marks.
+        s.changes.selected = 4;
+        s.changes.active_section = crate::changes::ChangeSection::Staged;
+        s.selected_hunk = 2;
+        s.diff_view.select_hunk(2);
+        let anchor = LineAnchor {
+            path: "src/main.rs".to_owned(),
+            side: crate::diff_view::DiffSide::New,
+            old_line: None,
+            new_line: Some(12),
+            hunk_index: 2,
+            line_index: 3,
+        };
+        s.diff_view.select_anchor(anchor.clone());
+        s.history.message_query = rune::TextEdit::new("fix tab");
+        s.pre_push.reviewed.insert(("src/main.rs".to_owned(), 2));
+        s.view = ViewId::Review;
+
+        activate(&mut s, &mut tx, &second);
+        assert_eq!(s.sessions.active_id(), Some(&second));
+        assert_eq!(s.changes.selected, 0);
+        assert_eq!(s.view, ViewId::Changes);
+
+        activate(&mut s, &mut tx, &first);
+        assert_eq!(s.sessions.active_id(), Some(&first));
+        assert_eq!(s.changes.selected, 4);
+        assert_eq!(
+            s.changes.active_section,
+            crate::changes::ChangeSection::Staged
+        );
+        assert_eq!(s.selected_hunk, 2);
+        assert_eq!(s.diff_view.selected_anchor(), Some(&anchor));
+        assert_eq!(s.history.message_query.text.as_str(), "fix tab");
+        assert!(s.pre_push.reviewed.contains(&("src/main.rs".to_owned(), 2)));
+        assert_eq!(s.view, ViewId::Review);
+        assert_eq!(s.tabs.states[&first].filter, "fix tab");
+    }
+
+    #[test]
+    fn create_switch_close_pin_and_reorder_transitions() {
+        let mut s = state_with(3);
+        let mut tx = noop_tx();
+        // First demo tab is pinned; closing it is rejected and work is preserved.
+        let pinned = s.sessions.sessions()[0].id.clone();
+        close_by_id(&mut s, &mut tx, &pinned);
+        assert_eq!(s.sessions.len(), 3);
+        assert!(s.status.contains("pinned"));
+
+        let second = s.sessions.sessions()[1].id.clone();
+        activate(&mut s, &mut tx, &second);
+        assert_eq!(s.sessions.active_id(), Some(&second));
+        activate_next(&mut s, &mut tx);
+        assert_eq!(s.sessions.active_id(), Some(&s.sessions.sessions()[2].id));
+        activate_previous(&mut s, &mut tx);
+        assert_eq!(s.sessions.active_id(), Some(&second));
+
+        toggle_pin_active(&mut s, &mut tx);
+        assert!(s.sessions.find(&second).unwrap().pinned);
+        move_active(&mut s, &mut tx, -1);
+        assert_eq!(s.sessions.index_of(&second), Some(1));
+        toggle_pin_active(&mut s, &mut tx);
+        move_active(&mut s, &mut tx, -1);
+        assert_eq!(s.sessions.index_of(&second), Some(0));
+
+        create_session(&mut s, &mut tx, SessionKind::BranchLane);
+        assert_eq!(s.sessions.len(), 4);
+        let created = s.sessions.active_id().cloned().unwrap();
+        close_by_id(&mut s, &mut tx, &created);
+        assert_eq!(s.sessions.len(), 3);
+        assert!(!s.tabs.states.contains_key(&created));
+        assert!(s.status.contains("work preserved"));
+    }
+
+    #[test]
+    fn duplicate_guard_rejects_same_id_pr_and_title() {
+        let mut registry = SessionRegistry::new();
+        let mut a = Session::new(SessionKind::PullRequest, "#7 Fix", RepoId::new("repo"), 0);
+        a.id = SessionId::new("pr-7");
+        a.pr_number = Some(7);
+        registry.add(a.clone()).expect("add");
+        assert_eq!(duplicate_guard(&registry, &a), Some(SessionId::new("pr-7")));
+
+        let mut other_id = a.clone();
+        other_id.id = SessionId::new("pr-7-copy");
+        assert_eq!(
+            duplicate_guard(&registry, &other_id),
+            Some(SessionId::new("pr-7"))
+        );
+
+        let mut other_title = a.clone();
+        other_title.id = SessionId::new("pr-8");
+        other_title.title = "#8 Fix".to_owned();
+        other_title.pr_number = Some(8);
+        assert_eq!(duplicate_guard(&registry, &other_title), None);
+
+        let mut s = State::new(0);
+        let mut tx = noop_tx();
+        assert!(open_session(&mut s, &mut tx, a).is_err());
+        assert_eq!(s.sessions.len(), 0);
+        assert!(s.tabs.duplicate_error.is_some());
+    }
+
+    #[test]
+    fn headless_frame_renders_strip_badges_and_virtualizes_many_tabs() {
+        let mut s = state_with(36);
+        s.tabs.strip_scroll = 12.0;
+        let rt = crate::headless_runtime(s);
+        let tree = rt.accessibility_json().to_string();
+        assert!(tree.contains("session-tab-strip"), "tree: {tree}");
+        assert!(tree.contains("session-tabs-viewport"), "tree: {tree}");
+        assert!(tree.contains("tabs-overflow-button"), "tree: {tree}");
+        assert!(tree.contains("tabs-new-button"), "tree: {tree}");
+        assert!(tree.contains("tablist"), "tree: {tree}");
+        assert!(tree.contains("session-tab-demo-00"), "tree: {tree}");
+        assert!(tree.contains("CIx"), "tree: {tree}");
+        assert!(tree.contains("CI~"), "tree: {tree}");
+
+        let mounted: Vec<&str> = rt
+            .elements()
+            .iter()
+            .filter_map(|e| e.key.as_deref())
+            .filter(|k| k.starts_with("session-tab-demo-"))
+            .collect();
+        assert!(
+            mounted.len() < 20,
+            "virtual_cols should mount a bounded window, got {} ({mounted:?})",
+            mounted.len()
+        );
+
+        // Overflow menu also virtualizes its 36 rows.
+        let mut overflow = state_with(36);
+        overflow.tabs.overflow_menu = true;
+        let rt = crate::headless_runtime(overflow);
+        let mounted: Vec<&str> = rt
+            .elements()
+            .iter()
+            .filter_map(|e| e.key.as_deref())
+            .filter(|k| k.starts_with("tabs-overflow-row-"))
+            .collect();
+        assert!(
+            mounted.len() < 30,
+            "overflow menu should virtualize rows, got {} ({mounted:?})",
+            mounted.len()
+        );
+    }
+}
