@@ -129,10 +129,9 @@ fn m7_theme_runtime_switch_and_persistence() {
         "expected startup theme status, got: {:?}",
         status_text(&startup_dark)
     );
-    let light_bytes = fs::read(initial.png().expect("light PNG").path);
-    let dark_bytes = fs::read(startup_dark.png().expect("dark PNG").path);
     assert_ne!(
-        light_bytes, dark_bytes,
+        initial.png().expect("light PNG").bytes,
+        startup_dark.png().expect("dark PNG").bytes,
         "theme switch must visibly change the rendered PNG"
     );
 }
