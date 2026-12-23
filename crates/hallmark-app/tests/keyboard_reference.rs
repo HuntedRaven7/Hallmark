@@ -114,7 +114,10 @@ fn keyboard_reference_is_up_to_date() {
         std::fs::write(&path, &expected).expect("write docs/keyboard.md");
         return;
     }
-    let actual = std::fs::read_to_string(&path).unwrap_or_default();
+    // Git may check out docs with CRLF on Windows; compare LF-normalized text.
+    let actual = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
     assert_eq!(
         actual, expected,
         "docs/keyboard.md is stale; run \
