@@ -270,7 +270,6 @@ pub async fn list_worktrees(
 }
 
 /// Validate removal safety before invoking `git worktree remove`.
-#[must_use]
 pub fn check_removal_safe(row: &WorktreeRow, approval: WorktreeRemovalApproval) -> Result<()> {
     if row.worktree.is_main {
         return Err(WorktreeError::MainWorktree);
@@ -334,7 +333,7 @@ pub async fn create_worktree(
     let normalized = path.to_string_lossy().replace('\\', "/");
     rows.into_iter()
         .find(|row| row.worktree.path == normalized || Path::new(&row.worktree.path) == path)
-        .ok_or_else(|| WorktreeError::NotFound(normalized))
+        .ok_or(WorktreeError::NotFound(normalized))
 }
 
 /// Remove a linked worktree, refusing unsaved work unless `approval` is confirmed.
