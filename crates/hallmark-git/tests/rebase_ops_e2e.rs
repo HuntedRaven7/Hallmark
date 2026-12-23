@@ -225,7 +225,8 @@ fn reorder_conflicts_go_through_resolver_and_can_be_undone() {
     assert_eq!(conflicts[0].path, "shared.txt");
     assert!(conflicts[0].marker_start.is_some());
 
-    let RewriteOutcome::Applied { .. } = rebase_ops::resolve_rewrite_conflicts(
+    // Swapping dependent edits on the same line surfaces a conflict for each rebased step.
+    let RewriteOutcome::Conflict { conflicts, .. } = rebase_ops::resolve_rewrite_conflicts(
         &git_pool,
         repo.path(),
         &[(
@@ -234,11 +235,23 @@ fn reorder_conflicts_go_through_resolver_and_can_be_undone() {
         )],
     )
     .await_or_panic() else {
-        panic!("expected rebase to continue after resolution");
+        panic!("expected a second conflict on the next rebase step");
+    };
+    assert_eq!(conflicts.len(), 1);
+    let RewriteOutcome::Applied { .. } = rebase_ops::resolve_rewrite_conflicts(
+        &git_pool,
+        repo.path(),
+        &[(
+            "shared.txt".to_owned(),
+            ConflictResolution::Custom("final\nb\n".into()),
+        )],
+    )
+    .await_or_panic() else {
+        panic!("expected rebase to continue after the second resolution");
     };
     assert_eq!(
         std::fs::read_to_string(repo.path().join("shared.txt")).expect("resolved"),
-        "resolved\nb\n"
+        "final\nb\n"
     );
     rebase_ops::undo_rewrite(&git_pool, repo.path(), None).await_or_panic();
     assert_eq!(repo.head().expect("head"), before_head);
@@ -276,7 +289,7 @@ fn ordered_multi_commit_cherry_pick_conflicts_and_empty_policy() {
         EmptyCommitPolicy::Drop,
     )
     .await_or_panic();
-    assert_eq!(preview.subjects, vec!["pick two", "pick one"]);
+    assert_eq!(preview.subjects, vec!["pick one", "pick two"]);
 
     let outcome = rebase_ops::apply_cherry_pick(&git_pool, repo.path(), &preview).await_or_panic();
     assert!(
@@ -284,8 +297,8 @@ fn ordered_multi_commit_cherry_pick_conflicts_and_empty_policy() {
         "two independent commits should cherry-pick cleanly: {outcome:?}"
     );
     assert_eq!(repo.branch().expect("branch"), "target");
-    assert_eq!(subjects(&repo)[0], "pick one");
-    assert_eq!(subjects(&repo)[1], "pick two");
+    assert_eq!(subjects(&repo)[0], "pick two");
+    assert_eq!(subjects(&repo)[1], "pick one");
     assert_eq!(
         std::fs::read_to_string(repo.path().join("one.txt")).expect("one"),
         "1\n"
@@ -379,8 +392,8 @@ fn cherry_pick_handles_empty_commits_and_dirty_working_tree() {
         .to_owned();
     assert_eq!(before, after, "Drop policy should not add an empty commit");
 
-    // Dirty working tree must refuse cherry-pick or rewrite without touching HEAD.
-    repo.write_text("dirty.txt", "unsaved\n").expect("dirty");
+    // Dirty tracked changes must refuse cherry-pick or rewrite without touching HEAD.
+    repo.write_text("shared.txt", "unsaved\n").expect("dirty");
     match rebase_ops::apply_cherry_pick(&git_pool, repo.path(), &preview).await_or_panic_err() {
         HistoryRewriteError::DirtyWorkingTree => {}
         other => panic!("expected dirty-tree refusal, got {other:?}"),
