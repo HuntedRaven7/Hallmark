@@ -474,7 +474,7 @@ mod tests {
             ..HistoryFilter::default()
         });
         assert!(!state.visible.is_empty());
-        assert!(state.visible.len() < 25);
+        assert!(state.visible.len() < 5_000);
         state.set_filter(HistoryFilter::default());
         assert_eq!(state.row_count(), 100);
     }

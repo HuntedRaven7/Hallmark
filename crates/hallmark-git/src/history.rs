@@ -329,7 +329,7 @@ impl HistoryGraph {
                 id,
                 parents,
                 author: authors[i % authors.len()].to_owned(),
-                message: format!("{} #{}", messages[(i / 4) % messages.len()], i),
+                message: format!("{} #{}", messages[(i / 16) % messages.len()], i),
                 time: 1_700_000_000 - i as i64,
                 lane: 0,
                 refs: if i == 0 {
@@ -337,7 +337,7 @@ impl HistoryGraph {
                 } else {
                     Vec::new()
                 },
-                changed_paths: vec![paths[(i / 8) % paths.len()].to_owned()],
+                changed_paths: vec![paths[(i / 4) % paths.len()].to_owned()],
                 junctions: Vec::new(),
                 gutter: String::new(),
             });
