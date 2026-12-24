@@ -666,7 +666,7 @@ pub fn findings_badge(data: &AgentFindingsData) -> Option<TabBadge> {
         });
     Some(TabBadge {
         key: "agent_findings",
-        text: format!("{}F{}", cue.shape, data.open),
+        text: format!("{}{}", cue.shape, data.open),
         tone: if data.open >= 3 {
             BadgeTone::Danger
         } else {

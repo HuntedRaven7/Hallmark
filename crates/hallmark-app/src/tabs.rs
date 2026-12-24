@@ -1061,7 +1061,7 @@ pub fn seed_demo_sessions(s: &mut State, count: usize) {
             review_threads_available: false,
         });
     }
-    if let Some(agent) = s.sessions.find(&SessionId::new("demo-03")) {
+    if let Some(agent) = s.sessions.find(&SessionId::new("demo-04")) {
         let state = s.tabs.state_mut(&agent.id);
         state.agent_findings = Some(AgentFindingsData {
             open: 2,
@@ -2030,7 +2030,7 @@ mod tests {
 
         let agent = s
             .sessions
-            .find(&SessionId::new("demo-03"))
+            .find(&SessionId::new("demo-04"))
             .expect("agent session");
         let agent_badges = badge_summary(agent, &s.tabs.states[&agent.id]);
         let findings = agent_badges
@@ -2196,6 +2196,6 @@ mod tests {
         assert!(tree.contains("check log unavailable"));
         assert!(tree.contains("review thread unavailable"));
         assert!(tree.contains("session-tab-badge-demo-01-ci_report"));
-        assert!(tree.contains("session-tab-badge-demo-03-agent_findings"));
+        assert!(tree.contains("session-tab-badge-demo-04-agent_findings"));
     }
 }

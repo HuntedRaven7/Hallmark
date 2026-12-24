@@ -198,7 +198,7 @@ fn m7_session_badges_cues_jumps_and_capability_skips() {
         "session-tab-badge-demo-01-approvals_needed",
         "session-tab-badge-demo-01-since_last_review",
         "session-tab-badge-demo-02-ci_report",
-        "session-tab-badge-demo-03-agent_findings",
+        "session-tab-badge-demo-04-agent_findings",
     ] {
         tree.assert_key(key).expect("badge key");
     }

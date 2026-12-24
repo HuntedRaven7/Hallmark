@@ -17,8 +17,8 @@ use hallmark_app::badge_cues::{
     findings_badge, findings_badge_from_agent, review_badge_from_inbox, review_badges,
     since_last_review_badge, since_last_review_from_range, since_last_review_from_store,
 };
-use hallmark_app::session::{Session, SessionId, SessionKind, TabState};
-use hallmark_app::tabs::{badge_summary, jump_to_badge};
+use hallmark_app::session::{Session, SessionId, SessionKind};
+use hallmark_app::tabs::{TabState, badge_summary, jump_to_badge};
 use hallmark_core::{CapabilitySet, CommitId, ForgeCapabilities, RepoId, ReviewState};
 use hallmark_forge::github::checks::ChecksReport;
 use hallmark_forge::github::inbox::{InboxItem, InboxReason};
