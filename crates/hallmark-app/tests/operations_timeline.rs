@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use hallmark_app::State;
 use hallmark_app::operations_timeline::{
-    TimelineBackend, TimelineEntry, TimelineSource, build_preview, format_timestamp,
-    revert_entry, simple_diff, visible_entries,
+    TimelineBackend, TimelineEntry, TimelineSource, build_preview, format_timestamp, revert_entry,
+    simple_diff, visible_entries,
 };
 use hallmark_app::session::{Session, SessionKind};
 use hallmark_app::session_store::AssignmentRecord;
@@ -17,7 +17,9 @@ use hallmark_git::{DiscardApproval, GitBackend, UndoEntryKind};
 use hallmark_test::git::GitFixture;
 use proptest::prelude::*;
 
-fn session_entry(metadata: Option<hallmark_app::operations_timeline::SessionMetadataSnapshot>) -> TimelineEntry {
+fn session_entry(
+    metadata: Option<hallmark_app::operations_timeline::SessionMetadataSnapshot>,
+) -> TimelineEntry {
     TimelineEntry {
         id: "session:test".to_owned(),
         description: "Assigned 2 hunks to my-feature".to_owned(),

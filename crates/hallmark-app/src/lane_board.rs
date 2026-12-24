@@ -735,6 +735,8 @@ fn confirm_absorb(s: &mut State, _tx: &mut Tx) {
         s.set_status("Absorb target is no longer available");
         return;
     };
+    let short_id = commit.short_id.clone();
+    let subject = commit.subject.clone();
     let before = crate::operations_timeline::capture_active_session_metadata(s);
     let path = s
         .changes
@@ -742,8 +744,8 @@ fn confirm_absorb(s: &mut State, _tx: &mut Tx) {
         .map_or_else(|| "selected change".to_owned(), |entry| entry.path.clone());
     crate::operations_timeline::record_session_operation(
         s,
-        format!("Absorbed changes into {}", commit.short_id),
-        format!("Absorbed {path} into {} {}", commit.short_id, commit.subject),
+        format!("Absorbed changes into {short_id}"),
+        format!("Absorbed {path} into {short_id} {subject}"),
         vec![path],
         before,
     );

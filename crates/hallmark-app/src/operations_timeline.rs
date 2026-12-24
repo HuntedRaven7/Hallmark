@@ -8,7 +8,6 @@
 //! warning.
 
 use std::fs;
-use std::path::PathBuf;
 
 use rune::Tx;
 use serde::{Deserialize, Serialize};
@@ -79,10 +78,8 @@ impl SessionMetadataSnapshot {
     /// Captures one session's metadata and its lane assignments from the active store.
     #[must_use]
     pub fn capture(session: &Session, store: &SessionStore) -> Self {
-        let assignments: Vec<AssignmentRecord> = store
-            .assignments_for(&session.id, None)
-            .cloned()
-            .collect();
+        let assignments: Vec<AssignmentRecord> =
+            store.assignments_for(&session.id, None).cloned().collect();
         Self {
             session_id: session.id.clone(),
             title: session.title.clone(),
@@ -249,7 +246,8 @@ pub fn simple_diff(path: &str, before: &str, after: &str) -> String {
         .zip(after_lines[prefix..].iter().rev())
         .take_while(|(a, b)| a == b)
         .count();
-    let mut out = format!("--- a/{path}\n+++ b/{path}\n@@ -{},{} +{},{} @@\n",
+    let mut out = format!(
+        "--- a/{path}\n+++ b/{path}\n@@ -{},{} +{},{} @@\n",
         prefix + 1,
         before_lines.len().saturating_sub(prefix + suffix),
         prefix + 1,
@@ -359,7 +357,8 @@ pub fn refresh(s: &mut State) {
                 ),
                 UndoEntryKind::StashBackup => (TimelineSource::StashBackup, Vec::new()),
             };
-            let (session_id, session_label) = attribute_session(s, &undo.description, &undo.detail, &files);
+            let (session_id, session_label) =
+                attribute_session(s, &undo.description, &undo.detail, &files);
             entries.push(TimelineEntry {
                 id: undo.id.0.clone(),
                 description: undo.description.clone(),
@@ -381,9 +380,9 @@ pub fn refresh(s: &mut State) {
                     .and_then(|j| j.session_metadata.clone())
                     .or_else(|| {
                         session_id.as_ref().and_then(|id| {
-                            s.sessions
-                                .find(id)
-                                .map(|session| SessionMetadataSnapshot::capture(session, &s.session_store))
+                            s.sessions.find(id).map(|session| {
+                                SessionMetadataSnapshot::capture(session, &s.session_store)
+                            })
                         })
                     }),
                 files: files.clone(),
@@ -399,8 +398,7 @@ pub fn refresh(s: &mut State) {
         for undo in block_on(jj.undo_history(repo, 40)).unwrap_or_default() {
             let op_id = undo.operation.id.clone();
             let description = undo.menu_label();
-            let (session_id, session_label) =
-                attribute_session(s, &description, &undo.label, &[]);
+            let (session_id, session_label) = attribute_session(s, &description, &undo.label, &[]);
             let warning = if undo.restorable {
                 Some(
                     "restoring an earlier jj operation discards operations recorded after it"
@@ -446,11 +444,7 @@ pub fn refresh(s: &mut State) {
 }
 
 fn sort_entries(entries: &mut Vec<TimelineEntry>) {
-    entries.sort_by(|a, b| {
-        b.timestamp
-            .cmp(&a.timestamp)
-            .then_with(|| a.id.cmp(&b.id))
-    });
+    entries.sort_by(|a, b| b.timestamp.cmp(&a.timestamp).then_with(|| a.id.cmp(&b.id)));
     let mut seen = std::collections::BTreeSet::new();
     entries.retain(|entry| seen.insert(entry.id.clone()));
 }
@@ -628,17 +622,20 @@ pub fn build_preview(s: &State, entry: &TimelineEntry) -> TimelineSnapshot {
         let mut diff = String::new();
         if let (Some(backend), Some(repo)) = (&s.backend, &s.repo_id) {
             if entry.source == TimelineSource::DiscardSnapshot
+                && let Some(root) = &s.changes.repo_root
                 && let Ok(entries) = block_on(backend.undo_entries(repo, 40))
                 && let Some(undo) = entries.iter().find(|e| e.id.0 == entry.id)
                 && let Some(snap) = &undo.snapshot
             {
-                let root = PathBuf::from(&repo.root);
                 let git_dir = backend
                     .registry()
                     .managed(repo)
                     .and_then(|managed| managed.detection.git_dir.clone());
                 if let Some(git_dir) = git_dir {
-                    let saved_root = git_dir.join("hallmark-undo").join(&snap.id).join("worktree");
+                    let saved_root = git_dir
+                        .join("hallmark-undo")
+                        .join(&snap.id)
+                        .join("worktree");
                     for file in &snap.files {
                         let saved = saved_root.join(&file.path);
                         let current = root.join(&file.path);
@@ -652,10 +649,11 @@ pub fn build_preview(s: &State, entry: &TimelineEntry) -> TimelineSnapshot {
                 }
                 files = snap.affected.clone();
             } else if entry.source == TimelineSource::Reflog
+                && let Some(root) = &s.changes.repo_root
                 && let (Some(target), Some(current)) = (&entry.target_head, &entry.current_head)
                 && let Ok(out) = block_on(backend.pool().git(
                     ["diff", "--unified=1", target.as_str(), current.as_str()],
-                    std::path::Path::new(&repo.root),
+                    root.as_path(),
                 ))
             {
                 let raw = out.stdout_utf8();
@@ -672,12 +670,19 @@ pub fn build_preview(s: &State, entry: &TimelineEntry) -> TimelineSnapshot {
         } else {
             format!("{} file(s)", files.len())
         };
-        return TimelineSnapshot { files, diff, summary };
+        return TimelineSnapshot {
+            files,
+            diff,
+            summary,
+        };
     }
     if entry.backend == TimelineBackend::Jj {
         if let (Some(jj), Some(root)) = (
             &s.jj,
-            s.jj_view.repo_root.as_ref().or(s.changes.repo_root.as_ref()),
+            s.jj_view
+                .repo_root
+                .as_ref()
+                .or(s.changes.repo_root.as_ref()),
         ) && let Some(op) = &entry.jj_op
             && let Ok(raw) = jj.cli().output(root, &["op", "show", op.as_str()])
         {
@@ -696,7 +701,11 @@ pub fn build_preview(s: &State, entry: &TimelineEntry) -> TimelineSnapshot {
             } else {
                 format!("{} file(s)", files.len())
             };
-            return TimelineSnapshot { files, diff, summary };
+            return TimelineSnapshot {
+                files,
+                diff,
+                summary,
+            };
         }
         return TimelineSnapshot {
             files: Vec::new(),
@@ -744,10 +753,9 @@ pub fn preview_selected(s: &mut State) {
 /// repository state would lose uncommitted work.
 pub fn revert_entry(s: &mut State, entry: &TimelineEntry) -> Result<RevertResult, String> {
     if !entry.safe {
-        return Err(entry
-            .warning
-            .clone()
-            .unwrap_or_else(|| "this operation is not safe to undo in the current state".to_owned()));
+        return Err(entry.warning.clone().unwrap_or_else(|| {
+            "this operation is not safe to undo in the current state".to_owned()
+        }));
     }
     let mut warnings = entry.warnings();
     let mut actions = Vec::new();
@@ -768,8 +776,7 @@ pub fn revert_entry(s: &mut State, entry: &TimelineEntry) -> Result<RevertResult
                 .ok_or_else(|| "this operation has no Git undo entry".to_owned())?;
             let plan = block_on(backend.undo_plan(&repo, git_op)).map_err(|e| e.to_string())?;
             for warning in plan.warnings {
-                if entry.source == TimelineSource::Reflog
-                    && warning.contains("cannot undo safely")
+                if entry.source == TimelineSource::Reflog && warning.contains("cannot undo safely")
                 {
                     return Err(warning);
                 }
@@ -787,8 +794,8 @@ pub fn revert_entry(s: &mut State, entry: &TimelineEntry) -> Result<RevertResult
                     }
                 }
             }
-            let outcome = block_on(backend.undo_operation(&repo, Some(git_op)))
-                .map_err(|e| e.to_string())?;
+            let outcome =
+                block_on(backend.undo_operation(&repo, Some(git_op))).map_err(|e| e.to_string())?;
             actions.extend(outcome.actions);
             for warning in outcome.warnings {
                 if !warnings.contains(&warning) {
@@ -798,10 +805,9 @@ pub fn revert_entry(s: &mut State, entry: &TimelineEntry) -> Result<RevertResult
             consumed_id = Some(entry.id.clone());
         }
         TimelineBackend::Jj => {
-            let jj = s
-                .jj
-                .clone()
-                .ok_or_else(|| "no jj repository open".to_owned())?;
+            let jj =
+                s.jj.clone()
+                    .ok_or_else(|| "no jj repository open".to_owned())?;
             let repo = s
                 .repo_id
                 .clone()
@@ -850,12 +856,8 @@ pub fn revert_entry(s: &mut State, entry: &TimelineEntry) -> Result<RevertResult
         }
     }
     if let Some(id) = consumed_id {
-        s.timeline
-            .journal
-            .retain(|j| j.id.as_str() != id.as_str());
-        s.timeline
-            .entries
-            .retain(|e| e.id.as_str() != id.as_str());
+        s.timeline.journal.retain(|j| j.id.as_str() != id.as_str());
+        s.timeline.entries.retain(|e| e.id.as_str() != id.as_str());
     }
     let message = format!("Undo: {} — {}", entry.description, actions.join("; "));
     Ok(RevertResult { message, warnings })
@@ -864,7 +866,10 @@ pub fn revert_entry(s: &mut State, entry: &TimelineEntry) -> Result<RevertResult
 /// One-click revert of the selected visible timeline entry.
 pub fn revert_selected(s: &mut State, _tx: &mut Tx) {
     let entries = visible_entries(s);
-    let Some(entry) = entries.get(s.timeline.selected.min(entries.len().saturating_sub(1))).cloned() else {
+    let Some(entry) = entries
+        .get(s.timeline.selected.min(entries.len().saturating_sub(1)))
+        .cloned()
+    else {
         s.set_status("Undo: no operation selected");
         return;
     };
@@ -933,10 +938,9 @@ mod tests {
         let active = s.sessions.active().expect("active");
         assert!(metadata.is_safe_to_restore(active, &s.session_store));
         s.sessions.find_mut(&id).expect("session").title = "renamed".to_owned();
-        assert!(!metadata.is_safe_to_restore(
-            s.sessions.find(&id).expect("session"),
-            &s.session_store
-        ));
+        assert!(
+            !metadata.is_safe_to_restore(s.sessions.find(&id).expect("session"), &s.session_store)
+        );
     }
 
     #[test]
@@ -973,13 +977,17 @@ mod tests {
             vec!["src/a.rs".to_owned(), "src/b.rs".to_owned()],
             capture_active_session_metadata(&s),
         );
-        assert!(visible_entries(&s)
-            .iter()
-            .any(|e| e.description == "Assigned 2 hunks to my-feature"));
+        assert!(
+            visible_entries(&s)
+                .iter()
+                .any(|e| e.description == "Assigned 2 hunks to my-feature")
+        );
         set_filter(&mut s, Some(id.clone()));
-        assert!(visible_entries(&s)
-            .iter()
-            .all(|e| e.session_id.as_ref() == Some(&id)));
+        assert!(
+            visible_entries(&s)
+                .iter()
+                .all(|e| e.session_id.as_ref() == Some(&id))
+        );
         set_filter(&mut s, None);
         assert_eq!(s.timeline.filter, None);
     }

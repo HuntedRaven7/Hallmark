@@ -1765,6 +1765,8 @@ fn operations_view(s: &State, p: &PaintTokens) -> El {
         };
         let filter = id.clone();
         let label_text = label.clone();
+        let accessible = format!("Timeline filter: {label_text}");
+        let status_text = accessible.clone();
         filter_bar = filter_bar.child(a11y::interactive(
             row()
                 .key(key)
@@ -1795,10 +1797,10 @@ fn operations_view(s: &State, p: &PaintTokens) -> El {
                 )
                 .on_press(move |st: &mut State, _tx: &mut Tx| {
                     operations_timeline::set_filter(st, filter.clone());
-                    st.set_status(format!("Timeline filter: {label_text}"));
+                    st.set_status(status_text.clone());
                 }),
             "button",
-            format!("Timeline filter: {label_text}"),
+            accessible,
             p,
         ));
     }

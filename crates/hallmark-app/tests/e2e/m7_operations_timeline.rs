@@ -73,7 +73,8 @@ fn rebase_fixture(fixture: &GitFixture) -> (hallmark_test::git::GitRepo, String)
     repo.checkout("main").expect("checkout main");
     repo.write_text("shared.txt", "main change\n")
         .expect("write main");
-    repo.commit_all("main: edit shared.txt").expect("commit main");
+    repo.commit_all("main: edit shared.txt")
+        .expect("commit main");
     repo.checkout("feature").expect("back to feature");
     repo.git(["rebase", "main"]).expect("rebase");
     (repo, before_rebase)
@@ -89,10 +90,7 @@ fn m7_timeline_git_entries_preview_filter_keyboard_and_one_click_revert() {
         .expect("write discarded file");
     let backend = GitBackend::new();
     let repo_id = block_on(backend.open(repo.path())).expect("open").id;
-    block_on(
-        backend.discard_file(&repo_id, "d.txt", DiscardApproval::Confirmed),
-    )
-    .expect("discard");
+    block_on(backend.discard_file(&repo_id, "d.txt", DiscardApproval::Confirmed)).expect("discard");
 
     let builder = app()
         .env("HALLMARK_REPO", repo.path())
@@ -145,8 +143,8 @@ fn m7_timeline_git_entries_preview_filter_keyboard_and_one_click_revert() {
         .expect("mod+alt+d cycles the session filter");
 
     // Selecting the reflog rebase row shows a diff preview of the files it will restore.
-    let rebase_key = find_row_key(&initial, "Undo: rebased 3 commits onto main")
-        .expect("rebase timeline row");
+    let rebase_key =
+        find_row_key(&initial, "Undo: rebased 3 commits onto main").expect("rebase timeline row");
     let preview_run = capture_script(
         &builder,
         "git-preview",
@@ -179,7 +177,10 @@ fn m7_timeline_git_entries_preview_filter_keyboard_and_one_click_revert() {
     for path in ["a.txt", "b.txt", "c.txt"] {
         assert!(repo.path().join(path).exists(), "{path} restored");
     }
-    assert!(!repo.path().join("d.txt").exists(), "unrelated discard stays");
+    assert!(
+        !repo.path().join("d.txt").exists(),
+        "unrelated discard stays"
+    );
 }
 
 #[test]
@@ -207,8 +208,8 @@ fn m7_timeline_warns_and_refuses_unsafe_revert() {
         .assert_any_text("working tree has uncommitted changes")
         .expect("safety warning shown before reverting");
 
-    let commit_key = find_row_key(&initial, "Undo: committed: second")
-        .expect("commit timeline row");
+    let commit_key =
+        find_row_key(&initial, "Undo: committed: second").expect("commit timeline row");
     let mut revert = InputScript::new();
     revert
         .tap(0.10, &commit_key)
@@ -230,7 +231,10 @@ fn m7_timeline_warns_and_refuses_unsafe_revert() {
 #[test]
 fn m7_timeline_jj_op_log_preview_and_revert() {
     if !is_available() {
-        skip_planned("M7 jj timeline scenario", "jj is not on PATH; CI installs jj v0.48.0");
+        skip_planned(
+            "M7 jj timeline scenario",
+            "jj is not on PATH; CI installs jj v0.48.0",
+        );
         return;
     }
     let Some(fixture) = JjFixture::new().expect("jj fixture") else {
@@ -240,12 +244,10 @@ fn m7_timeline_jj_op_log_preview_and_revert() {
     let backend = JjBackend::new().expect("jj backend");
     let repo = hallmark_core::RepoId::new(fixture.repo().to_string_lossy());
     fixture.write_text("a.txt", "one\ntwo\n").expect("write a");
-    block_on(backend.describe(&repo, "working copy: two lines"))
-        .expect("describe working copy");
+    block_on(backend.describe(&repo, "working copy: two lines")).expect("describe working copy");
     block_on(backend.create_bookmark(&repo, "main", None)).expect("create bookmark");
     block_on(backend.git_export(&repo)).expect("git export");
-    block_on(backend.new_change(&repo, Some("jj timeline change".to_owned())))
-        .expect("new change");
+    block_on(backend.new_change(&repo, Some("jj timeline change".to_owned()))).expect("new change");
     let before_log = fixture.log().expect("jj log before revert");
 
     let builder = app()
@@ -267,8 +269,7 @@ fn m7_timeline_jj_op_log_preview_and_revert() {
     tree.assert_any_text("restoring an earlier jj operation")
         .expect("jj op restore warning shown in preview");
 
-    let first_row = find_row_key(&initial, "Undo:")
-        .expect("jj operation row");
+    let first_row = find_row_key(&initial, "Undo:").expect("jj operation row");
     let mut revert = InputScript::new();
     revert
         .tap(0.10, &first_row)
