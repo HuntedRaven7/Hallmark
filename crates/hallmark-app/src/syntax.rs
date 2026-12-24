@@ -214,7 +214,7 @@ impl SyntaxTheme {
     pub fn remap_color(&self, from: &Self, color: Color) -> Color {
         for ((_, old), (_, new)) in from.syntax_tokens().iter().zip(self.syntax_tokens()) {
             if *old == color {
-                return *new;
+                return new;
             }
         }
         color
