@@ -29,8 +29,7 @@ use crate::changes;
 use crate::command::Command;
 use crate::pre_push::PushDecisionKind;
 use crate::session::{
-    self, Session, SessionAction, SessionCapabilities, SessionKind, SessionLane,
-    session_capabilities,
+    self, Session, SessionCapabilities, SessionKind, SessionLane, session_capabilities,
 };
 use crate::shell::{self, RailPanel};
 use crate::tabs::{self, TabState};
@@ -878,9 +877,9 @@ fn start_commit(s: &mut State, _tx: &mut Tx) {
         .lane_board
         .commit_lane
         .take()
-        .or_else(active_lane_id)
+        .or_else(|| active_lane_id(s))
         .unwrap_or_else(|| "main".to_owned());
-    let title = active_session()
+    let title = active_session(s)
         .and_then(|session| session.lanes.iter().find(|lane| lane.id == lane_id))
         .map_or_else(
             || active_lane(s).unwrap_or_else(|| "main".to_owned()),
@@ -910,7 +909,7 @@ fn create_pr(s: &mut State, _tx: &mut Tx) {
     }
     s.set_status(format!(
         "Create PR for lane {lane}: push the branch first, then open a pull request for {}",
-        active_session()
+        active_session(s)
             .and_then(|session| session.target_branch.clone())
             .unwrap_or_else(|| "main".to_owned())
     ));
@@ -971,12 +970,12 @@ fn select_card_delta(s: &mut State, delta: isize) {
     }
     let current = s.lane_board.selected_card.min(len - 1) as isize;
     let next = (current + delta).rem_euclid(len as isize) as usize;
+    let (short_id, subject) = {
+        let commit = commits[next];
+        (commit.short_id.clone(), commit.subject.clone())
+    };
     s.lane_board.selected_card = next;
-    let commit = commits[next];
-    s.set_status(format!(
-        "Commit card: {} {}",
-        commit.short_id, commit.subject
-    ));
+    s.set_status(format!("Commit card: {short_id} {subject}"));
 }
 
 fn next_card(s: &mut State, _tx: &mut Tx) {
@@ -1623,7 +1622,7 @@ fn render_lane(s: &State, i: usize) -> El {
     let lane = session.and_then(|session| session.lanes.get(i));
     let lane_id = lane.map_or_else(|| "main".to_owned(), |lane| lane.id.clone());
     let title = lane.map_or_else(|| "main".to_owned(), |lane| lane.title.clone());
-    let info = session.map_or_else(active_header_info, |session| lane_header_info(s, session));
+    let info = session.map_or_else(|| active_header_info(s), |session| lane_header_info(s, session));
     let selected = session.is_some_and(|session| session.selected_lane == i);
     let drag_lane_id = lane_id.clone();
     let handle = a11y::drag_handle(
@@ -1930,7 +1929,7 @@ fn stage_dropped_path(s: &mut State, lane_id: &str, lane_title: &str, path: Stri
         s.set_status(format!("Cannot stage into lane {lane_title}: capability denied"));
         return;
     }
-    if let Some(session) = active_session()
+    if let Some(session) = active_session(s)
         && session.kind == SessionKind::PullRequest
         && !session.pr_checkout_approved
     {
@@ -1977,7 +1976,7 @@ fn render_commit_rail(s: &State, lane_index: usize, lane_title: &str) -> El {
                 .virtual_rows(
                     count,
                     COMMIT_ROW_HEIGHT,
-                    |s: &State, i| {
+                    move |s: &State, i| {
                         let idx = if s.lane_board.commit_order == CommitOrder::NewestFirst {
                             i
                         } else {
