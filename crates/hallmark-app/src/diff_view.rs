@@ -1300,7 +1300,7 @@ fn render_row(s: &State, i: usize) -> El {
                     .font(type_::MONO_CAPTION)
                     .color(p.text_secondary),
             )
-            .child(text_el.key(format!("diff-code-{i}")))
+            .child(text_el.truncate_fade().key(format!("diff-code-{i}")))
         }
         DiffRow::SideBySide { left, right, .. } => {
             let cell = |cell: Option<&DiffCell>, key: String| -> El {
@@ -1342,12 +1342,13 @@ fn render_row(s: &State, i: usize) -> El {
                         .child(
                             row()
                                 .gap(space::S2)
+                                .min_w(0.0)
                                 .child(
                                     text(gutter)
                                         .font(type_::MONO_CAPTION)
                                         .color(p.text_secondary),
                                 )
-                                .child(text_el),
+                                .child(text_el.truncate_fade()),
                         );
                 }
                 c
