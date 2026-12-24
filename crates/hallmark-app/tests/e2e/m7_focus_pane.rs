@@ -14,7 +14,7 @@ use hallmark_test::headless::{
 };
 use serde_json::{Value, json};
 
-use crate::common::{PNG_HEIGHT, PNG_WIDTH, app};
+use crate::common::{PNG_HEIGHT, PNG_WIDTH, app, script};
 
 const SCENARIO: &str = "m7-focus-pane";
 
@@ -57,7 +57,7 @@ fn focused_key(run: &HeadlessRun) -> Option<String> {
 fn script_capture(
     builder: HeadlessApp,
     name: &str,
-    steps: InputScript,
+    steps: &InputScript,
     frames: usize,
 ) -> HeadlessRun {
     let out = crate::common::artifact_root(SCENARIO).join(name);
