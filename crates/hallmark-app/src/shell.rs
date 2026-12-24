@@ -1767,14 +1767,20 @@ fn settings_view(s: &State, p: &PaintTokens) -> El {
                 .color(p.text_secondary),
         );
     for (key, label, run) in [
-        ("settings-cycle-mode", "Cycle theme mode", settings_cycle_mode as fn(&mut State, &mut Tx)),
-        ("settings-next-accent", "Select next accent", settings_select_accent),
+        (
+            "settings-cycle-mode",
+            "Cycle theme mode",
+            settings_cycle_mode as fn(&mut State, &mut Tx),
+        ),
+        (
+            "settings-next-accent",
+            "Select next accent",
+            settings_select_accent,
+        ),
         ("settings-reset-theme", "Reset theme", settings_reset),
         ("settings-keybindings", "Show keybindings", open_keymap),
     ] {
-        rows = rows.child(
-            bar_button(key, "button", label, label, label, run, p, false).w(240.0),
-        );
+        rows = rows.child(bar_button(key, "button", label, label, label, run, p, false).w(240.0));
     }
     col()
         .key("settings-viewport")
