@@ -2428,6 +2428,8 @@ pub struct ThemeState {
     pub system_accent: Option<Accent>,
     /// GTK/gsettings High Contrast request when `System` mode is active (#139).
     pub system_high_contrast: bool,
+    /// Whether no explicit accent was configured, so `System` mode follows the GTK accent.
+    pub follow_system_accent: bool,
     /// In-memory `HALLMARK_THEME` override (not persisted).
     pub override_mode: Option<ThemeMode>,
     /// In-memory `HALLMARK_THEME` accent override (not persisted).
@@ -2453,6 +2455,7 @@ impl fmt::Debug for ThemeState {
             .field("system_dark", &self.system_dark)
             .field("system_accent", &self.system_accent)
             .field("system_high_contrast", &self.system_high_contrast)
+            .field("follow_system_accent", &self.follow_system_accent)
             .field("override_mode", &self.override_mode)
             .field("override_accent", &self.override_accent)
             .field("generation", &self.generation())
@@ -2490,6 +2493,10 @@ impl ThemeState {
         let config_error = global_file.error;
         let (system_dark, system_accent, system_high_contrast) =
             desktop::detect_os_theme_preference();
+        let explicit_accent = config_declares_accent(&global_path)
+            || repo_root
+                .as_deref()
+                .is_some_and(|root| config_declares_accent(&repo_config_path(root)));
         let mut state = Self {
             global,
             repo: None,
@@ -2502,6 +2509,7 @@ impl ThemeState {
             system_dark,
             system_accent,
             system_high_contrast,
+            follow_system_accent: !explicit_accent,
             override_mode: None,
             override_accent: None,
             os_pref: Arc::new(AtomicBool::new(system_dark)),
@@ -2541,7 +2549,7 @@ impl ThemeState {
             .or_else(|| self.repo.as_ref().and_then(|r| r.accent))
             .or(self.global.accent)
             .or_else(|| {
-                (self.mode() == ThemeMode::System)
+                (self.mode() == ThemeMode::System && self.follow_system_accent)
                     .then_some(self.system_accent)
                     .flatten()
             })
@@ -2715,6 +2723,7 @@ impl ThemeState {
     /// Sets the active accent and persists it (to the repo override when a repo is open).
     pub fn set_accent(&mut self, accent: Accent) {
         self.override_accent = None;
+        self.follow_system_accent = false;
         if self.repo_root.is_some() {
             let mut selection = self.repo.clone().unwrap_or_default();
             selection.accent = Some(accent);
@@ -2774,6 +2783,7 @@ impl ThemeState {
     pub fn reset(&mut self) {
         self.override_mode = None;
         self.override_accent = None;
+        self.follow_system_accent = true;
         if let Some(root) = self.repo_root.clone() {
             let path = repo_config_path(&root);
             if path.is_file()
@@ -2874,7 +2884,15 @@ impl ThemeState {
     }
 
     fn persist_global(&mut self, config: &ThemeConfig) {
-        if let Err(err) = write_json(&self.global_path, config) {
+        let mut value = serde_json::to_value(config).unwrap_or(serde_json::Value::Null);
+        // Keep System mode following the GTK accent across restarts by omitting the explicit
+        // accent key when the person has not chosen one.
+        if self.follow_system_accent && self.mode() == ThemeMode::System {
+            if let Some(object) = value.as_object_mut() {
+                object.remove("accent");
+            }
+        }
+        if let Err(err) = write_json(&self.global_path, &value) {
             self.config_error = Some(err.to_string());
         } else {
             self.config_error = None;
@@ -2914,7 +2932,7 @@ impl ThemeState {
             .or_else(|| self.repo.as_ref().and_then(|r| r.accent))
             .or(self.global.accent)
             .or_else(|| {
-                (selected == ThemeMode::System)
+                (selected == ThemeMode::System && self.follow_system_accent)
                     .then_some(system_accent)
                     .flatten()
             })
@@ -3047,6 +3065,19 @@ pub fn default_global_path() -> PathBuf {
 #[must_use]
 pub fn repo_config_path(repo_root: &Path) -> PathBuf {
     repo_root.join(".hallmark").join("theme.json")
+}
+
+/// Whether a `theme.json` file explicitly declares an `accent` key.
+fn config_declares_accent(path: &Path) -> bool {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| {
+            value
+                .as_object()
+                .map(|object| object.contains_key("accent"))
+        })
+        .unwrap_or(false)
 }
 
 fn parse_mode(value: &str) -> Option<ThemeMode> {

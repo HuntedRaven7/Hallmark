@@ -218,7 +218,9 @@ fn m7_settings_mixed_and_capability_gated_file_dialog() {
     assert_snapshot(&settings, SCENARIO, "settings-mixed");
     let tree = settings.tree().expect("settings tree");
     for key in [
-        "settings-desktop-integration",
+        "settings-desktop-line-0",
+        "settings-desktop-line-1",
+        "settings-desktop-line-2",
         "settings-mixed-theme",
         "settings-follow-system",
         "settings-open-repository",
@@ -238,6 +240,10 @@ fn m7_settings_mixed_and_capability_gated_file_dialog() {
     assert!(
         raw.contains("Window controls:"),
         "window-control capability should be reported"
+    );
+    assert!(
+        raw.contains("File chooser: unavailable"),
+        "headless file-chooser capability should be reported"
     );
 
     // Headless runs have no desktop portal file chooser: the command degrades with a status.

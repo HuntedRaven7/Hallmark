@@ -216,7 +216,7 @@ pub fn nearest_yaru_accent(rgb: (u8, u8, u8)) -> Accent {
     };
     Accent::ALL
         .into_iter()
-        .min_by_key(|accent| (*accent, distance(*accent)))
+        .min_by_key(distance)
         .unwrap_or_default()
 }
 
@@ -400,13 +400,19 @@ impl DesktopState {
         }
     }
 
-    /// Single-line summary for the Settings panel and accessibility help.
+    /// Single-line summary for the headerbar's accessibility help.
     #[must_use]
     pub fn summary(&self, native_controls: bool) -> String {
-        let mut parts = vec![
-            format!("Desktop: {}", self.os.label()),
+        self.summary_lines(native_controls).join(" · ")
+    }
+
+    /// Short, non-wrapping lines for the Settings panel (each fits the main pane width).
+    #[must_use]
+    pub fn summary_lines(&self, native_controls: bool) -> Vec<String> {
+        let mut lines = vec![
             format!(
-                "Window controls: {}",
+                "Desktop: {} · Window controls: {}",
+                self.os.label(),
                 self.window_controls_label(native_controls)
             ),
             self.keyring.label(),
@@ -417,9 +423,9 @@ impl DesktopState {
             },
         ];
         if self.os == OsFamily::Linux {
-            parts.push(self.linux.summary());
+            lines.push(self.linux.summary());
         }
-        parts.join(" · ")
+        lines
     }
 }
 

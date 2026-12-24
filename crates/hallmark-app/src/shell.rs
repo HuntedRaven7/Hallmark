@@ -1864,7 +1864,7 @@ fn operations_view(s: &State, p: &PaintTokens) -> El {
 
 /// Settings panel: theme controls, Linux desktop integration, keybindings and session info.
 fn settings_view(s: &State, cx: &mut Cx<State>, p: &PaintTokens) -> El {
-    let desktop_summary = s.desktop.summary(desktop::has_native_controls(cx));
+    let desktop_lines = s.desktop.summary_lines(desktop::has_native_controls(cx));
     let mut rows = col()
         .key("settings-rows")
         .w_full()
@@ -1875,13 +1875,16 @@ fn settings_view(s: &State, cx: &mut Cx<State>, p: &PaintTokens) -> El {
                 .key("settings-theme-status")
                 .font(type_::SECTION)
                 .color(p.text),
-        )
-        .child(
-            text(desktop_summary)
-                .key("settings-desktop-integration")
+        );
+    for (i, line) in desktop_lines.iter().enumerate() {
+        rows = rows.child(
+            text(line.as_str())
+                .key(format!("settings-desktop-line-{i}"))
                 .font(type_::BODY)
                 .color(p.text_secondary),
-        )
+        );
+    }
+    rows = rows
         .child(
             text(format!("Session store: {:?}", s.session_store_status))
                 .key("settings-session-store")
@@ -2433,13 +2436,18 @@ mod tests {
 
     #[test]
     fn settings_exposes_mixed_variant_and_desktop_integration() {
-        let mut rt = headless_runtime(State::new(200));
+        let mut state = State::new(200);
+        state.desktop.keyring = desktop::KeyringStatus::HeadlessMemory;
+        state.desktop.file_dialogs = false;
+        let mut rt = headless_runtime(state);
         settle_frames(&mut rt);
         rt.click("nav-settings");
         settle_frames(&mut rt);
         for key in [
             "settings-viewport",
-            "settings-desktop-integration",
+            "settings-desktop-line-0",
+            "settings-desktop-line-1",
+            "settings-desktop-line-2",
             "settings-mixed-theme",
             "settings-follow-system",
             "settings-open-repository",
