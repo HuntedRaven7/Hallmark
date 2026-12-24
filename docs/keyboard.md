@@ -115,6 +115,7 @@ Commands are grouped by category in registration order.
 
 | Command | Settings chord | macOS | Linux / Windows | Command ID |
 | --- | --- | --- | --- | --- |
+| Toggle pre-push review drawer | `mod+r` | `⌘R` | `Ctrl+R` | `review.toggle_drawer` |
 | Mark current hunk reviewed | `mod+shift+r` | `⇧⌘R` | `Ctrl+Shift+R` | `review.mark_reviewed` |
 | Mark all outgoing hunks reviewed | `alt+m` | `⌥M` | `Alt+M` | `review.mark_all_reviewed` |
 | Jump to next risk flag | `alt+f` | `⌥F` | `Alt+F` | `review.next_risk` |

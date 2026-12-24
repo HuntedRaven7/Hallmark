@@ -76,6 +76,8 @@ pub struct PrePushState {
     pub verify_store: VerificationStore,
     /// Set after a warned push press; a second press performs the push.
     pub push_confirmation: bool,
+    /// Whether this session's pre-push review drawer is open (M7, issue #126).
+    pub drawer_open: bool,
     pub last_error: Option<String>,
     /// Current combined diff digest, used to clear stale reviewed marks when the diff changes.
     digest: String,
@@ -106,6 +108,7 @@ impl PrePushState {
             verify_config: None,
             verify_store: VerificationStore::default(),
             push_confirmation: false,
+            drawer_open: false,
             last_error: None,
             digest: String::new(),
         }
@@ -228,6 +231,7 @@ impl PrePushState {
     pub fn verify_status(&self) -> String {
         let target = VerifyTarget::from_diff(&self.diff);
         match self.verify_store.for_target(&target) {
+            None if self.verify_store.latest().is_some() => "Verify: stale".to_owned(),
             None => "Verify: not run".to_owned(),
             Some(v) => match v.status {
                 VerificationStatus::Passed => format!(
@@ -292,6 +296,9 @@ impl PrePushState {
         }
         let target = VerifyTarget::from_diff(&self.diff);
         match self.verify_store.for_target(&target) {
+            None if self.verify_store.latest().is_some() => {
+                reasons.push("verify result stale for this diff".to_owned());
+            }
             None => reasons.push("verify not run for this diff".to_owned()),
             Some(v) if v.status != VerificationStatus::Passed => {
                 blocked = true;
@@ -320,6 +327,27 @@ impl PrePushState {
             .risk_report
             .suppress_matching(&flag.rule, flag.primary_path(), reason);
         (count > 0).then_some(flag.message)
+    }
+
+    /// Number of risk flags suppressed with a recorded reason.
+    #[must_use]
+    pub fn suppressed_count(&self) -> usize {
+        self.risk_report.suppressed().count()
+    }
+
+    /// Most recent recorded suppression reason, for display in the review status strip.
+    #[must_use]
+    pub fn suppression_summary(&self) -> Option<String> {
+        self.risk_report
+            .suppressed()
+            .filter_map(|flag| flag.suppression.as_ref())
+            .last()
+            .map(|suppression| {
+                truncate(
+                    &format!("{} suppressed ({})", self.suppressed_count(), suppression.reason),
+                    48,
+                )
+            })
     }
 
     /// Index of the next hunk whose file carries an active risk flag, wrapping around.
@@ -360,6 +388,26 @@ fn verify_status_label(status: VerificationStatus) -> &'static str {
         VerificationStatus::Cancelled => "cancelled",
         VerificationStatus::Error => "error",
     }
+}
+
+fn compact_button(
+    key: &'static str,
+    label: &'static str,
+    run: fn(&mut State, &mut Tx),
+    t: &tok::Theme,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .h(18.0)
+        .px(space::S1)
+        .center_y()
+        .radius(tok::radius::SM)
+        .fill(t.control_off)
+        .border(1.0, t.card_border)
+        .child(text(label).font(type_::MONO_CAPTION).color(t.text))
+        .on_press(run)
 }
 
 fn truncate(text: &str, max_chars: usize) -> String {
@@ -438,6 +486,7 @@ pub fn sync_view(state: &mut State) {
 pub fn record_verification(state: &mut State, verification: Verification) {
     state.pre_push.verify_store.record(verification);
     state.pre_push.push_confirmation = false;
+    crate::tabs::sync_badges(state);
 }
 
 const fn primary_key(key: ChordKey) -> Chord {
@@ -451,6 +500,13 @@ const fn alt_key(key: ChordKey) -> Chord {
 /// Commands registered in the shell's [`crate::command::CommandRegistry`].
 pub fn commands() -> Vec<Command> {
     vec![
+        Command {
+            id: "review.toggle_drawer",
+            title: "Toggle pre-push review drawer",
+            category: "Review",
+            chord: primary_key(ChordKey::Char('r')),
+            run: toggle_drawer,
+        },
         Command {
             id: "review.mark_reviewed",
             title: "Mark current hunk reviewed",
@@ -496,6 +552,33 @@ pub fn commands() -> Vec<Command> {
     ]
 }
 
+/// Closes this session's pre-push review drawer and restores the Changes diff viewer.
+pub fn close_drawer(s: &mut State) {
+    if !s.pre_push.drawer_open {
+        return;
+    }
+    s.pre_push.drawer_open = false;
+    if s.view != ViewId::Review {
+        crate::changes::sync_view(s);
+    }
+    crate::tabs::sync_badges(s);
+}
+
+/// Toggles the active session's pre-push review drawer (M7, issue #126).
+pub fn toggle_drawer(s: &mut State, _: &mut Tx) {
+    if s.pre_push.drawer_open {
+        close_drawer(s);
+        return;
+    }
+    if s.view == ViewId::Review {
+        s.view = ViewId::Changes;
+    }
+    s.pre_push.drawer_open = true;
+    sync_view(s);
+    crate::tabs::sync_badges(s);
+    s.set_status("Pre-push review drawer");
+}
+
 pub fn mark_reviewed(s: &mut State, _: &mut Tx) {
     if let Some((path, index)) = s.pre_push.selected_hunk_id() {
         s.pre_push.mark_reviewed(&path, index);
@@ -503,6 +586,7 @@ pub fn mark_reviewed(s: &mut State, _: &mut Tx) {
             s.pre_push.select_next_hunk();
         }
         sync_view(s);
+        crate::tabs::sync_badges(s);
         s.set_status(format!(
             "Hunk reviewed ({}/{})",
             s.pre_push.reviewed_count(),
@@ -514,6 +598,7 @@ pub fn mark_reviewed(s: &mut State, _: &mut Tx) {
 pub fn mark_all_reviewed(s: &mut State, _: &mut Tx) {
     s.pre_push.mark_all_reviewed();
     sync_view(s);
+    crate::tabs::sync_badges(s);
     s.set_status(format!("All {} hunk(s) reviewed", s.pre_push.hunk_count()));
 }
 
@@ -521,6 +606,7 @@ pub fn next_risk(s: &mut State, _: &mut Tx) {
     if let Some(index) = s.pre_push.next_flagged_hunk() {
         s.pre_push.select_hunk(index);
         sync_view(s);
+        crate::tabs::sync_badges(s);
         s.set_status(format!(
             "Risk flag at hunk {} of {}",
             index + 1,
@@ -535,6 +621,7 @@ pub fn suppress_flag(s: &mut State, _: &mut Tx) {
     match s.pre_push.suppress_first_flag("Reviewed and accepted") {
         Some(message) => {
             sync_view(s);
+            crate::tabs::sync_badges(s);
             s.set_status(format!("Suppressed: {message}"));
         }
         None => s.set_status("No active risk flags"),
@@ -834,7 +921,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
 
     let flags = review.active_flags();
-    let flag_summary = if flags.is_empty() {
+    let mut flag_summary = if flags.is_empty() {
         "No active risk flags".to_owned()
     } else {
         format!(
@@ -843,6 +930,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             truncate(&flags[0].message, 48)
         )
     };
+    if let Some(suppressed) = review.suppression_summary() {
+        flag_summary.push_str(" · ");
+        flag_summary.push_str(&suppressed);
+    }
     let decision_summary = if decision.reasons.is_empty() {
         "Ready to push".to_owned()
     } else {
@@ -851,7 +942,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             56,
         )
     };
-    let status_strip = row()
+    let mut status_strip = row()
         .key("review-flags")
         .role("status")
         .label("Risk flags and push gate")
@@ -872,7 +963,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     tok::accent(4, true)
                 })
                 .truncate_fade(),
-        )
+        );
+    if !flags.is_empty() {
+        status_strip = status_strip
+            .child(compact_button(
+                "review-next-flag",
+                "Next flag",
+                next_risk,
+                &t,
+            ))
+            .child(compact_button(
+                "review-suppress-flag",
+                "Suppress",
+                suppress_flag,
+                &t,
+            ));
+    }
+    let status_strip = status_strip
         .child(el().grow(1.0).min_w(0.0))
         .child(
             text(decision_summary)
@@ -1086,9 +1193,65 @@ mod tests {
     #[test]
     fn registry_contains_review_commands() {
         let ids: HashSet<&str> = commands().into_iter().map(|c| c.id).collect();
-        assert_eq!(ids.len(), 6);
+        assert_eq!(ids.len(), 7);
+        assert!(ids.contains("review.toggle_drawer"));
         assert!(ids.contains("review.push"));
         assert!(ids.contains("review.run_verify"));
         assert!(ids.contains("review.mark_reviewed"));
+    }
+
+    #[test]
+    fn verification_becomes_stale_when_diff_changes() {
+        let target = VerifyTarget::from_diff(&sample_diff());
+        let mut state = PrePushState::new();
+        let mut verified = verification(VerificationStatus::Passed);
+        verified.target = target;
+        let mut snap = snapshot(sample_diff(), RiskReport::default(), Some(verified));
+        snap.sync = None;
+        state.apply_snapshot(&snap);
+        assert_eq!(state.verify_status(), "Verify: passed (1/1)");
+
+        // A later snapshot with a changed diff but the same verification store marks it stale.
+        snap.outgoing_diff.files[0].hunks[0].header = Some("@@ -1 +1,2 @@".to_owned());
+        state.apply_snapshot(&snap);
+        assert_eq!(state.verify_status(), "Verify: stale");
+        assert!(state.push_decision().reasons.iter().any(|r| r.contains("stale")));
+    }
+
+    #[test]
+    fn suppression_records_a_reason_and_updates_status() {
+        let mut state = PrePushState::new();
+        let mut report = RiskReport::default();
+        report.flags.push(RiskFlag {
+            id: "risk.skipped_test:src/lib.rs:0:2:0".into(),
+            rule: "risk.skipped_test".into(),
+            kind: FlagKind::SkippedTest,
+            severity: Severity::Warning,
+            message: "Skipped test".into(),
+            detail: None,
+            anchors: vec![Anchor::new("src/lib.rs", None, Some(10))],
+            suppression: None,
+        });
+        state.apply_snapshot(&snapshot(sample_diff(), report, None));
+        assert_eq!(state.suppressed_count(), 0);
+        assert_eq!(state.suppress_first_flag("intentional skip"), Some("Skipped test".into()));
+        assert_eq!(state.suppressed_count(), 1);
+        assert!(state.active_flags().is_empty());
+        assert!(state
+            .suppression_summary()
+            .is_some_and(|text| text.contains("intentional skip")));
+    }
+
+    #[test]
+    fn drawer_toggle_is_session_scoped() {
+        let mut state = State::new(0);
+        state.pre_push.drawer_open = true;
+        close_drawer(&mut state);
+        assert!(!state.pre_push.drawer_open);
+        let mut tx = Tx::default();
+        toggle_drawer(&mut state, &mut tx);
+        assert!(state.pre_push.drawer_open);
+        toggle_drawer(&mut state, &mut tx);
+        assert!(!state.pre_push.drawer_open);
     }
 }

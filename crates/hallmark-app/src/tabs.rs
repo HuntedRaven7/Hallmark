@@ -19,6 +19,7 @@ use crate::command::Command;
 use crate::session::{self, Session, SessionId, SessionKind, SessionRegistry};
 use crate::shell::ViewId;
 use hallmark_core::RepoId;
+use hallmark_review::verify::{VerificationStatus, VerifyTarget};
 use rune::tok::{self, space, type_};
 use rune::{
     Chord, ChordKey, ChordMod, Color, Cx, DragPayload, El, GrowthSpec, PayloadHoverPhase,
@@ -69,6 +70,65 @@ pub enum AgentRunState {
     Failed,
 }
 
+/// Compact verification status shown on a session tab before opening the review drawer (#126).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerifyBadge {
+    #[default]
+    NotRun,
+    Passed,
+    Failed,
+    Stale,
+    Cancelled,
+}
+
+impl VerifyBadge {
+    /// Derives a badge from a session's verification history against its current outgoing diff.
+    #[must_use]
+    pub fn from_review(review: &crate::pre_push::PrePushState) -> Self {
+        let target = VerifyTarget::from_diff(&review.diff);
+        if let Some(verification) = review.verify_store.for_target(&target) {
+            match verification.status {
+                VerificationStatus::Passed => Self::Passed,
+                VerificationStatus::Failed | VerificationStatus::Error => Self::Failed,
+                VerificationStatus::Cancelled => Self::Cancelled,
+            }
+        } else if review.verify_store.latest().is_some() {
+            Self::Stale
+        } else {
+            Self::NotRun
+        }
+    }
+
+    fn badge_text(self) -> &'static str {
+        match self {
+            Self::NotRun => "V?",
+            Self::Passed => "Vok",
+            Self::Failed => "Vx",
+            Self::Stale => "V~",
+            Self::Cancelled => "V-",
+        }
+    }
+
+    fn tone(self) -> BadgeTone {
+        match self {
+            Self::NotRun | Self::Stale | Self::Cancelled => BadgeTone::Warn,
+            Self::Passed => BadgeTone::Success,
+            Self::Failed => BadgeTone::Danger,
+        }
+    }
+
+    fn description(self) -> &'static str {
+        match self {
+            Self::NotRun => "verification not run",
+            Self::Passed => "verification passed",
+            Self::Failed => "verification failed",
+            Self::Stale => "verification stale for diff",
+            Self::Cancelled => "verification cancelled",
+        }
+    }
+}
+
 /// Per-tab UI state preserved when switching sessions.
 ///
 /// Everything here is serde-safe so tabs can be persisted with `.hallmark/sessions.json` (#116)
@@ -96,6 +156,8 @@ pub struct TabState {
     pub review_marks: BTreeSet<(String, usize)>,
     /// Number of active risk flags for this tab.
     pub risk_flags: usize,
+    /// Verification badge for this tab's outgoing diff (#126).
+    pub verify_badge: VerifyBadge,
     /// Number of unassigned/changed files last observed for this tab.
     pub changed_count: usize,
     /// Agent task state for running/failed badge rendering.
@@ -286,6 +348,12 @@ pub fn badge_summary(session: &Session, state: &TabState) -> TabBadges {
             format!("{risk} risk flag(s) or conflict(s)"),
         );
     }
+    push(
+        "verify",
+        state.verify_badge.badge_text().to_owned(),
+        state.verify_badge.tone(),
+        state.verify_badge.description().to_owned(),
+    );
     if b.ci_failed {
         push(
             "ci",
@@ -419,12 +487,27 @@ fn view_from_label(label: &str) -> Option<ViewId> {
     }
 }
 
+/// Updates the active tab's risk/verify badges and preserves its in-memory pre-push state.
+///
+/// Called on repository snapshots, verification results and review command transitions so tab
+/// badges stay current without switching tabs (#126).
+pub fn sync_badges(s: &mut State) {
+    let Some(id) = s.sessions.active_id().cloned() else {
+        return;
+    };
+    let tab = s.tabs.state_mut(&id);
+    tab.risk_flags = s.pre_push.risk_report.active().count();
+    tab.verify_badge = VerifyBadge::from_review(&s.pre_push);
+    s.pre_push_by_session.insert(id, s.pre_push.clone());
+}
+
 /// Captures the active tab's selection, scroll offsets, filter and review marks into
 /// [`TabsState::states`] before switching away.
 pub fn save_active(s: &mut State) {
     let Some(id) = s.sessions.active_id().cloned() else {
         return;
     };
+    sync_badges(s);
     let mut state = s.tabs.states.remove(&id).unwrap_or_default();
     state.selected_lane = s
         .sessions
@@ -436,7 +519,6 @@ pub fn save_active(s: &mut State) {
     state.active_anchor = s.diff_view.selected_anchor().map(|a| a.key());
     state.filter = s.history.message_query.text.clone();
     state.review_marks = s.pre_push.reviewed.clone();
-    state.risk_flags = s.pre_push.risk_report.active().count();
     state.changed_count = s.changes.entries.len();
     state.view = view_label(s.view).to_owned();
     s.tabs.states.insert(id, state);
@@ -455,6 +537,13 @@ pub fn load_active(s: &mut State, tx: &mut Tx) {
     } else {
         crate::changes::ChangeSection::Unstaged
     };
+    s.pre_push = s.pre_push_by_session.get(&id).cloned().unwrap_or_default();
+    s.view = view_from_label(&state.view).unwrap_or(ViewId::Changes);
+    if s.view == ViewId::Review || s.pre_push.drawer_open {
+        crate::pre_push::sync_view(s);
+    } else {
+        crate::changes::sync_view(s);
+    }
     s.selected_hunk = state.selected_hunk;
     s.diff_view.select_hunk(state.selected_hunk);
     if let Some(key) = &state.active_anchor
@@ -468,7 +557,6 @@ pub fn load_active(s: &mut State, tx: &mut Tx) {
     s.pre_push.reviewed = state.review_marks.clone();
     s.history.message_query = rune::TextEdit::new(state.filter.as_str());
     s.history.sync_filters();
-    s.view = view_from_label(&state.view).unwrap_or(ViewId::Changes);
     tx.scroll_to_y("diff-viewport", state.diff_scroll);
 }
 
@@ -541,6 +629,7 @@ pub fn close_by_id(s: &mut State, tx: &mut Tx, id: &SessionId) {
     match s.sessions.close(id) {
         Ok(outcome) => {
             s.tabs.states.remove(id);
+            s.pre_push_by_session.remove(id);
             let message = if outcome.needs_confirmation() {
                 format!(
                     "Closed {} — {} dirty isolated worktree(s) preserved",
@@ -816,10 +905,16 @@ pub fn seed_demo_sessions(s: &mut State, count: usize) {
         session.pinned = i == 0;
         let _ = s.sessions.add(session);
     }
-    // Seed per-tab states so running/failed agent and risk badges render in headless captures.
+    // Seed per-tab states so running/failed agent, risk and verify badges render in captures.
     for (i, session) in s.sessions.sessions().iter().enumerate() {
+        let state = s.tabs.state_mut(&session.id);
+        state.verify_badge = match i % 4 {
+            0 => VerifyBadge::Failed,
+            1 => VerifyBadge::Passed,
+            2 => VerifyBadge::Stale,
+            _ => VerifyBadge::NotRun,
+        };
         if session.kind == SessionKind::WorktreeTask {
-            let state = s.tabs.state_mut(&session.id);
             state.agent_state = if i % 2 == 0 {
                 AgentRunState::Running
             } else {
@@ -1711,5 +1806,87 @@ mod tests {
             "overflow menu should virtualize rows, got {} ({mounted:?})",
             mounted.len()
         );
+    }
+
+    #[test]
+    fn per_session_pre_push_review_and_badges_survive_switching() {
+        use hallmark_review::risk::{Anchor, FlagKind, RiskFlag, Severity};
+        use hallmark_review::verify::Verification;
+
+        let mut s = state_with(2);
+        let mut tx = noop_tx();
+        let first = s.sessions.sessions()[0].id.clone();
+        let second = s.sessions.sessions()[1].id.clone();
+
+        s.pre_push.reviewed.insert(("src/lib.rs".to_owned(), 1));
+        s.pre_push.drawer_open = true;
+        s.pre_push.risk_report.flags.push(RiskFlag {
+            id: "risk.deleted_test:tests/a.rs:1:0:0".into(),
+            rule: "risk.deleted_test".into(),
+            kind: FlagKind::DeletedTest,
+            severity: Severity::High,
+            message: "Test file deleted".into(),
+            detail: None,
+            anchors: vec![Anchor::new("tests/a.rs", Some(1), None)],
+            suppression: None,
+        });
+        s.pre_push.verify_store.record(Verification {
+            id: "verify-1".into(),
+            target: VerifyTarget::from_diff(&s.pre_push.diff),
+            root: ".".into(),
+            results: vec![],
+            status: VerificationStatus::Passed,
+            started_at: 0,
+            finished_at: 0,
+            stale: false,
+        });
+        sync_badges(&mut s);
+
+        let first_badges = badge_summary(s.sessions.find(&first).unwrap(), &s.tabs.states[&first]);
+        assert!(first_badges
+            .badges
+            .iter()
+            .any(|b| b.key == "risk" && b.text == "!1"));
+        assert!(first_badges
+            .badges
+            .iter()
+            .any(|b| b.key == "verify" && b.text == "Vok"));
+        assert!(first_badges
+            .accessible_summary()
+            .contains("verification passed"));
+
+        activate(&mut s, &mut tx, &second);
+        assert!(!s.pre_push.drawer_open);
+        assert!(s.pre_push.reviewed.is_empty());
+        assert!(s.pre_push.risk_report.active().count() == 0);
+        assert_eq!(s.tabs.states[&second].verify_badge, VerifyBadge::Passed);
+
+        activate(&mut s, &mut tx, &first);
+        assert!(s.pre_push.drawer_open);
+        assert!(s.pre_push.reviewed.contains(&("src/lib.rs".to_owned(), 1)));
+        assert_eq!(s.pre_push.risk_report.active().count(), 1);
+        assert_eq!(s.tabs.states[&first].verify_badge, VerifyBadge::Passed);
+    }
+
+    #[test]
+    fn verify_badge_reflects_stale_and_failed_results() {
+        use hallmark_review::verify::Verification;
+
+        let mut review = crate::pre_push::PrePushState::new();
+        assert_eq!(VerifyBadge::from_review(&review), VerifyBadge::NotRun);
+        review.verify_store.record(Verification {
+            id: "verify-1".into(),
+            target: VerifyTarget::from_diff(&review.diff),
+            root: ".".into(),
+            results: vec![],
+            status: VerificationStatus::Failed,
+            started_at: 0,
+            finished_at: 0,
+            stale: false,
+        });
+        assert_eq!(VerifyBadge::from_review(&review), VerifyBadge::Failed);
+        review.diff.truncated = true;
+        review.verify_store.sync_target(&VerifyTarget::from_diff(&review.diff));
+        assert_eq!(VerifyBadge::from_review(&review), VerifyBadge::Stale);
     }
 }
