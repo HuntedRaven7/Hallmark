@@ -180,8 +180,10 @@ fn since_last_review_and_agent_findings_use_recorded_anchors_and_open_findings()
     assert_eq!(from_range.source, "local_store");
     assert_eq!(since_last_review_badge(&from_range).unwrap().text, "[R]+3");
 
-    let mut agent = AgentReviewState::default();
-    agent.metadata = f.agent_metadata.clone();
+    let agent = AgentReviewState {
+        metadata: f.agent_metadata.clone(),
+        ..AgentReviewState::default()
+    };
     let findings = findings_badge_from_agent(&agent);
     assert_eq!(findings.open, 2);
     assert_eq!(findings.first_finding_id.as_deref(), Some("finding-1"));
@@ -212,10 +214,6 @@ fn session_tab_badge_summary_and_clicks_from_recorded_fixtures() {
     session.id = SessionId::new("pr-7");
     session.pr_number = Some(7);
     session.badges.approvals = 1;
-    let mut state = TabState::default();
-    state.capabilities = github;
-    state.ci = Some(ci_badge_from_report(&f.checks_report, github));
-    state.review = Some(review_badge_from_inbox(&f.inbox_item, github));
     let mut store = ReviewAnchorStore::in_memory();
     store
         .record(
@@ -227,10 +225,18 @@ fn session_tab_badge_summary_and_clicks_from_recorded_fixtures() {
             1_700_000_000,
         )
         .expect("record");
-    state.since_last_review = Some(since_last_review_from_range(&f.review_range, &store));
-    let mut agent = AgentReviewState::default();
-    agent.metadata = f.agent_metadata.clone();
-    state.agent_findings = Some(findings_badge_from_agent(&agent));
+    let agent = AgentReviewState {
+        metadata: f.agent_metadata.clone(),
+        ..AgentReviewState::default()
+    };
+    let state = TabState {
+        capabilities: github,
+        ci: Some(ci_badge_from_report(&f.checks_report, github)),
+        review: Some(review_badge_from_inbox(&f.inbox_item, github)),
+        since_last_review: Some(since_last_review_from_range(&f.review_range, &store)),
+        agent_findings: Some(findings_badge_from_agent(&agent)),
+        ..TabState::default()
+    };
 
     let summary = badge_summary(&session, &state);
     let keys: Vec<&str> = summary.badges.iter().map(|b| b.key).collect();

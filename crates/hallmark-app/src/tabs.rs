@@ -1955,8 +1955,23 @@ mod tests {
         assert!(tree.contains("tabs-new-button"), "tree: {tree}");
         assert!(tree.contains("\"tab-list\""), "tree: {tree}");
         assert!(tree.contains("session-tab-demo-00"), "tree: {tree}");
-        assert!(tree.contains("CIx"), "tree: {tree}");
-        assert!(tree.contains("CI~"), "tree: {tree}");
+        let texts: Vec<&str> = rt
+            .elements()
+            .iter()
+            .filter_map(|e| e.text.as_deref())
+            .collect();
+        assert!(
+            texts.contains(&"CIx"),
+            "legacy CI badge text missing: {texts:?}"
+        );
+        assert!(
+            texts.contains(&"[X]2m30s"),
+            "rich CI badge cue missing: {texts:?}"
+        );
+        assert!(
+            texts.contains(&"[F]2"),
+            "agent findings badge cue missing: {texts:?}"
+        );
 
         let mounted: Vec<String> = rt
             .elements()
@@ -2189,13 +2204,30 @@ mod tests {
         s.theme.set_mode(ThemeMode::HighContrast);
         assert!(s.theme.tokens().is_high_contrast());
         let rt = crate::headless_runtime(s);
-        let tree = rt.accessibility_json().to_string();
+        let elements = rt.elements();
+        let texts: Vec<&str> = elements.iter().filter_map(|e| e.text.as_deref()).collect();
+        let labels: Vec<&str> = elements.iter().filter_map(|e| e.label.as_deref()).collect();
         for cue in ["[X]2m30s", "[?]REV", "[?]A1", "[R]+3", "[F]2", "[!]CHG"] {
-            assert!(tree.contains(cue), "missing high-contrast cue {cue}");
+            assert!(
+                texts.contains(&cue),
+                "missing high-contrast cue {cue} in {texts:?}"
+            );
         }
-        assert!(tree.contains("check log unavailable"));
-        assert!(tree.contains("review thread unavailable"));
-        assert!(tree.contains("session-tab-badge-demo-01-ci_report"));
-        assert!(tree.contains("session-tab-badge-demo-04-agent_findings"));
+        assert!(labels.iter().any(|l| l.contains("check log unavailable")));
+        assert!(
+            labels
+                .iter()
+                .any(|l| l.contains("review thread unavailable"))
+        );
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("session-tab-badge-demo-01-ci_report"))
+        );
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("session-tab-badge-demo-04-agent_findings"))
+        );
     }
 }
