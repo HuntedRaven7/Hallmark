@@ -970,12 +970,13 @@ mod tests {
         );
         let id = s.sessions.add(session).expect("add session");
         s.sessions.switch(&id).expect("activate");
+        let before = capture_active_session_metadata(&s);
         record_session_operation(
             &mut s,
             "Assigned 2 hunks to my-feature".to_owned(),
             "src/a.rs, src/b.rs".to_owned(),
             vec!["src/a.rs".to_owned(), "src/b.rs".to_owned()],
-            capture_active_session_metadata(&s),
+            before,
         );
         assert!(
             visible_entries(&s)

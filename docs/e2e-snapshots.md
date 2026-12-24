@@ -87,6 +87,20 @@ on the runner's font rasterization, so never copy a baseline between hosts or OS
 ≥3:1 UI boundaries and Yaru High Contrast ≥5.5:1 over every `ThemeTokens` pair, syntax and
 word-diff palette) together with headless High Contrast PNG/tree checks.
 
+## M7 desktop chrome scenarios and capability gating
+
+`crates/hallmark-app/tests/e2e/m7_desktop_chrome.rs` drives the real `hallmark-app` binary on all
+three OSes without committing host-generated PNG baselines. Every capture asserts 1800×1280 PNG
+dimensions, zero layout warnings and the headerbar element-tree keys (`headerbar`, `diff-header`,
+`session-tab-strip`, `top-target-branch`, `top-upstream-pill`, `top-repo-switcher`,
+`top-new-session`). Window controls are asserted from Rune's reported `chrome_insets`: leading
+traffic-light space on macOS, trailing caption-button space on Windows, and the in-app Ubuntu
+minimize/maximize/close fallback on headless Linux (where Rune draws no OS caption buttons).
+Scenarios cover the Yaru Mixed headerbar variant, `System` mode with `HALLMARK_GTK_THEME` /
+`HALLMARK_SYSTEM_ACCENT` / `HALLMARK_SYSTEM_DARK` / `HALLMARK_SYSTEM_HIGH_CONTRAST`, Settings panel
+desktop-integration status and capability-gated file dialogs (headless runs report
+`File chooser unavailable in headless mode` instead of requesting a portal dialog).
+
 ## Reviewing snapshot diffs in PRs
 
 1. Run the suite locally with `HALLMARK_E2E_OUT` and `HALLMARK_UPDATE_SNAPSHOTS=1` when changing

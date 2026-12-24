@@ -737,6 +737,7 @@ fn confirm_absorb(s: &mut State, _tx: &mut Tx) {
     };
     let short_id = commit.short_id.clone();
     let subject = commit.subject.clone();
+    let message = format!("Absorb confirmed into {short_id} (keyboard alternative to drag)");
     let before = crate::operations_timeline::capture_active_session_metadata(s);
     let path = s
         .changes
@@ -748,10 +749,6 @@ fn confirm_absorb(s: &mut State, _tx: &mut Tx) {
         format!("Absorbed {path} into {short_id} {subject}"),
         vec![path],
         before,
-    );
-    let message = format!(
-        "Absorb confirmed into {} (keyboard alternative to drag)",
-        commit.short_id
     );
     s.lane_board.absorb_target = None;
     s.lane_board.last_keyboard_alternative = Some("absorb.confirm".to_owned());

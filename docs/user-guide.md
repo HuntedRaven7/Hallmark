@@ -64,9 +64,11 @@ CSS or GTK widget code.
 | Yaru High Contrast | `high_contrast` (alias `high-contrast`) | Pure black/white high-contrast surfaces, opaque semantic fills, strong borders and no shadows; ≥5.5:1 on every registered token pair. |
 
 Switch modes with **Cycle theme mode** (`mod+shift+t`, command `theme.cycle_mode`) in the command
-palette; the cycle order is `Light → Dark → Mixed → High Contrast → System`. Whenever a startup
-theme override or a custom-theme error is active, the status bar shows
-`Theme: <mode> · <accent>`.
+palette; the cycle order is `Light → Dark → Mixed → High Contrast → System`. **Use Yaru Mixed theme**
+(`alt+shift+h`, `desktop.mixed_theme`) selects the darker Aubergine headerbar with lighter content
+directly, and **Follow system theme** (`mod+alt+y`, `desktop.follow_system`) returns to `System`.
+Both also appear in the Settings rail panel. Whenever a startup theme override or a custom-theme
+error is active, the status bar shows `Theme: <mode> · <accent>`.
 
 ### Accent picker
 
@@ -94,18 +96,39 @@ below its WCAG AA (≥4.5:1 text, ≥3:1 UI boundaries) or High Contrast (≥5.5
 
 ### System preference behaviour
 
-In `system` mode Hallmark resolves Yaru Dark or Yaru Light from the OS preference:
+In `system` mode Hallmark resolves Yaru Dark, Yaru Light or Yaru High Contrast from the OS
+preference, and follows the OS accent when no explicit accent is configured:
 
-- **Linux:** GNOME `gsettings org.gnome.desktop.interface color-scheme` and `gtk-theme`, then
-  `GTK_THEME` and `COLORFGBG`.
+- **Linux:** GNOME `gsettings org.gnome.desktop.interface color-scheme`, `gtk-theme` and
+  `gtk-application-prefer-dark-theme`, Yaru GTK theme hue suffixes (`Yaru-purple-dark`,
+  `Yaru-blue`, …), the XDG Settings portal `org.freedesktop.appearance accent-color` (via Rune),
+  then `GTK_THEME` and `COLORFGBG`. A GTK High Contrast theme selects Yaru High Contrast.
 - **macOS:** `defaults read -g AppleInterfaceStyle`.
 - **Windows:** `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\AppsUseLightTheme`.
 
-`HALLMARK_SYSTEM_DARK=1|0|true|false|yes|no|dark|light` and `HALLMARK_COLOR_SCHEME=dark|light`
-override detection on every platform (useful for testing or headless captures). A background
-watcher checks the preference every 2 seconds and wakes the renderer when it changes, so the
-window repaints live without a restart. Hallmark only reads OS appearance settings; it never
-changes them.
+`HALLMARK_SYSTEM_DARK=1|0|true|false|yes|no|dark|light`, `HALLMARK_COLOR_SCHEME=dark|light`,
+`HALLMARK_SYSTEM_ACCENT=<yaru hue or #RRGGBB>`, `HALLMARK_GTK_THEME=<theme name>` and
+`HALLMARK_SYSTEM_HIGH_CONTRAST=1|0` override detection on every platform (useful for testing or
+headless captures). A background watcher checks the preference every 2 seconds and wakes the
+renderer when it changes, so the window repaints live without a restart. Hallmark only reads OS
+appearance settings; it never changes them.
+
+### Headerbar and Linux desktop integration
+
+The top chrome is a headerbar-style band combining Rune's OS window controls (traffic lights on
+macOS, caption buttons on Windows, and Rune's client-side frame following the desktop's button
+layout on Linux) with the target branch and upstream pill, the session tab strip, the repository
+switcher and **New session**. `Cx::chrome_insets()` reserves space for whatever controls Rune
+actually draws; where neither OS controls nor server-side decorations are present (such as headless
+Linux captures), an in-app Ubuntu-style minimize / maximize / close cluster is shown instead. The
+band is a `.window_drag_thresholded()` region, so dragging empty headerbar space moves the window
+without stealing presses from buttons.
+
+On Linux, forge tokens use Rune's Secret Service integration behind [ADR 0003](adr/0003-forge-http-and-credentials.md)
+and **Open repository…** (`mod+o`, `desktop.open_repository`) uses Rune's native / XDG desktop
+portal file chooser. Both are capability-gated: headless runs and hosts without a session D-Bus
+report an explicit status message instead of failing. The Settings rail panel shows the detected
+OS, window-control source, keyring backend, file-chooser availability and GTK preferences.
 
 ### Configuration files and overrides
 
