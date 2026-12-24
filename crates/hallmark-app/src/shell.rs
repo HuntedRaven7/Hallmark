@@ -1228,7 +1228,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(text("Commands").font(type_::LABEL).color(p.text))
             .child(text("⌘P").font(type_::MONO_CAPTION).color(p.text_secondary))
             .on_press(command_palette),
-        p,
+        &p,
     )
     .on_focus_change(|st: &mut State, on: bool, _: &mut Tx| {
         if on {
@@ -1248,7 +1248,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         ),
         target_label.clone(),
         toggle_target_menu,
-        p,
+        &p,
         bar.target_menu,
     );
     let upstream_button = bar_button(
@@ -1261,7 +1261,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         ),
         upstream_label.clone(),
         fetch_upstream,
-        p,
+        &p,
         bar.upstream_commits > 0,
     );
     let mut workspace_controls = row()
@@ -1284,7 +1284,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             ),
             "Update",
             update_upstream,
-            p,
+            &p,
             false,
         ));
     }
@@ -1296,7 +1296,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             "Switch between registered repositories (mod+alt+r)",
             bar.repo_name.clone(),
             toggle_repo_menu,
-            p,
+            &p,
             bar.repo_menu,
         ))
         .child(bar_button(
@@ -1306,7 +1306,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             "Create a new branch lane session (mod+alt+n)",
             "+ Session",
             tabs::new_branch_lane,
-            p,
+            &p,
             false,
         ));
 
@@ -1413,7 +1413,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 help,
                 active_view && s.view == view_id,
                 run,
-                p,
+                &p,
             ));
         }
         sidebar = sidebar
@@ -1425,7 +1425,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 "Agent sessions and findings (mod+alt+v)",
                 s.rail_panel == Some(RailPanel::AgentSessions),
                 open_agent_sessions,
-                p,
+                &p,
             ))
             .child(rail_button(
                 "nav-operations",
@@ -1435,7 +1435,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 "Operations timeline and undo history (mod+alt+t)",
                 s.rail_panel == Some(RailPanel::Operations),
                 open_operations,
-                p,
+                &p,
             ))
             .child(rail_button(
                 "nav-settings",
@@ -1445,7 +1445,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 "Theme and workspace settings (mod+alt+s)",
                 s.rail_panel == Some(RailPanel::Settings),
                 open_settings,
-                p,
+                &p,
             ));
         body = body.child(sidebar);
     }
@@ -1483,10 +1483,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .min_h(0.0)
             .child(changes::view(s, cx).grow(1.0).min_w(0.0))
             .child(agent_review::view(s, cx)),
-        Some(RailPanel::Operations) => operations_view(s, p),
-        Some(RailPanel::Settings) => settings_view(s, p),
+        Some(RailPanel::Operations) => operations_view(s, &p),
+        Some(RailPanel::Settings) => settings_view(s, &p),
         None => match s.view {
-            ViewId::Keymap => keymap_view(s, p),
+            ViewId::Keymap => keymap_view(s, &p),
             ViewId::History => history::view(s, cx),
             ViewId::Changes if s.jj_view.loaded => jj_view::view(s, cx),
             ViewId::Changes if s.huge_diff.is_some() => huge_diff::view(s, cx),
@@ -1554,17 +1554,17 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(header);
 
     if s.workspace_bar.target_menu {
-        root = root.child(target_menu(s, p));
+        root = root.child(target_menu(s, &p));
     } else if s.workspace_bar.repo_menu {
-        root = root.child(repo_menu(s, p));
+        root = root.child(repo_menu(s, &p));
     }
     root = root.child(body).child(status);
 
     if let Some(palette) = &s.palette {
-        root = root.child(palette_overlay(s, palette, p));
-    } else if let Some(overlay) = tabs::overlay(s, p) {
+        root = root.child(palette_overlay(s, palette, &p));
+    } else if let Some(overlay) = tabs::overlay(s, &p) {
         root = root.child(overlay);
-    } else if let Some(overlay) = reorder::overlay(s, p) {
+    } else if let Some(overlay) = reorder::overlay(s, &p) {
         root = root.child(overlay);
     }
     root
