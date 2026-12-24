@@ -7,8 +7,8 @@ use hallmark_core::{Remote, Repo, RepoId};
 use hallmark_git::{GitBackend, PullStrategy, Sync, process::block_on};
 use rune::tok::{space, type_};
 use rune::{
-    App, AppSpec, Chord, ChordKey, ChordMod, Cx, El, Env, GrowthSpec, Key, KeyEvent,
-    KeyPlatform, Mods, ScrollSpec, Tx, col, el, row, text, text_input,
+    App, AppSpec, Chord, ChordKey, ChordMod, Cx, El, Env, GrowthSpec, Key, KeyEvent, KeyPlatform,
+    Mods, ScrollSpec, Tx, col, el, row, text, text_input,
 };
 
 use crate::State;
@@ -157,10 +157,14 @@ impl WorkspaceBarState {
             .and_then(|status| status.upstream);
         let remote_head = repo.remotes.first().and_then(|remote| {
             let head_ref = format!("refs/remotes/{}/HEAD", remote.name);
-            block_on(backend.pool().git(["symbolic-ref", "--short", &head_ref], root))
-                .ok()
-                .map(|out| out.stdout_trimmed())
-                .filter(|name| !name.is_empty())
+            block_on(
+                backend
+                    .pool()
+                    .git(["symbolic-ref", "--short", &head_ref], root),
+            )
+            .ok()
+            .map(|out| out.stdout_trimmed())
+            .filter(|name| !name.is_empty())
         });
         self.target_branch = choose_target_branch(
             upstream.as_deref(),
@@ -268,10 +272,7 @@ pub fn choose_target_branch(
             return Some(candidate.clone());
         }
     }
-    candidates
-        .iter()
-        .find(|c| !c.ends_with("/HEAD"))
-        .cloned()
+    candidates.iter().find(|c| !c.ends_with("/HEAD")).cloned()
 }
 
 /// Remote name owning `target` according to `Repo::remotes`.
@@ -305,9 +306,7 @@ const fn mod_key(key: ChordKey) -> Chord {
 }
 
 const fn mod_alt_key(key: ChordKey) -> Chord {
-    Chord::new(key)
-        .with(ChordMod::Primary)
-        .with(ChordMod::Alt)
+    Chord::new(key).with(ChordMod::Primary).with(ChordMod::Alt)
 }
 
 /// Built-in commands. Feature modules add commands here or call [`CommandRegistry::register`].
@@ -601,7 +600,10 @@ pub fn fetch_upstream(s: &mut State, _tx: &mut Tx) {
             s.workspace_bar.refresh_candidates(&backend, &repo);
             s.workspace_bar.refresh_upstream(&backend, &repo);
             s.workspace_bar.refresh_repo_entries(&backend);
-            s.set_status(format!("Fetched {remote}: {}", s.workspace_bar.upstream_label()));
+            s.set_status(format!(
+                "Fetched {remote}: {}",
+                s.workspace_bar.upstream_label()
+            ));
         }
         Err(err) => s.set_status(format!("Fetch failed: {err}")),
     }
@@ -622,8 +624,8 @@ pub fn update_upstream(s: &mut State, _tx: &mut Tx) {
         .as_ref()
         .map(|head| head.short_name().to_owned())
         .filter(|name| name != "HEAD");
-    let strategy = block_on(backend.configured_pull_strategy(&repo.id))
-        .unwrap_or(PullStrategy::Merge);
+    let strategy =
+        block_on(backend.configured_pull_strategy(&repo.id)).unwrap_or(PullStrategy::Merge);
     match block_on(backend.pull(&repo.id, &remote, branch.as_deref(), strategy)) {
         Ok(_) => {
             s.workspace_bar.refresh_candidates(&backend, &repo);
@@ -1147,11 +1149,11 @@ fn rail_button(
                 .font(type_::TITLE)
                 .color(if active { p.text } else { p.text_secondary }),
         )
-        .child(
-            text(caption)
-                .font(type_::MONO_CAPTION)
-                .color(if active { p.text } else { p.text_secondary }),
-        )
+        .child(text(caption).font(type_::MONO_CAPTION).color(if active {
+            p.text
+        } else {
+            p.text_secondary
+        }))
         .hover_fill(p.control_hover)
         .press_fill(p.control_press)
         .on_press(run);
@@ -1450,9 +1452,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         body = body.child(sidebar);
     }
 
-    let pane_title = s
-        .rail_panel
-        .map_or_else(|| s.view.label().to_owned(), |panel| panel.label().to_owned());
+    let pane_title = s.rail_panel.map_or_else(
+        || s.view.label().to_owned(),
+        |panel| panel.label().to_owned(),
+    );
     let main_header = row()
         .key("view-header")
         .w_full()
@@ -1675,7 +1678,11 @@ fn repo_menu(s: &State, p: &PaintTokens) -> El {
 fn operations_view(s: &State, p: &PaintTokens) -> El {
     let bar = &s.workspace_bar;
     let entries = [
-        format!("Target branch: {} ({})", bar.target_label(), bar.upstream_label()),
+        format!(
+            "Target branch: {} ({})",
+            bar.target_label(),
+            bar.upstream_label()
+        ),
         format!("Discard undo snapshots: {}", s.changes.undo_stack.len()),
         format!("History commits: {}", s.reorder.commits.len()),
         format!("Worktrees: {}", s.worktrees.rows.len()),

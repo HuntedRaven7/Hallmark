@@ -111,7 +111,10 @@ fn m7_navigation_rail_top_bar_labels_and_tooltips() {
         "Settings",
         "New branch / session",
     ] {
-        assert!(labels.contains(&label), "missing accessibility label {label:?}");
+        assert!(
+            labels.contains(&label),
+            "missing accessibility label {label:?}"
+        );
     }
     tree.assert_text("top-upstream-pill", "0 upstream commits")
         .expect("upstream pill text");
@@ -128,7 +131,10 @@ fn m7_navigation_rail_top_bar_labels_and_tooltips() {
         "Switch between registered repositories",
         "Create a new branch lane session",
     ] {
-        assert!(raw.contains(help), "missing tooltip {help:?} in element tree");
+        assert!(
+            raw.contains(help),
+            "missing tooltip {help:?} in element tree"
+        );
     }
 
     for command in [
@@ -153,7 +159,14 @@ fn m7_navigation_rail_top_bar_labels_and_tooltips() {
 fn m7_rail_scripted_activation_and_keyboard_focus() {
     let builder = app();
 
-    let agent = capture_script(&builder, SCENARIO, "rail-agent", "m7_rail_agent.json", 60, 5);
+    let agent = capture_script(
+        &builder,
+        SCENARIO,
+        "rail-agent",
+        "m7_rail_agent.json",
+        60,
+        5,
+    );
     assert_snapshot(&agent, SCENARIO, "rail-agent");
     let tree = agent.tree().expect("agent tree");
     tree.assert_text("view-title", "Agent sessions")
@@ -188,7 +201,8 @@ fn m7_rail_scripted_activation_and_keyboard_focus() {
     let tree = settings.tree().expect("settings tree");
     tree.assert_text("view-title", "Settings")
         .expect("settings title");
-    tree.assert_key("settings-viewport").expect("settings viewport");
+    tree.assert_key("settings-viewport")
+        .expect("settings viewport");
 
     let keyboard = capture_script(
         &builder,
@@ -225,14 +239,7 @@ fn m7_top_bar_target_upstream_fetch_and_update() {
         "target branch must not be hard-coded to main"
     );
 
-    let fetched = capture_script(
-        &builder,
-        SCENARIO,
-        "fetch",
-        "m7_top_fetch.json",
-        60,
-        5,
-    );
+    let fetched = capture_script(&builder, SCENARIO, "fetch", "m7_top_fetch.json", 60, 5);
     assert_snapshot(&fetched, SCENARIO, "fetch");
     fetched
         .tree()
@@ -240,14 +247,7 @@ fn m7_top_bar_target_upstream_fetch_and_update() {
         .assert_any_text("Fetched origin: 2 upstream commits")
         .expect("fetching keeps upstream commit count accurate");
 
-    let updated = capture_script(
-        &builder,
-        SCENARIO,
-        "update",
-        "m7_top_update.json",
-        60,
-        5,
-    );
+    let updated = capture_script(&builder, SCENARIO, "update", "m7_top_update.json", 60, 5);
     assert_snapshot(&updated, SCENARIO, "update");
     let tree = updated.tree().expect("update tree");
     assert!(
@@ -325,7 +325,8 @@ fn m7_top_bar_menus_and_new_session() {
     );
     assert_snapshot(&repos, SCENARIO, "repo-menu");
     let tree = repos.tree().expect("repo menu tree");
-    tree.assert_key("top-repo-menu").expect("repo switcher menu");
+    tree.assert_key("top-repo-menu")
+        .expect("repo switcher menu");
     tree.assert_key("top-repo-option-0").expect("repo option");
     assert!(
         tree.by_key("top-repo-option-0")
@@ -355,7 +356,10 @@ fn m7_top_bar_menus_and_new_session() {
     let mut escape = InputScript::new();
     escape.tap(0.10, "top-repo-switcher").key(0.30, "Escape");
     let closed = builder
-        .run_script(&escape, &crate::common::artifact_root(SCENARIO).join("repo-escape"))
+        .run_script(
+            &escape,
+            &crate::common::artifact_root(SCENARIO).join("repo-escape"),
+        )
         .expect("repo escape capture");
     assert_snapshot(&closed, SCENARIO, "repo-escape");
     assert!(
