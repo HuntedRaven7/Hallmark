@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::path::Path;
 
 use hallmark_git::history::{GraphNode, HistoryFilter, HistoryGraph, LoadOptions};
-use rune::tok::{self, space, type_};
+use rune::tok::{space, type_};
 use rune::{
     Chord, ChordKey, ChordMod, Color, Cx, DragPayload, El, GrowthSpec, PayloadHoverPhase,
     ScrollSpec, Tx, col, el, row, text, text_input,
@@ -16,6 +16,7 @@ use crate::State;
 use crate::command::Command;
 use crate::reorder::{self, CommitDrag};
 use crate::shell::{ViewId, set_view};
+use crate::theme::{self, PaintTokens};
 
 /// Row height in logical points for virtualized commit rows.
 pub const HISTORY_ROW_HEIGHT: f32 = 22.0;
@@ -262,40 +263,40 @@ fn filter_input(
     placeholder: &'static str,
     edit: &rune::TextEdit,
     selector: fn(&mut State) -> &mut rune::TextEdit,
-    t: &tok::Theme,
+    p: &PaintTokens,
 ) -> El {
     text_input(edit, type_::MONO_CAPTION.lh(24.0))
         .key(key)
         .label(label)
-        .placeholder(placeholder, t.text_secondary)
+        .placeholder(placeholder, p.text_secondary)
         .single_line()
         .w(132.0)
         .px(space::S2)
-        .radius(tok::radius::SM)
-        .fill(t.bg)
-        .border(1.0, t.card_border)
-        .color(t.text)
+        .radius(p.radius_sm)
+        .fill(p.input_bg)
+        .border(1.0, p.card_border)
+        .color(p.text)
         .on_edit(selector)
 }
 
 /// Renders the virtualized history graph into the shell's main pane.
 pub fn view(s: &State, _: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
-    let clear = row()
-        .key("history-clear-filters")
-        .role("button")
-        .label("Clear history filters")
-        .h(24.0)
-        .px(space::S2)
-        .center_y()
-        .radius(tok::radius::SM)
-        .fill(t.control_off)
-        .border(1.0, t.card_border)
-        .child(text("Clear").font(type_::MONO_CAPTION).color(t.text))
-        .on_press(on_clear_press)
-        .focusable(true)
-        .focus_ring(2.0, 2.0, accent);
+    let p = s.theme.paint();
+    let clear = theme::focus_ring(
+        row()
+            .key("history-clear-filters")
+            .role("button")
+            .label("Clear history filters")
+            .h(24.0)
+            .px(space::S2)
+            .center_y()
+            .radius(p.radius_sm)
+            .fill(p.control)
+            .border(1.0, p.card_border)
+            .child(text("Clear").font(type_::MONO_CAPTION).color(p.text))
+            .on_press(on_clear_press),
+        &p,
+    );
 
     let controls = row()
         .key("history-controls")
@@ -306,15 +307,15 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.header_bg)
+        .border(1.0, p.separator)
         .child(filter_input(
             "history-author-input",
             "Filter by author",
             "Author…",
             &s.history.author_query,
             |st| &mut st.history.author_query,
-            &t,
+            &p,
         ))
         .child(filter_input(
             "history-path-input",
@@ -322,7 +323,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             "Path…",
             &s.history.path_query,
             |st| &mut st.history.path_query,
-            &t,
+            &p,
         ))
         .child(filter_input(
             "history-message-input",
@@ -330,7 +331,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             "Message…",
             &s.history.message_query,
             |st| &mut st.history.message_query,
-            &t,
+            &p,
         ))
         .child(el().grow(1.0));
     let meta = row()
@@ -340,8 +341,8 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.card)
+        .border(1.0, p.separator)
         .child(clear)
         .child(
             text(format!(
@@ -352,14 +353,14 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             ))
             .key("history-match-count")
             .font(type_::MONO_CAPTION)
-            .color(t.text_secondary),
+            .color(p.text_secondary),
         )
         .child(el().grow(1.0))
         .child(
             text(format!("Drag: {}", s.reorder.mode.label()))
                 .key("history-drag-mode")
                 .font(type_::MONO_CAPTION)
-                .color(accent),
+                .color(p.accent),
         );
 
     let viewport = col()
@@ -390,13 +391,12 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .min_h(0.0)
         .child(controls)
         .child(meta)
-        .child(reorder::cherry_targets_view(s, &t, accent))
+        .child(reorder::cherry_targets_view(s, &p))
         .child(viewport)
 }
 
 fn render_row(s: &State, i: usize) -> El {
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
+    let p = s.theme.paint();
     let Some(&node_index) = s.history.visible.get(i) else {
         return row().h(HISTORY_ROW_HEIGHT);
     };
@@ -414,12 +414,22 @@ fn render_row(s: &State, i: usize) -> El {
         .gap(space::S2)
         .items_center()
         .fill(if selected {
-            accent.alpha(0.20)
+            p.accent_selection_bg
         } else if hovered {
-            tok::accent(3, true).alpha(0.35)
+            p.success_bg
         } else {
             Color::TRANSPARENT
         })
+        .border(
+            1.0,
+            if selected {
+                p.accent_selection_border
+            } else if hovered {
+                p.success
+            } else {
+                Color::TRANSPARENT
+            },
+        )
         .role("row")
         .label(label)
         .focusable(true)
@@ -449,34 +459,36 @@ fn render_row(s: &State, i: usize) -> El {
             });
     }
 
-    let mut r = base
-        .child(
+    let mut r = theme::focus_ring(
+        base.child(
             text(node.gutter.as_str())
                 .key(format!("history-gutter-{i}"))
                 .font(type_::MONO_CAPTION)
-                .color(accent),
+                .color(p.accent),
         )
         .child(
             text(node.short_id.as_str())
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         )
         .child(
             text(node.author.as_str())
                 .font(type_::MONO_CAPTION)
-                .color(t.text),
+                .color(p.secondary_accent),
         )
         .child(
             text(node.message.as_str())
                 .key(format!("history-message-{i}"))
                 .font(type_::BODY)
-                .color(t.text),
-        );
+                .color(p.text),
+        ),
+        &p,
+    );
     if node.is_merge() {
         r = r.child(
             text("merge")
                 .font(type_::MONO_CAPTION)
-                .color(tok::accent(5, true)),
+                .color(p.secondary_accent),
         );
     }
     for reference in &node.refs {
@@ -484,7 +496,7 @@ fn render_row(s: &State, i: usize) -> El {
             text(reference.as_str())
                 .key(format!("history-ref-{i}-{reference}"))
                 .font(type_::MONO_CAPTION)
-                .color(accent),
+                .color(p.accent),
         );
     }
     r.child(el().grow(1.0))

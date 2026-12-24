@@ -55,10 +55,14 @@ jobs:
           path: e2e-artifacts/
           if-no-files-found: warn
 
-  # Regenerates Linux baselines on demand for PR review (see docs/e2e-snapshots.md).
+  # Regenerates per-OS PNG baselines for PR review (see docs/e2e-snapshots.md).
   snapshot-baselines:
-    name: Snapshot baselines (Linux)
-    runs-on: ubuntu-latest
+    name: Snapshot baselines (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -66,13 +70,14 @@ jobs:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
       - name: Linux runtime libraries for Rune
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon0 libwayland-client0 libxkbcommon-x11-0 mesa-vulkan-drivers
       - uses: ./.github/actions/setup-jj
       - name: Build headless-testable app
         run: cargo build -p hallmark-app --locked
-      - name: Regenerate Linux PNG baselines
+      - name: Regenerate PNG baselines for ${{ matrix.os }}
         shell: bash
         env:
           HALLMARK_UPDATE_SNAPSHOTS: "1"
@@ -80,7 +85,7 @@ jobs:
         run: cargo test -p hallmark-app --test e2e --locked -- --nocapture
       - uses: actions/upload-artifact@v4
         with:
-          name: e2e-baselines-linux
+          name: e2e-baselines-${{ matrix.os }}
           path: |
             crates/hallmark-app/tests/e2e/snapshots/
             e2e-artifacts/

@@ -23,8 +23,51 @@ fn status_text(run: &HeadlessRun) -> String {
         .unwrap_or_default()
 }
 
+/// Asserts that the keyed element tree exposes the active theme mode and accent tokens.
+fn assert_theme_status(run: &HeadlessRun, expected: &str) {
+    let tree = run.tree().expect("element tree");
+    tree.assert_text_contains("status-message", expected)
+        .unwrap_or_else(|err| panic!("{err} (status: {:?})", status_text(run)));
+}
+
+/// Asserts that High Contrast non-color diff cues (sign glyphs and hatching) are mounted.
+fn assert_high_contrast_cues(run: &HeadlessRun) {
+    let elements = &run.tree().expect("element tree").elements;
+    let gutters: Vec<_> = elements
+        .iter()
+        .filter(|element| {
+            element
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("diff-gutter-"))
+        })
+        .collect();
+    assert!(
+        !gutters.is_empty(),
+        "no diff gutter keys in High Contrast tree"
+    );
+    assert!(
+        gutters.iter().any(|element| {
+            element
+                .text
+                .as_deref()
+                .is_some_and(|text| text.contains("+") && text.contains("///"))
+        }),
+        "added-row hatching missing in High Contrast tree"
+    );
+    assert!(
+        gutters.iter().any(|element| {
+            element
+                .text
+                .as_deref()
+                .is_some_and(|text| text.contains("-") && text.contains("\\\\\\"))
+        }),
+        "removed-row hatching missing in High Contrast tree"
+    );
+}
+
 fn config_dir() -> std::path::PathBuf {
-    // Both E2E scenarios run in parallel in the same process, so each needs a unique config dir.
+    // E2E scenarios run in parallel in the same process, so each needs a unique config dir.
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let dir =
@@ -130,11 +173,7 @@ fn m7_theme_runtime_switch_and_persistence() {
         "startup-dark",
     );
     assert_snapshot(&startup_dark, "m7-theme", "startup-dark");
-    assert!(
-        status_text(&startup_dark).contains("Theme: Yaru Dark · Blue"),
-        "expected startup theme status, got: {:?}",
-        status_text(&startup_dark)
-    );
+    assert_theme_status(&startup_dark, "Theme: Yaru Dark · Blue");
     assert_ne!(
         initial.png().expect("light PNG").bytes,
         startup_dark.png().expect("dark PNG").bytes,
@@ -206,20 +245,201 @@ fn m7_theme_per_repo_override_and_corrupt_config_recovery() {
     assert_snapshot(&run, "m7-theme", "invalid-custom");
     let status = status_text(&run);
     assert!(
-        status.contains("custom theme ignored"),
+        status.contains("Theme: Yaru Dark · Ubuntu Orange (custom theme ignored)"),
         "expected custom theme error in status, got: {status}"
     );
     let _ = fs::remove_dir_all(dir);
 
     // Explicit high-contrast startup override renders a valid PNG and tree.
     let hc = capture(
-        &app().env("HALLMARK_THEME", "high_contrast:blue"),
+        &app()
+            .env("HALLMARK_THEME", "high_contrast:blue")
+            .env("HALLMARK_SYSTEM_DARK", "0"),
         "m7-theme",
         "high-contrast",
     );
     assert_snapshot(&hc, "m7-theme", "high-contrast");
-    assert!(
-        status_text(&hc).contains("Theme: Yaru High Contrast · Blue"),
-        "expected high contrast status"
+    assert_theme_status(&hc, "Theme: Yaru High Contrast · Blue");
+    assert_high_contrast_cues(&hc);
+}
+
+#[test]
+fn m7_theme_variant_baselines_and_element_tree_tokens() {
+    // Every Yaru variant and an accent switch, asserted against PNG baselines and keyed
+    // element-tree status tokens. `HALLMARK_SYSTEM_DARK` pins HC polarity across all OSes.
+    for (name, theme, expected) in [
+        ("yaru-light", "light", "Theme: Yaru Light · Ubuntu Orange"),
+        ("yaru-dark", "dark", "Theme: Yaru Dark · Ubuntu Orange"),
+        ("yaru-mixed", "mixed", "Theme: Yaru Mixed · Ubuntu Orange"),
+        (
+            "yaru-high-contrast",
+            "high_contrast",
+            "Theme: Yaru High Contrast · Ubuntu Orange",
+        ),
+        ("accent-blue", "light:blue", "Theme: Yaru Light · Blue"),
+    ] {
+        let run = capture(
+            &app()
+                .env("HALLMARK_THEME", theme)
+                .env("HALLMARK_SYSTEM_DARK", "0"),
+            "m7-theme",
+            name,
+        );
+        assert_snapshot(&run, "m7-theme", name);
+        assert_theme_status(&run, expected);
+        if name == "yaru-high-contrast" {
+            assert_high_contrast_cues(&run);
+        }
+    }
+}
+
+#[test]
+fn m7_theme_system_preference_and_high_contrast_polarities() {
+    let system_dark = capture(
+        &app()
+            .env("HALLMARK_THEME", "system")
+            .env("HALLMARK_SYSTEM_DARK", "1"),
+        "m7-theme",
+        "system-dark",
     );
+    assert_snapshot(&system_dark, "m7-theme", "system-dark");
+    assert_theme_status(&system_dark, "Theme: Yaru Dark · Ubuntu Orange");
+
+    let system_light = capture(
+        &app()
+            .env("HALLMARK_THEME", "system")
+            .env("HALLMARK_SYSTEM_DARK", "0"),
+        "m7-theme",
+        "system-light",
+    );
+    assert_snapshot(&system_light, "m7-theme", "system-light");
+    assert_theme_status(&system_light, "Theme: Yaru Light · Ubuntu Orange");
+    assert_ne!(
+        system_dark.png().expect("dark PNG").bytes,
+        system_light.png().expect("light PNG").bytes,
+        "System dark/light preference must change the rendered PNG"
+    );
+
+    // Yaru High Contrast follows the same OS polarity: light or symmetric dark.
+    let hc_dark = capture(
+        &app()
+            .env("HALLMARK_THEME", "high_contrast")
+            .env("HALLMARK_SYSTEM_DARK", "1"),
+        "m7-theme",
+        "high-contrast-dark",
+    );
+    assert_snapshot(&hc_dark, "m7-theme", "high-contrast-dark");
+    assert_theme_status(&hc_dark, "Theme: Yaru High Contrast · Ubuntu Orange");
+    assert_high_contrast_cues(&hc_dark);
+
+    let hc_light = capture(
+        &app()
+            .env("HALLMARK_THEME", "high_contrast")
+            .env("HALLMARK_SYSTEM_DARK", "0"),
+        "m7-theme",
+        "high-contrast-light",
+    );
+    assert_snapshot(&hc_light, "m7-theme", "high-contrast-light");
+    assert_theme_status(&hc_light, "Theme: Yaru High Contrast · Ubuntu Orange");
+    assert_high_contrast_cues(&hc_light);
+}
+
+#[test]
+fn m7_theme_valid_custom_file_json_and_toml() {
+    // A partial JSON override with flat token keys.
+    let json_dir = config_dir();
+    write_config(
+        &json_dir.join(".hallmark/theme.json"),
+        &format!(
+            r#"{{"version":1,"mode":"light","accent":"ubuntu_orange","custom_theme":{:?}}}"#,
+            "custom.json"
+        ),
+    );
+    write_config(
+        &json_dir.join(".hallmark/custom.json"),
+        r##"{"bg":"#F8F8F8","radius_md":8.0}"##,
+    );
+    let json_run = capture(
+        &app()
+            .env("HALLMARK_CONFIG_DIR", &json_dir)
+            .env("HALLMARK_SYSTEM_DARK", "0"),
+        "m7-theme",
+        "custom-json",
+    );
+    assert_snapshot(&json_run, "m7-theme", "custom-json");
+    assert!(
+        !status_text(&json_run).contains("custom theme ignored"),
+        "valid JSON custom theme must not report an error"
+    );
+
+    // A partial TOML override with a `[tokens]` table, resolved relative to the config dir.
+    let toml_dir = config_dir();
+    write_config(
+        &toml_dir.join(".hallmark/theme.json"),
+        r#"{"version":1,"mode":"dark","accent":"ubuntu_orange","custom_theme":"custom.toml"}"#,
+    );
+    write_config(
+        &toml_dir.join(".hallmark/custom.toml"),
+        "mode = \"dark\"\naccent = \"blue\"\n\n[tokens]\nbg = \"#101010\"\nheader_bg = \"#1A1A1A\"\n",
+    );
+    let toml_run = capture(
+        &app()
+            .env("HALLMARK_CONFIG_DIR", &toml_dir)
+            .env("HALLMARK_SYSTEM_DARK", "1"),
+        "m7-theme",
+        "custom-toml",
+    );
+    assert_snapshot(&toml_run, "m7-theme", "custom-toml");
+    assert!(
+        !status_text(&toml_run).contains("custom theme ignored"),
+        "valid TOML custom theme must not report an error"
+    );
+    let _ = fs::remove_dir_all(json_dir);
+    let _ = fs::remove_dir_all(toml_dir);
+}
+
+/// Headless light/dark PNG + element-tree snapshots for every M7 workspace surface.
+///
+/// Captures run on Linux, macOS and Windows in CI; `assert_snapshot` checks PNG dimensions and
+/// layout warnings, and compares against committed per-OS baselines when present.
+#[test]
+fn m7_theme_yaru_light_and_dark_snapshots() {
+    let dir = config_dir();
+    let global = dir.join(".hallmark/theme.json");
+    write_config(
+        &global,
+        r#"{"version":1,"mode":"light","accent":"ubuntu_orange"}"#,
+    );
+    let base = app()
+        .env("HALLMARK_CONFIG_DIR", &dir)
+        .arg("--hallmark-tabs")
+        .arg("3");
+
+    for view in ["changes", "review", "history", "worktrees", "keymap"] {
+        let light_builder = base
+            .clone()
+            .env("HALLMARK_VIEW", view)
+            .env("HALLMARK_THEME", "light");
+        let dark_builder = base
+            .clone()
+            .env("HALLMARK_VIEW", view)
+            .env("HALLMARK_THEME", "dark");
+        let light_name = format!("light-{view}");
+        let dark_name = format!("dark-{view}");
+
+        let light = capture(&light_builder, "m7-theme-yaru", &light_name);
+        assert_snapshot(&light, "m7-theme-yaru", &light_name);
+
+        let dark = capture(&dark_builder, "m7-theme-yaru", &dark_name);
+        assert_snapshot(&dark, "m7-theme-yaru", &dark_name);
+
+        // Seeded demo tabs set their own status line, so verify the theme switch visually.
+        assert_ne!(
+            light.png().expect("light PNG").bytes,
+            dark.png().expect("dark PNG").bytes,
+            "Yaru Light and Yaru Dark must visibly differ on {view}"
+        );
+    }
+
+    let _ = fs::remove_dir_all(dir);
 }

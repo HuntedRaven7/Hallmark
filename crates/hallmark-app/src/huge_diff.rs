@@ -37,11 +37,12 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gix::diff::blob::unified_diff::{ConsumeHunk, ContextSize, DiffLineKind, HunkHeader};
-use rune::tok::{self, space, type_};
+use rune::tok::{space, type_};
 use rune::{ColorSpan, Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
 
 use crate::State;
 use crate::syntax::{self, SyntaxTheme};
+use crate::theme::PaintTokens;
 
 /// Fixed height of every virtual row in logical points.
 pub const ROW_HEIGHT: f32 = 20.0;
@@ -179,6 +180,12 @@ pub struct HugeDiffModel {
 }
 
 impl HugeDiffModel {
+    /// Syntax palette used when cached row highlights were computed.
+    #[must_use]
+    pub fn syntax_theme(&self) -> &SyntaxTheme {
+        &self.theme
+    }
+
     /// Total number of virtual rows.
     pub fn row_count(&self) -> usize {
         match &self.source {
@@ -727,7 +734,7 @@ fn jump_button(
     key: &'static str,
     label: &'static str,
     target: Option<usize>,
-    t: &tok::Theme,
+    p: &PaintTokens,
 ) -> El {
     let enabled = target.is_some();
     row()
@@ -738,13 +745,13 @@ fn jump_button(
         .px(space::S2)
         .gap(space::S2)
         .center_y()
-        .radius(tok::radius::SM)
-        .fill(if enabled { t.control_off } else { t.bg })
-        .border(1.0, t.separator)
+        .radius(p.radius_sm)
+        .fill(if enabled { p.control } else { p.bg })
+        .border(1.0, p.separator)
         .child(text(label).font(type_::MONO_CAPTION).color(if enabled {
-            t.text
+            p.text
         } else {
-            t.text_secondary
+            p.text_disabled
         }))
         .on_press(move |s: &mut State, tx: &mut Tx| {
             if s.huge_diff.is_some()
@@ -762,8 +769,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
     let Some(model) = &s.huge_diff else {
         return el();
     };
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
+    let p = s.theme.paint();
     let stats = model.stats();
     let rows = model.row_count();
     let selected_hunk = model.selected_hunk();
@@ -781,31 +787,31 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.header_bg)
+        .border(1.0, p.separator)
         .child(jump_button(
             "huge-diff-jump-first",
             "First",
             model.jump_to_hunk(0),
-            &t,
+            &p,
         ))
         .child(jump_button(
             "huge-diff-jump-prev",
             "Prev hunk",
             hunk_jump(-1),
-            &t,
+            &p,
         ))
         .child(jump_button(
             "huge-diff-jump-next",
             "Next hunk",
             hunk_jump(1),
-            &t,
+            &p,
         ))
         .child(jump_button(
             "huge-diff-jump-last",
             "Last",
             model.jump_to_hunk(model.hunk_count().saturating_sub(1)),
-            &t,
+            &p,
         ));
     // Compact, bounded file jump strip (at most 3 buttons so the toolbar never overflows).
     for index in 0..model.file_count().min(3) {
@@ -824,10 +830,14 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .h(22.0)
                 .px(space::S2)
                 .center_y()
-                .radius(tok::radius::SM)
-                .fill(t.control_off)
-                .border(1.0, t.separator)
-                .child(text(label.as_str()).font(type_::MONO_CAPTION).color(accent))
+                .radius(p.radius_sm)
+                .fill(p.control)
+                .border(1.0, p.separator)
+                .child(
+                    text(label.as_str())
+                        .font(type_::MONO_CAPTION)
+                        .color(p.accent),
+                )
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     if s.huge_diff.is_some()
                         && let Some(row) = target
@@ -844,8 +854,8 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .h(18.0)
         .px(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.card)
+        .border(1.0, p.separator)
         .child(
             text(format!(
                 "{} rows · {} files · {} hunks · {} KiB index · {} window loads",
@@ -857,7 +867,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             ))
             .key("huge-diff-stats")
             .font(type_::MONO_CAPTION)
-            .color(t.text_secondary),
+            .color(p.text_secondary),
         );
 
     let viewport = col()
@@ -893,9 +903,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
 }
 
 fn render_row(s: &State, i: usize) -> El {
-    let t = tok::theme(true);
-    let red = tok::accent(0, true);
-    let green = tok::accent(3, true);
+    let p = s.theme.paint();
     let Some(model) = &s.huge_diff else {
         return row().h(ROW_HEIGHT);
     };
@@ -903,9 +911,14 @@ fn render_row(s: &State, i: usize) -> El {
         return row().h(ROW_HEIGHT);
     };
     let color = match decoded.sign {
-        '+' => green,
-        '-' => red,
-        _ => t.text_secondary,
+        '+' => p.diff_add_text,
+        '-' => p.diff_remove_text,
+        _ => p.diff_context_text,
+    };
+    let fill = match decoded.sign {
+        '+' => p.diff_add_bg,
+        '-' => p.diff_remove_bg,
+        _ => rune::Color::TRANSPARENT,
     };
     let gutter = format!(
         "{:>6} {:>6} {}",
@@ -913,7 +926,11 @@ fn render_row(s: &State, i: usize) -> El {
         decoded.new_line.map_or(String::new(), |n| n.to_string()),
         decoded.sign
     );
-    let spans = model.spans(i);
+    let spans = syntax::remap_spans(
+        &model.spans(i),
+        model.syntax_theme(),
+        &crate::contrast::syntax_theme_for_state(&s.theme),
+    );
     let mut code = text(decoded.display.as_str())
         .font(type_::MONO_CAPTION)
         .color(color);
@@ -927,13 +944,14 @@ fn render_row(s: &State, i: usize) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
+        .fill(fill)
         .role("row")
         .label(format!("Huge diff row {i}"))
         .child(
             text(gutter)
                 .key(format!("huge-diff-gutter-{i}"))
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         )
         .child(code.key(format!("huge-diff-code-{i}")))
 }

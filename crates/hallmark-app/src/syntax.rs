@@ -208,6 +208,18 @@ impl SyntaxTheme {
         }
     }
 
+    /// Maps a syntax color from `from` onto the corresponding field in `self`, preserving
+    /// unknown colors unchanged. Used to repaint cached spans on a live theme switch.
+    #[must_use]
+    pub fn remap_color(&self, from: &Self, color: Color) -> Color {
+        for ((_, old), (_, new)) in from.syntax_tokens().iter().zip(self.syntax_tokens()) {
+            if *old == color {
+                return new;
+            }
+        }
+        color
+    }
+
     /// Every syntax color field together with its ADR `ThemeTokens` name.
     pub fn syntax_tokens(&self) -> [(&'static str, Color); 8] {
         [
@@ -331,6 +343,24 @@ fn is_ident_continue(ch: char) -> bool {
 }
 
 /// Highlights one line of `lang` into paint-only colour spans over UTF-8 byte ranges.
+/// Repaints cached [`ColorSpan`]s from one [`SyntaxTheme`] to another without rebuilding rows.
+#[must_use]
+pub fn remap_spans(
+    spans: &Rc<[ColorSpan]>,
+    from: &SyntaxTheme,
+    to: &SyntaxTheme,
+) -> Rc<[ColorSpan]> {
+    if from == to || spans.is_empty() {
+        return Rc::clone(spans);
+    }
+    Rc::from(
+        spans
+            .iter()
+            .map(|span| ColorSpan::new(span.start, span.end, to.remap_color(from, span.color)))
+            .collect::<Vec<_>>(),
+    )
+}
+
 pub fn highlight_line(line: &str, lang: &str, theme: &SyntaxTheme) -> Rc<[ColorSpan]> {
     if lang == "plain" || line.is_empty() {
         return Rc::from([]);

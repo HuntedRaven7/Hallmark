@@ -46,6 +46,136 @@ are configurable through `CommandRegistry::rebind` / `Keymap`; `mod` means **⌘
 **Ctrl on Linux/Windows**. Every default command and its per-platform label is listed in the
 generated [keyboard reference](keyboard.md).
 
+## Themes and appearance
+
+Hallmark uses a Yaru-inspired Ubuntu × GitButler palette owned by the app (see
+[ADR 0007](adr/0007-yaru-inspired-theming.md)). Every surface, text, border, diff, risk, CI and
+syntax color comes from one contrast-checked `ThemeTokens` vocabulary; Hallmark never loads Yaru
+CSS or GTK widget code.
+
+### Theme modes
+
+| Mode | `theme.json` / `HALLMARK_THEME` value | Appearance |
+|---|---|---|
+| System | `system` | Follows the OS light/dark preference: resolves to Yaru Light or Yaru Dark. |
+| Yaru Light (default) | `light` | `#FAFAFA` window, `#F2F2F2` chrome, `#FFFFFF` cards, `#333333` body text. |
+| Yaru Dark | `dark` | `#303030` window, `#262626` chrome, `#383838` cards, `#FAFAFA` body text. |
+| Yaru Mixed | `mixed` | Dark Aubergine `#2C001E` headerbar and sidebar with light content surfaces. |
+| Yaru High Contrast | `high_contrast` (alias `high-contrast`) | Pure black/white high-contrast surfaces, opaque semantic fills, strong borders and no shadows; ≥5.5:1 on every registered token pair. |
+
+Switch modes with **Cycle theme mode** (`mod+shift+t`, command `theme.cycle_mode`) in the command
+palette; the cycle order is `Light → Dark → Mixed → High Contrast → System`. Whenever a startup
+theme override or a custom-theme error is active, the status bar shows
+`Theme: <mode> · <accent>`.
+
+### Accent picker
+
+Twelve Yaru hues are available: **Ubuntu Orange** (default), Bark, Sage, Olive, Viridian,
+Prussian Green, Blue, Purple, Magenta, Red, Yellow and Warty Brown. The raw base hue is never
+painted directly: Hallmark optimizes it along the Oklab lightness axis so `accent`, `accent_bg`,
+`accent_hover` and `header_accent` meet the variant's contrast target (4.51:1 light, 4.8:1 dark,
+5.11:1 Mixed Aubergine header, ≥5.5:1 High Contrast) while button labels stay legible.
+
+**Select next accent** (`alt+shift+a`, `theme.select_accent`) advances through the picker;
+**Reset theme to default** (`alt+shift+r`, `theme.reset`) restores Yaru Light / Ubuntu Orange.
+A dedicated settings palette UI is planned; today the command palette (`mod+p`) and these chords
+are the interface. All theme commands and chords are listed in [keyboard.md](keyboard.md#theme).
+
+### High-contrast mode
+
+Yaru High Contrast replaces subtle elevation with opaque strong borders and an always-visible
+≥2 px focus ring, and uses the OS dark preference to select light (`#FFFFFF`) or symmetric dark
+(`#000000`) polarity. Semantic state is never conveyed by color alone: diff gutters show `+`, `-`
+or `·` plus diagonal hatching on added/removed rows, word highlights add an outline ring, risk
+badges use `[i]`, `[!]`, `[!!]` and `[X]`, CI check states use `[+]`, `[X]`, `[>]`, `[...]`, `[-]`
+and `[i]`, and review/approval states use `[+]`, `[!]`, `[i]`, `[~]`, `[?]` and `[X]`. The CI
+contrast gate (`.github/workflows/contrast.yml`) fails if any built-in `ThemeTokens` pair drops
+below its WCAG AA (≥4.5:1 text, ≥3:1 UI boundaries) or High Contrast (≥5.5:1) target.
+
+### System preference behaviour
+
+In `system` mode Hallmark resolves Yaru Dark or Yaru Light from the OS preference:
+
+- **Linux:** GNOME `gsettings org.gnome.desktop.interface color-scheme` and `gtk-theme`, then
+  `GTK_THEME` and `COLORFGBG`.
+- **macOS:** `defaults read -g AppleInterfaceStyle`.
+- **Windows:** `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\AppsUseLightTheme`.
+
+`HALLMARK_SYSTEM_DARK=1|0|true|false|yes|no|dark|light` and `HALLMARK_COLOR_SCHEME=dark|light`
+override detection on every platform (useful for testing or headless captures). A background
+watcher checks the preference every 2 seconds and wakes the renderer when it changes, so the
+window repaints live without a restart. Hallmark only reads OS appearance settings; it never
+changes them.
+
+### Configuration files and overrides
+
+Theme selection persists in `~/.hallmark/theme.json` (global) and `<repo>/.hallmark/theme.json`
+(per-repo override, which takes precedence for that repository). On Linux, an existing
+`XDG_CONFIG_HOME/hallmark/theme.json` is used when present; `HALLMARK_CONFIG_DIR` redirects the
+config directory to `HALLMARK_CONFIG_DIR/.hallmark/theme.json` for portable installs and tests.
+On macOS the fallback is `~/Library/Application Support/hallmark/theme.json`, and on Windows it is
+`%APPDATA%\hallmark\theme.json`.
+
+```json
+{
+  "version": 1,
+  "mode": "mixed",
+  "accent": "prussian_green",
+  "custom_theme": "my-theme.toml",
+  "repos": {
+    "/path/to/repo": { "version": 1, "mode": "dark", "accent": "blue" }
+  }
+}
+```
+
+`version` is `1`; `mode` is `system`, `light`, `dark`, `mixed` or `high_contrast`; `accent` uses
+snake_case names such as `ubuntu_orange` or `prussian_green`. With a repository open,
+cycle/select/reset write only `<repo>/.hallmark/theme.json`; `theme.reset` deletes that file so
+the global selection applies again. `HALLMARK_THEME=<mode>` or `HALLMARK_THEME=<mode>:<accent>`
+(for example `HALLMARK_THEME=high_contrast:blue`) is an ephemeral startup override and is never
+written to config. Malformed or credential-like `theme.json` files fall back safely to Yaru Light.
+
+#### Custom theme files
+
+Set `custom_theme` in `theme.json` to a path relative to the config directory (or relative to
+`<repo>/.hallmark/` when the override comes from a per-repo file) or to an absolute path. Both JSON
+and a practical TOML subset are supported; only the fields you want to change are needed, and any
+omitted token inherits from the resolved built-in variant. Nested `"tokens"` / `[tokens]` tables
+and flat token keys are both accepted:
+
+```toml
+# ~/.hallmark/my-theme.toml (or <repo>/.hallmark/my-theme.toml)
+mode = "dark"
+accent = "blue"
+
+[tokens]
+bg = "#121212"
+header_bg = "#1C1C1C"
+accent = "#7AB8FF"
+radius_md = 8.0
+focus_ring_width = 2.0
+```
+
+```json
+{
+  "tokens": {
+    "bg": "#FAFAFA",
+    "card": "#FFFFFF",
+    "radius_sm": 6.0
+  }
+}
+```
+
+Colors are `#RRGGBB` or `#RRGGBBAA` hex strings; numeric fields are radii, widths, offsets,
+font sizes or line height; `font_sans` / `font_mono` accept
+`{ "primary": "...", "fallbacks": ["..."] }`. Unknown fields, invalid hex, malformed syntax and
+credential-like keys (`password`, `secret`, `api_key`, `access_token`, ...) are rejected with a
+descriptive error; Hallmark then falls back to the built-in palette and shows
+`(custom theme ignored)` in the status bar. Custom overrides replace the contrast-optimized
+built-in palettes, so keep your foreground/background pairs legible (the CI contrast gate covers
+all built-in modes and accents). The full `ThemeTokens` field list is in
+[ADR 0007](adr/0007-yaru-inspired-theming.md#serde-safe-model).
+
 ## Changes view
 
 The **Changes** view (`mod+1`) shows staged and unstaged changes in one diff, with file, hunk
