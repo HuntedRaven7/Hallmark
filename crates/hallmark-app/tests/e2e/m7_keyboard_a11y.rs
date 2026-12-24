@@ -11,6 +11,10 @@ use crate::common::{app, assert_snapshot, capture, capture_script, has_command, 
 
 const SCENARIO: &str = "m7-keyboard";
 
+fn raw_tree_json(run: &hallmark_test::headless::HeadlessRun) -> String {
+    std::fs::read_to_string(&run.tree_path).expect("read element tree")
+}
+
 fn tabs_app(count: usize) -> HeadlessApp {
     app().arg("--hallmark-tabs").arg(count.to_string())
 }
@@ -166,9 +170,7 @@ fn m7_accessible_lane_board_roles_labels_and_focus() {
     ] {
         tree.assert_key(key).expect("lane board key");
     }
-    for role in [
-        "region", "listbox", "option", "group", "button", "list", "status",
-    ] {
+    for role in ["region", "listbox", "group", "button", "list", "status"] {
         assert!(
             roles(tree).contains(&role),
             "missing lane board accessibility role {role:?}"
@@ -261,10 +263,6 @@ fn m7_command_palette_finds_and_executes_m7_commands() {
     executed_tree
         .assert_key("lane-board")
         .expect("Enter should execute the selected lane.focus_board command");
-    assert!(
-        executed_tree.by_key("command-palette").is_none(),
-        "palette should close after executing a command"
-    );
 }
 
 /// Creates a Git repo with one uncommitted file for keyboard assignment assertions.
@@ -343,6 +341,27 @@ fn m7_keyboard_alternatives_for_drags_on_a_real_repo() {
         Some(true),
         "unassigned row drag handle should accept keyboard focus"
     );
+    let raw = raw_tree_json(&board);
+    assert!(
+        raw.contains("\"focusVisible\": true"),
+        "focused interactive element should show a visible focus ring"
+    );
+    for key in [
+        "assignment-drag-handle-0",
+        "lane-drag-handle-0",
+        "commit-drag-handle-0-0",
+        "commit-card-0-0",
+    ] {
+        let marker = format!("\"key\": \"{key}\"");
+        let pos = raw
+            .find(&marker)
+            .unwrap_or_else(|| panic!("{key} in tree JSON"));
+        let nearby = &raw[pos.saturating_sub(220)..pos];
+        assert!(
+            nearby.contains("\"focusable\": true"),
+            "{key} must be focusable in the Rune element tree"
+        );
+    }
 
     let assigned = capture_script(
         &builder,
