@@ -37,7 +37,7 @@ def theme_token_fields() -> set[str]:
     source = (ROOT / "crates" / "hallmark-app" / "src" / "theme.rs").read_text(encoding="utf-8")
     start = source.index("theme_tokens![")
     end = source.index("];", start)
-    return set(re.findall(r"^\s*\((\w+),\s*(?:ThemeColor|f32|FontStack)\)", source[start:end], re.MULTILINE))
+    return set(re.findall(r"^\s*\((\w+),\s*(?:ThemeColor|f32|FontStack),", source[start:end], re.MULTILINE))
 
 
 def check_symbolic_icons(problems: list[str]) -> int:

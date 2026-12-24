@@ -580,8 +580,7 @@ fn active_session(s: &State) -> Option<&Session> {
 }
 
 fn active_tab_state(s: &State) -> Option<&TabState> {
-    s.sessions.active_id()
-        .and_then(|id| s.tabs.states.get(id))
+    s.sessions.active_id().and_then(|id| s.tabs.states.get(id))
 }
 
 /// Effective VCS + forge capability flags for `session`.
@@ -707,10 +706,7 @@ pub fn lane_header_info(s: &State, session: &Session) -> LaneHeaderInfo {
         && pr_gate
         && pr_number.is_none()
         && session.kind != SessionKind::PullRequest;
-    let push_blocked = matches!(
-        s.pre_push.push_decision().kind,
-        PushDecisionKind::Blocked
-    );
+    let push_blocked = matches!(s.pre_push.push_decision().kind, PushDecisionKind::Blocked);
     LaneHeaderInfo {
         name: session.title.clone(),
         kind_icon: tabs::kind_icon(session.kind),
@@ -938,7 +934,11 @@ fn toggle_order(s: &mut State, _tx: &mut Tx) {
 
 fn toggle_files(s: &mut State, _tx: &mut Tx) {
     let Some(commit) = ordered_commits(s)
-        .get(s.lane_board.selected_card.min(ordered_commits(s).len().saturating_sub(1)))
+        .get(
+            s.lane_board
+                .selected_card
+                .min(ordered_commits(s).len().saturating_sub(1)),
+        )
         .map(|commit| commit.short_id.clone())
     else {
         s.set_status("Toggle changed files: no commit selected");
@@ -1588,22 +1588,11 @@ fn lane_action_button(
             .items_center()
             .radius(p.radius_sm)
             .fill(if enabled { p.control } else { p.bg })
-            .border(
-                1.0,
-                if enabled {
-                    p.card_border
-                } else {
-                    p.separator
-                },
-            )
+            .border(1.0, if enabled { p.card_border } else { p.separator })
             .child(
                 text(label)
                     .font(type_::MONO_CAPTION)
-                    .color(if enabled {
-                        p.text
-                    } else {
-                        p.text_disabled
-                    })
+                    .color(if enabled { p.text } else { p.text_disabled })
                     .truncate_fade(),
             )
             .on_press(move |st: &mut State, tx: &mut Tx| {
@@ -1622,7 +1611,10 @@ fn render_lane(s: &State, i: usize) -> El {
     let lane = session.and_then(|session| session.lanes.get(i));
     let lane_id = lane.map_or_else(|| "main".to_owned(), |lane| lane.id.clone());
     let title = lane.map_or_else(|| "main".to_owned(), |lane| lane.title.clone());
-    let info = session.map_or_else(|| active_header_info(s), |session| lane_header_info(s, session));
+    let info = session.map_or_else(
+        || active_header_info(s),
+        |session| lane_header_info(s, session),
+    );
     let selected = session.is_some_and(|session| session.selected_lane == i);
     let drag_lane_id = lane_id.clone();
     let handle = a11y::drag_handle(
@@ -1834,10 +1826,7 @@ fn render_lane(s: &State, i: usize) -> El {
             .on_payload_drop_as({
                 let title = drop_title.clone();
                 move |st: &mut State, drag: &CommitCardDrag, _pt, _tx| {
-                    st.set_status(format!(
-                        "Dropped commit {} into {title}",
-                        drag.short_id
-                    ));
+                    st.set_status(format!("Dropped commit {} into {title}", drag.short_id));
                 }
             })
             .on_press({
@@ -1926,7 +1915,9 @@ fn render_lane(s: &State, i: usize) -> El {
 fn stage_dropped_path(s: &mut State, lane_id: &str, lane_title: &str, path: String) {
     let caps = active_capabilities(s);
     if !(caps.stage_files || caps.split) {
-        s.set_status(format!("Cannot stage into lane {lane_title}: capability denied"));
+        s.set_status(format!(
+            "Cannot stage into lane {lane_title}: capability denied"
+        ));
         return;
     }
     if let Some(session) = active_session(s)
@@ -1954,8 +1945,7 @@ fn render_commit_rail(s: &State, lane_index: usize, lane_title: &str) -> El {
         .h(COMMIT_RAIL_HEIGHT)
         .items_center()
         .child(
-            el()
-                .key(format!("lane-commit-rail-stroke-{lane_index}"))
+            el().key(format!("lane-commit-rail-stroke-{lane_index}"))
                 .w(2.0)
                 .h(COMMIT_RAIL_HEIGHT - 8.0)
                 .fill(p.accent_subtle),
@@ -1982,10 +1972,11 @@ fn render_commit_rail(s: &State, lane_index: usize, lane_title: &str) -> El {
                         } else {
                             s.reorder.commits.len().saturating_sub(1 + i)
                         };
-                        let commit = s.reorder.commits.get(idx).map_or_else(
-                            || "empty".to_owned(),
-                            |c| c.short_id.clone(),
-                        );
+                        let commit = s
+                            .reorder
+                            .commits
+                            .get(idx)
+                            .map_or_else(|| "empty".to_owned(), |c| c.short_id.clone());
                         let expanded =
                             s.lane_board.expanded_commit.as_deref() == Some(commit.as_str());
                         Cow::Owned(format!(
@@ -2412,13 +2403,19 @@ mod tests {
         assert_eq!(pr_info.kind_icon, "#");
         assert_eq!(pr_info.pr_badge, "#3");
         assert!(pr_info.view_pr_enabled);
-        assert!(!pr_info.create_pr_enabled, "PR lane cannot create another PR");
+        assert!(
+            !pr_info.create_pr_enabled,
+            "PR lane cannot create another PR"
+        );
         assert!(!pr_info.push_enabled, "unapproved PR checkout cannot push");
 
         let jj = s.sessions.sessions()[3].clone();
         let jj_info = lane_header_info(&s, &jj);
         assert_eq!(jj_info.kind_icon, "@");
-        assert_eq!(jj_info.ci_status, "CI n/a", "no forge capabilities on jj tab");
+        assert_eq!(
+            jj_info.ci_status, "CI n/a",
+            "no forge capabilities on jj tab"
+        );
 
         s.changes.capabilities = Some(CapabilitySet::default());
         let no_push = lane_header_info(&s, &session);
@@ -2470,8 +2467,16 @@ mod tests {
         s.rail_panel = Some(RailPanel::LaneBoard);
         let rt = crate::headless_runtime(s);
         let elements = rt.elements();
-        assert!(elements.iter().any(|e| e.key.as_deref() == Some("commit-files-0-0")));
-        assert!(elements.iter().any(|e| e.key.as_deref() == Some("commit-file-0-0-0")));
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("commit-files-0-0"))
+        );
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("commit-file-0-0-0"))
+        );
     }
 
     #[test]
@@ -2514,14 +2519,32 @@ mod tests {
         let elements = rt.elements();
         let lane_cards = elements
             .iter()
-            .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("lane-card-")))
+            .filter(|e| {
+                e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("lane-card-"))
+            })
             .count();
         let commit_cards = elements
             .iter()
-            .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("commit-card-")))
+            .filter(|e| {
+                e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("commit-card-"))
+            })
             .count();
-        assert!(lane_cards > 0 && lane_cards < 60, "lanes bounded: {lane_cards}");
-        assert!(commit_cards > 0 && commit_cards < 120, "commits bounded: {commit_cards}");
-        assert!(elements.iter().any(|e| e.key.as_deref() == Some("lane-commit-rail-stroke-0")));
+        assert!(
+            lane_cards > 0 && lane_cards < 60,
+            "lanes bounded: {lane_cards}"
+        );
+        assert!(
+            commit_cards > 0 && commit_cards < 120,
+            "commits bounded: {commit_cards}"
+        );
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("lane-commit-rail-stroke-0"))
+        );
     }
 }

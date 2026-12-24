@@ -7,20 +7,11 @@
 #![forbid(unsafe_code)]
 
 use hallmark_test::git::GitFixture;
-use hallmark_test::headless::{HeadlessApp, HeadlessRun};
+use hallmark_test::headless::HeadlessApp;
 
-use crate::common::{
-    PNG_HEIGHT, PNG_WIDTH, app, assert_snapshot, capture, capture_script, repo_app,
-};
+use crate::common::{app, assert_snapshot, capture, capture_script, repo_app};
 
 const SCENARIO: &str = "m7-lane-cards";
-
-fn assert_capture(run: &HeadlessRun) {
-    let tree = run.tree().expect("element tree");
-    tree.assert_no_warnings().unwrap_or_else(|e| panic!("{SCENARIO}: {e}"));
-    let png = run.png().expect("PNG snapshot");
-    assert_png_size(&png.path, PNG_WIDTH, PNG_HEIGHT).expect("Rune scale 2");
-}
 
 fn tabs_app(count: usize) -> HeadlessApp {
     app()
@@ -105,14 +96,7 @@ fn m7_lane_header_metrics_and_order_toggle() {
 #[test]
 fn m7_pr_buttons_respect_capability_and_approval_gates() {
     let builder = tabs_app(5);
-    let gate = capture_script(
-        &builder,
-        SCENARIO,
-        "pr-gate",
-        "m7_lane_pr_gate.json",
-        50,
-        5,
-    );
+    let gate = capture_script(&builder, SCENARIO, "pr-gate", "m7_lane_pr_gate.json", 50, 5);
     assert_snapshot(&gate, SCENARIO, "pr-gate");
     let tree = gate.tree().expect("PR gate tree");
     assert!(
@@ -140,7 +124,8 @@ fn lane_repo_fixture(fixture: &GitFixture, name: &str) -> hallmark_test::git::Gi
     repo.set_upstream("main", "origin").expect("upstream");
     repo.write_text("src/lane.rs", "pub fn lane() {}\n")
         .expect("write lane");
-    repo.commit_all("feat: first lane commit").expect("first commit");
+    repo.commit_all("feat: first lane commit")
+        .expect("first commit");
     repo.write_text("src/rail.rs", "pub fn rail() {}\n")
         .expect("write staged file");
     repo.stage("src/rail.rs").expect("stage lane change");
@@ -193,9 +178,7 @@ fn m7_commit_rail_expansion_and_commit_editor_on_real_repo() {
         .assert_key("commit-files-0-0")
         .expect("expanded commit shows changed files");
     assert!(
-        expanded_tree
-            .assert_any_text("Changed files for")
-            .is_ok(),
+        expanded_tree.assert_any_text("Changed files for").is_ok(),
         "expansion reports changed files: {}",
         crate::common::tree_text(&expanded)
     );
@@ -212,9 +195,7 @@ fn m7_commit_rail_expansion_and_commit_editor_on_real_repo() {
     assert_snapshot(&editor, SCENARIO, "repo-editor");
     let editor_tree = editor.tree().expect("commit editor tree");
     assert!(
-        editor_tree
-            .assert_any_text("Start a commit")
-            .is_ok(),
+        editor_tree.assert_any_text("Start a commit").is_ok(),
         "Start a commit opens the commit editor: {}",
         crate::common::tree_text(&editor)
     );
@@ -236,7 +217,10 @@ fn m7_many_lanes_and_commits_use_bounded_virtualization() {
         .into_iter()
         .filter(|k| k.starts_with("lane-card-"))
         .count();
-    assert!(lane_cards > 0 && lane_cards < 20, "lanes bounded: {lane_cards}");
+    assert!(
+        lane_cards > 0 && lane_cards < 20,
+        "lanes bounded: {lane_cards}"
+    );
     tree.assert_key("lane-commit-rail-stroke-0")
         .expect("vertical commit rail line");
 }

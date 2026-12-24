@@ -142,7 +142,10 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     let mut dialog = col()
         .key("commit-editor")
         .role("dialog")
-        .label(format!("Commit message editor for lane {}", editor.lane_title))
+        .label(format!(
+            "Commit message editor for lane {}",
+            editor.lane_title
+        ))
         .modal(true, |st: &mut State| st.commit_editor.close())
         .w(520.0)
         .padding(space::S3)
@@ -193,47 +196,35 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             .w_full()
             .gap(space::S2)
             .items_center()
-            .child(
-                theme::focus_ring(
-                    row()
-                        .key("commit-editor-submit")
-                        .role("button")
-                        .label("Commit staged changes")
-                        .h(28.0)
-                        .px(space::S3)
-                        .items_center()
-                        .radius(p.radius_sm)
-                        .fill(p.accent)
-                        .child(
-                            text("Commit")
-                                .font(type_::LABEL)
-                                .color(p.text_on_accent),
-                        )
-                        .on_press(|st: &mut State, tx: &mut Tx| submit(st, tx)),
-                    &p,
-                ),
-            )
-            .child(
-                theme::focus_ring(
-                    row()
-                        .key("commit-editor-cancel")
-                        .role("button")
-                        .label("Cancel commit")
-                        .h(28.0)
-                        .px(space::S3)
-                        .items_center()
-                        .radius(p.radius_sm)
-                        .fill(p.control)
-                        .border(1.0, p.card_border)
-                        .child(
-                            text("Cancel")
-                                .font(type_::LABEL)
-                                .color(p.text),
-                        )
-                        .on_press(|st: &mut State, tx: &mut Tx| cancel(st, tx)),
-                    &p,
-                ),
-            )
+            .child(theme::focus_ring(
+                row()
+                    .key("commit-editor-submit")
+                    .role("button")
+                    .label("Commit staged changes")
+                    .h(28.0)
+                    .px(space::S3)
+                    .items_center()
+                    .radius(p.radius_sm)
+                    .fill(p.accent)
+                    .child(text("Commit").font(type_::LABEL).color(p.text_on_accent))
+                    .on_press(|st: &mut State, tx: &mut Tx| submit(st, tx)),
+                &p,
+            ))
+            .child(theme::focus_ring(
+                row()
+                    .key("commit-editor-cancel")
+                    .role("button")
+                    .label("Cancel commit")
+                    .h(28.0)
+                    .px(space::S3)
+                    .items_center()
+                    .radius(p.radius_sm)
+                    .fill(p.control)
+                    .border(1.0, p.card_border)
+                    .child(text("Cancel").font(type_::LABEL).color(p.text))
+                    .on_press(|st: &mut State, tx: &mut Tx| cancel(st, tx)),
+                &p,
+            ))
             .child(
                 text("mod+alt+shift+t commit · mod+alt+shift+esc cancel")
                     .key("commit-editor-hint")
@@ -284,10 +275,26 @@ mod tests {
         s.rail_panel = Some(RailPanel::LaneBoard);
         let rt = crate::headless_runtime(s);
         let elements = rt.elements();
-        assert!(elements.iter().any(|e| e.key.as_deref() == Some("commit-editor")));
-        assert!(elements.iter().any(|e| e.key.as_deref() == Some("commit-editor-message")));
-        assert!(elements.iter().any(|e| e.key.as_deref() == Some("commit-editor-submit")));
-        assert!(elements.iter().any(|e| e.key.as_deref() == Some("commit-editor-cancel")));
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("commit-editor"))
+        );
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("commit-editor-message"))
+        );
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("commit-editor-submit"))
+        );
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("commit-editor-cancel"))
+        );
     }
 
     #[test]
@@ -298,11 +305,19 @@ mod tests {
         crate::commit::open_for_lane(&mut s, "lane-0", "Lane 0", vec!["src/a.rs".to_owned()]);
         submit(&mut s, &mut tx);
         assert!(s.commit_editor.open, "empty message keeps editor open");
-        assert_eq!(s.commit_editor.last_error.as_deref(), Some("Commit message cannot be empty"));
+        assert_eq!(
+            s.commit_editor.last_error.as_deref(),
+            Some("Commit message cannot be empty")
+        );
 
         s.commit_editor.message = rune::TextEdit::new("feat: add lane rails");
         submit(&mut s, &mut tx);
-        assert!(s.commit_editor.last_error.as_deref().is_some_and(|e| e.contains("No repository")));
+        assert!(
+            s.commit_editor
+                .last_error
+                .as_deref()
+                .is_some_and(|e| e.contains("No repository"))
+        );
         assert!(s.commit_editor.open, "no backend keeps editor open");
         cancel(&mut s, &mut tx);
         assert!(!s.commit_editor.open);

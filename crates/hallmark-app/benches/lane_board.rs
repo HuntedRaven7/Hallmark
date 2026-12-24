@@ -11,9 +11,9 @@ use std::time::Instant;
 
 use hallmark_app::State;
 use hallmark_app::lane_board::{
-    CommitOrder, LANE_CARD_HEIGHT, SessionLane, commit_changed_files, lane_header_info,
-    ordered_commits,
+    CommitOrder, LANE_CARD_HEIGHT, commit_changed_files, lane_header_info, ordered_commits,
 };
+use hallmark_app::session::SessionLane;
 use hallmark_app::shell::RailPanel;
 use hallmark_app::{headless_runtime, tabs};
 
@@ -68,7 +68,10 @@ fn main() {
         .map(|session| lane_header_info(&s, session))
         .expect("active session");
     assert_eq!(ordered_commits(&s).len(), COMMITS);
-    assert_eq!(commit_changed_files(&s, &s.reorder.commits[0].short_id), vec!["src/lane.rs"]);
+    assert_eq!(
+        commit_changed_files(&s, &s.reorder.commits[0].short_id),
+        vec!["src/lane.rs"]
+    );
 
     let frame_start = Instant::now();
     let rt = headless_runtime(s);
@@ -76,11 +79,19 @@ fn main() {
     let elements = rt.elements();
     let lane_cards = elements
         .iter()
-        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("lane-card-")))
+        .filter(|e| {
+            e.key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("lane-card-"))
+        })
         .count();
     let commit_cards = elements
         .iter()
-        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("commit-card-")))
+        .filter(|e| {
+            e.key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("commit-card-"))
+        })
         .count();
 
     println!("lane board ({LANES} lanes, {COMMITS} commits):");
@@ -95,7 +106,10 @@ fn main() {
         info.kind_icon, info.pr_badge, info.ci_status, info.risk_summary
     );
 
-    assert!(lane_cards > 0 && lane_cards < LANES, "lane cards must be virtualized: {lane_cards}");
+    assert!(
+        lane_cards > 0 && lane_cards < LANES,
+        "lane cards must be virtualized: {lane_cards}"
+    );
     assert!(
         commit_cards > 0 && commit_cards < COMMITS,
         "commit cards must be virtualized: {commit_cards}"
@@ -105,10 +119,7 @@ fn main() {
         "total mounted elements must stay bounded: {}",
         elements.len()
     );
-    assert!(
-        LANE_CARD_HEIGHT > 0.0,
-        "lane card height must be positive"
-    );
+    assert!(LANE_CARD_HEIGHT > 0.0, "lane card height must be positive");
     assert!(
         frame.as_secs_f64() < 10.0,
         "lane board frame regressed: {frame:?}"
