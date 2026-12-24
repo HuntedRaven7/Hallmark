@@ -1,6 +1,6 @@
 [
   {"t": 0.10, "type": "key", "name": "2", "cmd": true, "alt": true},
   {"t": 0.20, "type": "key", "name": "l", "cmd": true, "alt": true},
-  {"t": 0.30, "type": "focus_key", "key": "lane-drag-handle-0"},
+  {"t": 0.30, "focus_key": "lane-drag-handle-0"},
   {"t": 0.45, "type": "key", "name": "Right", "alt": true}
 ]

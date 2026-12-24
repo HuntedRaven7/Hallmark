@@ -66,7 +66,7 @@ fn m7_grouped_keymap_cheat_sheet_and_command_registry() {
     ] {
         tree.assert_key(key).expect("grouped keymap key");
     }
-    let keymap_labels = labels(&tree);
+    let keymap_labels = labels(tree);
     for group in [
         "Session shortcuts",
         "Lane shortcuts",
@@ -95,7 +95,7 @@ fn m7_grouped_keymap_cheat_sheet_and_command_registry() {
         "focused keymap row should be keyboard focusable"
     );
     assert!(
-        roles(&tree).contains(&"button"),
+        roles(tree).contains(&"button"),
         "keymap rows are interactive buttons"
     );
 
@@ -132,7 +132,7 @@ fn m7_grouped_keymap_cheat_sheet_and_command_registry() {
 
     let initial = capture(&builder, SCENARIO, "tabs-a11y");
     assert_snapshot(&initial, SCENARIO, "tabs-a11y");
-    let tab_labels = labels(&initial.tree().expect("tabs tree"));
+    let tab_labels = labels(initial.tree().expect("tabs tree"));
     assert!(
         tab_labels
             .iter()
@@ -174,11 +174,11 @@ fn m7_accessible_lane_board_roles_labels_and_focus() {
         "region", "listbox", "option", "group", "button", "list", "status",
     ] {
         assert!(
-            roles(&tree).contains(&role),
+            roles(tree).contains(&role),
             "missing lane board accessibility role {role:?}"
         );
     }
-    let labels = labels(&tree);
+    let labels = labels(tree);
     for expected in [
         "Accessible lane board",
         "Unassigned changes",
@@ -247,7 +247,7 @@ fn m7_command_palette_finds_and_executes_m7_commands() {
         tree.keys()
     );
     assert!(
-        labels(&tree)
+        labels(tree)
             .iter()
             .any(|l| l.contains("[Absorb]") || l.contains("[Session]")),
         "palette options should include their command category"
@@ -266,9 +266,10 @@ fn m7_command_palette_finds_and_executes_m7_commands() {
         executed
             .tree()
             .expect("palette execute tree")
-            .assert_any_text("Absorb")
+            .assert_any_text("Last command: absorb.into_commit")
             .is_ok(),
-        "Enter should execute the selected absorb command"
+        "Enter should execute the selected absorb command: {}",
+        crate::common::tree_text(&executed)
     );
 }
 
