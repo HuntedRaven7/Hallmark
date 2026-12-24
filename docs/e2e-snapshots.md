@@ -68,9 +68,12 @@ Never commit a baseline generated on a different OS into another OS's directory.
 `crates/hallmark-app/tests/e2e/m7_theme.rs` drives the real `hallmark-app` binary (including
 command-palette replays of `theme.cycle_mode`, `theme.select_accent` and `theme.reset`) and checks:
 
-- **PNG baselines** under `crates/hallmark-app/tests/e2e/snapshots/m7-theme/<os>/` for Yaru Light,
-  Dark, Mixed, High Contrast (both polarities), `System` light/dark resolution, accent switches,
-  custom JSON/TOML theme files, corrupt config recovery and valid/invalid custom-theme handling.
+- **PNG captures** for Yaru Light, Dark, Mixed, High Contrast (both polarities), `System`
+  light/dark resolution, accent switches, custom JSON/TOML theme files, corrupt config recovery and
+  valid/invalid custom-theme handling. Committed baselines under
+  `crates/hallmark-app/tests/e2e/snapshots/m7-theme/<os>/` are compared byte-for-byte only when
+  generated on the matching runner; otherwise `SKIP [baseline]` still validates PNG size,
+  element-tree keys/text and zero Rune warnings.
 - **Element-tree tokens** via keyed `status-message` assertions (`Theme: <mode> · <accent>`,
   `(custom theme ignored)`), `diff-gutter-*` sign glyphs and `///` / `\\\` High Contrast hatching,
   plus `.hallmark/theme.json` persistence assertions on disk.
@@ -78,7 +81,8 @@ command-palette replays of `theme.cycle_mode`, `theme.select_accent` and `theme.
   startup overrides (`HALLMARK_THEME=<mode>[:<accent>]`).
 
 Regenerate the theme baselines for your OS with `HALLMARK_UPDATE_SNAPSHOTS=1` as shown above, or
-download the `e2e-baselines-<os>` artifacts from `snapshot-baselines`. In addition,
+download the matching `e2e-baselines-<os>` artifacts from `snapshot-baselines` (PNG bytes depend
+on the runner's font rasterization, so never copy a baseline between hosts or OSes). In addition,
 `.github/workflows/contrast.yml` runs the `contrast::tests` unit gate (WCAG AA ≥4.5:1 text,
 ≥3:1 UI boundaries and Yaru High Contrast ≥5.5:1 over every `ThemeTokens` pair, syntax and
 word-diff palette) together with headless High Contrast PNG/tree checks.
