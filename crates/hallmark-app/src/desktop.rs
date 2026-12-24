@@ -216,7 +216,7 @@ pub fn nearest_yaru_accent(rgb: (u8, u8, u8)) -> Accent {
     };
     Accent::ALL
         .into_iter()
-        .min_by_key(distance)
+        .min_by_key(|accent| distance(*accent))
         .unwrap_or_default()
 }
 
