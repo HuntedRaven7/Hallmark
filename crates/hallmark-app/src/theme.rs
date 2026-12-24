@@ -513,32 +513,32 @@ impl PaintValue for FontStack {
 }
 
 /// Conversion from a paint-time value back to its serde-safe token value (used by coverage tests).
-trait FromPaintValue {
+trait ToTokenValue {
     type Output;
 
-    fn from_paint_value(&self) -> Self::Output;
+    fn to_token_value(&self) -> Self::Output;
 }
 
-impl FromPaintValue for Color {
+impl ToTokenValue for Color {
     type Output = ThemeColor;
 
-    fn from_paint_value(&self) -> ThemeColor {
+    fn to_token_value(&self) -> ThemeColor {
         ThemeColor::from_rune(*self)
     }
 }
 
-impl FromPaintValue for f32 {
+impl ToTokenValue for f32 {
     type Output = f32;
 
-    fn from_paint_value(&self) -> f32 {
+    fn to_token_value(&self) -> f32 {
         *self
     }
 }
 
-impl FromPaintValue for FontStack {
+impl ToTokenValue for FontStack {
     type Output = FontStack;
 
-    fn from_paint_value(&self) -> FontStack {
+    fn to_token_value(&self) -> FontStack {
         self.clone()
     }
 }
@@ -601,7 +601,7 @@ macro_rules! theme_tokens {
             #[must_use]
             pub fn to_theme_tokens(&self) -> ThemeTokens {
                 ThemeTokens {
-                    $($field: FromPaintValue::from_paint_value(&self.$field),)*
+                    $($field: ToTokenValue::to_token_value(&self.$field),)*
                 }
             }
 
