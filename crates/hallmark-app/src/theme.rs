@@ -2887,10 +2887,11 @@ impl ThemeState {
         let mut value = serde_json::to_value(config).unwrap_or(serde_json::Value::Null);
         // Keep System mode following the GTK accent across restarts by omitting the explicit
         // accent key when the person has not chosen one.
-        if self.follow_system_accent && self.mode() == ThemeMode::System {
-            if let Some(object) = value.as_object_mut() {
-                object.remove("accent");
-            }
+        if self.follow_system_accent
+            && self.mode() == ThemeMode::System
+            && let Some(object) = value.as_object_mut()
+        {
+            object.remove("accent");
         }
         if let Err(err) = write_json(&self.global_path, &value) {
             self.config_error = Some(err.to_string());
