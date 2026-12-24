@@ -76,11 +76,14 @@ fn setup_repo(fixture: &GitFixture, name: &str) -> hallmark_test::git::GitRepo {
         .expect("commit outgoing");
 
     // A staged edit and a separate unstaged edit so both sections have real diffs.
-    repo.write_text("src/lib.rs", &base.replace("line 1\n", "line 1 staged\n"))
-        .expect("edit staged");
+    let staged = base.replace("line 1\n", "line 1 staged\n");
+    repo.write_text("src/lib.rs", &staged).expect("edit staged");
     repo.stage("src/lib.rs").expect("stage");
-    repo.write_text("README.md", "# Focus pane\n")
-        .expect("write readme");
+    repo.write_text(
+        "src/lib.rs",
+        &staged.replace("line 35\n", "line 35 unstaged\n"),
+    )
+    .expect("edit unstaged");
 
     // Wildcard agent finding anchored to the added line so it renders in the gutter on every diff.
     let findings = json!({

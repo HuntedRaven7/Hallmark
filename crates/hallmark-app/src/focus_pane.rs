@@ -1309,7 +1309,7 @@ mod tests {
 
     #[test]
     fn headless_focus_pane_renders_board_and_moves_column_focus() {
-        let mut s = focus_state();
+        let s = focus_state();
         let mut rt = headless_runtime(s);
         for key in [
             "lane-board",
