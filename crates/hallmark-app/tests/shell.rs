@@ -123,7 +123,7 @@ fn scripted_palette_opens_searches_and_reports_accessibility() {
         .label("view.history", KeyPlatform::current())
         .expect("history binding");
     assert!(
-        rt.find_by_role("option", &format!("Go to History ({history_chord})"))
+        rt.find_by_role("option", &format!("Go to History [View] ({history_chord})"))
             .is_ok()
     );
 
