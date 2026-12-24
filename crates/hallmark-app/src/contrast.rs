@@ -110,6 +110,19 @@ impl From<&ThemeTokens> for WordDiffPalette {
     }
 }
 
+/// Derives the paint-time [`SyntaxTheme`] from the active theme state so syntax colors follow
+/// runtime mode and accent switches without rebuilding cached diff rows.
+#[must_use]
+pub fn syntax_theme_for_state(theme: &crate::theme::ThemeState) -> SyntaxTheme {
+    let variant = match theme.effective_mode() {
+        ThemeMode::Light | ThemeMode::System => SyntaxVariant::YaruLight,
+        ThemeMode::Dark => SyntaxVariant::YaruDark,
+        ThemeMode::Mixed => SyntaxVariant::YaruMixed,
+        ThemeMode::HighContrast => SyntaxVariant::YaruHighContrast,
+    };
+    SyntaxTheme::from_tokens_for_variant(&theme.tokens(), variant)
+}
+
 /// One evaluated contrast pair in the automated gate.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContrastCheck {

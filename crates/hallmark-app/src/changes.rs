@@ -24,7 +24,7 @@ use hallmark_review::risk::{RepoState, RiskConfig, RiskEngine, RiskReport};
 use hallmark_review::verify::{
     Verification, VerificationStore, VerifyConfig, VerifyRequest, VerifyRunner, VerifyTarget,
 };
-use rune::tok::{self, space, type_};
+use rune::tok::{space, type_};
 use rune::{
     Chord, ChordKey, ChordMod, Color, Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, row, text,
 };
@@ -1044,8 +1044,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if !s.changes.loaded {
         return diff_view::view(s, cx);
     }
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
+    let p = s.theme.paint();
 
     let button = |key: &'static str, label: &'static str, run: fn(&mut State, &mut Tx)| -> El {
         row()
@@ -1055,10 +1054,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .h(22.0)
             .px(space::S2)
             .center_y()
-            .radius(tok::radius::SM)
-            .fill(t.control_off)
-            .border(1.0, t.card_border)
-            .child(text(label).font(type_::MONO_CAPTION).color(t.text))
+            .radius(p.radius_sm)
+            .fill(p.control)
+            .hover_fill(p.control_hover)
+            .press_fill(p.control_press)
+            .border(1.0, p.card_border)
+            .child(text(label).font(type_::MONO_CAPTION).color(p.text))
             .on_press(run)
     };
 
@@ -1071,8 +1072,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.header_bg)
+        .border(1.0, p.separator)
         .child(button("changes-stage-file", "Stage", stage_file))
         .child(button("changes-unstage-file", "Unstage", unstage_file))
         .child(button("changes-stage-all", "Stage all", stage_all))
@@ -1087,7 +1088,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             ))
             .key("changes-counts")
             .font(type_::MONO_CAPTION)
-            .color(t.text_secondary),
+            .color(p.text_secondary),
         );
 
     let list = col()
@@ -1134,9 +1135,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .unwrap_or_else(|| "No changes".to_owned())
         });
     let notice_color = if s.changes.active_notice().is_some() || s.changes.last_error.is_some() {
-        tok::accent(4, true)
+        p.warning
     } else {
-        t.text_secondary
+        p.text_secondary
     };
     let notice = row()
         .key("changes-notice")
@@ -1144,8 +1145,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h(22.0)
         .px(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.card)
+        .border(1.0, p.separator)
         .child(
             text(notice_text.as_str())
                 .key("changes-notice-text")
@@ -1161,7 +1162,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 "alt+s stage · alt+u unstage · alt+d discard"
             })
             .font(type_::MONO_CAPTION)
-            .color(accent),
+            .color(p.accent),
         );
 
     let diff_pane = diff_view::view(s, cx);
@@ -1177,8 +1178,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 fn render_list_row(s: &State, i: usize) -> El {
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
+    let p = s.theme.paint();
     let Some(row_spec) = s.changes.display_rows.get(i).copied() else {
         return row().h(LIST_ROW_HEIGHT);
     };
@@ -1191,22 +1191,22 @@ fn render_list_row(s: &State, i: usize) -> El {
             .px(space::S2)
             .gap(space::S2)
             .items_center()
-            .fill(t.control_off)
-            .border(1.0, t.separator)
+            .fill(p.control)
+            .border(1.0, p.separator)
             .child(
                 text(section.label())
                     .key(format!("changes-section-{}", section.key()))
                     .font(type_::LABEL)
                     .color(if s.changes.active_section == section {
-                        t.text
+                        p.text
                     } else {
-                        t.text_secondary
+                        p.text_secondary
                     }),
             )
             .child(
                 text(format!("{count} file(s)"))
                     .font(type_::MONO_CAPTION)
-                    .color(accent),
+                    .color(p.accent),
             ),
         ChangeListRow::File(entry_index) => {
             let Some(entry) = s.changes.entries.get(entry_index) else {
@@ -1214,10 +1214,10 @@ fn render_list_row(s: &State, i: usize) -> El {
             };
             let selected = s.changes.selected == entry_index;
             let badge_color = match entry.status {
-                FileStatus::Added | FileStatus::Copied => tok::accent(3, true),
-                FileStatus::Deleted | FileStatus::Conflicted => tok::accent(0, true),
-                FileStatus::Renamed | FileStatus::Untracked => tok::accent(4, true),
-                _ => accent,
+                FileStatus::Added | FileStatus::Copied => p.success,
+                FileStatus::Deleted | FileStatus::Conflicted => p.danger,
+                FileStatus::Renamed | FileStatus::Untracked => p.warning,
+                _ => p.accent,
             };
             let label = format!("{} {}", entry.status_label(), entry.path);
             let mut r = row()
@@ -1230,10 +1230,18 @@ fn render_list_row(s: &State, i: usize) -> El {
                 .gap(space::S2)
                 .items_center()
                 .fill(if selected {
-                    accent.alpha(0.20)
+                    p.accent_selection_bg
                 } else {
                     Color::TRANSPARENT
                 })
+                .border(
+                    1.0,
+                    if selected {
+                        p.accent_selection_border
+                    } else {
+                        Color::TRANSPARENT
+                    },
+                )
                 .on_press(move |st: &mut State, _: &mut Tx| {
                     on_select_row(st, ChangeListRow::File(entry_index));
                 })
@@ -1254,7 +1262,7 @@ fn render_list_row(s: &State, i: usize) -> El {
                             entry_index
                         ))
                         .font(type_::BODY)
-                        .color(t.text)
+                        .color(p.text)
                         .truncate_fade(),
                 );
             if let Some(from) = &entry.rename_from {
@@ -1262,7 +1270,7 @@ fn render_list_row(s: &State, i: usize) -> El {
                     text(format!("← {from}"))
                         .key(format!("changes-rename-{entry_index}"))
                         .font(type_::MONO_CAPTION)
-                        .color(accent),
+                        .color(p.accent),
                 );
             }
             if entry.binary {
@@ -1270,20 +1278,20 @@ fn render_list_row(s: &State, i: usize) -> El {
                     text("binary")
                         .key(format!("changes-binary-{entry_index}"))
                         .font(type_::MONO_CAPTION)
-                        .color(tok::accent(4, true)),
+                        .color(p.warning),
                 );
             } else if entry.too_large {
                 r = r.child(
                     text("large")
                         .key(format!("changes-large-{entry_index}"))
                         .font(type_::MONO_CAPTION)
-                        .color(tok::accent(4, true)),
+                        .color(p.warning),
                 );
             }
             r.child(el().grow(1.0)).child(
                 text(format!("+{} -{}", entry.additions, entry.deletions))
                     .font(type_::MONO_CAPTION)
-                    .color(t.text_secondary),
+                    .color(p.text_secondary),
             )
         }
     }
