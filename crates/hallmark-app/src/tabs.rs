@@ -502,7 +502,7 @@ pub fn jump_to_badge(s: &mut State, tx: &mut Tx, session_id: &SessionId, badge: 
             name,
             url,
         } => {
-            tx.focus("diff-viewport", true);
+            tx.focus(s.focus_pane.viewport_key(s), true);
             let url_text = url
                 .as_deref()
                 .map_or_else(String::new, |url| format!(" ({url})"));
@@ -517,7 +517,7 @@ pub fn jump_to_badge(s: &mut State, tx: &mut Tx, session_id: &SessionId, badge: 
             if let Some(path) = path {
                 select_diff_location(s, tx, path, 0, *line);
             } else {
-                tx.focus("diff-viewport", true);
+                tx.focus(s.focus_pane.viewport_key(s), true);
             }
             s.set_status(format!(
                 "Review thread {thread_id}{}",
@@ -555,7 +555,7 @@ pub fn jump_to_badge(s: &mut State, tx: &mut Tx, session_id: &SessionId, badge: 
             if let Some(path) = path {
                 select_diff_location(s, tx, path, 0, None);
             } else {
-                tx.focus("diff-viewport", true);
+                tx.focus(s.focus_pane.viewport_key(s), true);
             }
             s.set_status(format!(
                 "{commits} new commit(s) since my last review ({}..{})",
@@ -573,8 +573,11 @@ fn select_diff_location(
     hunk_index: usize,
     line: Option<u64>,
 ) -> bool {
-    if !matches!(s.view, ViewId::Changes | ViewId::Review) {
+    if !matches!(s.view, ViewId::Changes | ViewId::Review | ViewId::Focus) {
         s.view = ViewId::Changes;
+    }
+    if s.view == ViewId::Focus {
+        s.focus_pane.selected_hunk = hunk_index;
     }
     s.selected_hunk = hunk_index;
     s.diff_view.select_hunk(hunk_index);
@@ -596,14 +599,12 @@ fn select_diff_location(
         }
     }
     let found = matched.is_some();
+    let viewport = s.focus_pane.viewport_key(s);
     if let Some((row_index, anchor)) = matched {
         s.diff_view.select_anchor(anchor);
-        tx.scroll_to_y(
-            "diff-viewport",
-            row_index as f32 * crate::diff_view::ROW_HEIGHT,
-        );
+        tx.scroll_to_y(viewport, row_index as f32 * crate::diff_view::ROW_HEIGHT);
     }
-    tx.focus("diff-viewport", true);
+    tx.focus(viewport, true);
     found
 }
 
@@ -621,6 +622,7 @@ fn view_label(view: ViewId) -> &'static str {
         ViewId::History => "history",
         ViewId::Worktrees => "worktrees",
         ViewId::Keymap => "keymap",
+        ViewId::Focus => "focus",
     }
 }
 
@@ -631,6 +633,7 @@ fn view_from_label(label: &str) -> Option<ViewId> {
         "history" => Some(ViewId::History),
         "worktrees" => Some(ViewId::Worktrees),
         "keymap" => Some(ViewId::Keymap),
+        "focus" => Some(ViewId::Focus),
         _ => None,
     }
 }
@@ -657,10 +660,13 @@ pub fn save_active(s: &mut State) {
     };
     sync_badges(s);
     let mut state = s.tabs.states.remove(&id).unwrap_or_default();
-    state.selected_lane = s
-        .sessions
-        .active()
-        .map_or(0, |session| session.selected_lane);
+    state.selected_lane = if s.view == ViewId::Focus {
+        s.focus_pane.selected_lane
+    } else {
+        s.sessions
+            .active()
+            .map_or(0, |session| session.selected_lane)
+    };
     state.selected_file = s.changes.selected;
     state.active_section = section_label(s.changes.active_section).to_owned();
     state.selected_hunk = s.selected_hunk;
@@ -703,9 +709,14 @@ pub fn load_active(s: &mut State, tx: &mut Tx) {
     }
     s.pre_push.selected_hunk = state.selected_hunk;
     s.pre_push.reviewed = state.review_marks.clone();
+    if s.view == ViewId::Focus {
+        s.focus_pane.selected_lane = state.selected_lane;
+        s.focus_pane.selected_hunk = state.selected_hunk;
+        crate::focus_pane::sync_view(s);
+    }
     s.history.message_query = rune::TextEdit::new(state.filter.as_str());
     s.history.sync_filters();
-    tx.scroll_to_y("diff-viewport", state.diff_scroll);
+    tx.scroll_to_y(s.focus_pane.viewport_key(s), state.diff_scroll);
 }
 
 /// Activates `id`, saving the outgoing tab's state and restoring the incoming tab's state.

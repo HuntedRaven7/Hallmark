@@ -16,6 +16,7 @@ pub mod command;
 pub mod contrast;
 pub mod desktop;
 pub mod diff_view;
+pub mod focus_pane;
 pub mod history;
 pub mod huge_diff;
 pub mod jj_view;
@@ -121,6 +122,8 @@ pub struct State {
     pub rail_panel: Option<shell::RailPanel>,
     /// Desktop integration capabilities and Linux GTK/portal inputs (#139).
     pub desktop: desktop::DesktopState,
+    /// M7 Focus pane and lane board selection state (#125).
+    pub focus_pane: focus_pane::FocusPaneState,
     /// Keyboard navigation state and alternatives to drags on the M7 lane board (#133).
     pub lane_board: lane_board::LaneBoardState,
 }
@@ -212,6 +215,7 @@ impl State {
             workspace_bar: shell::WorkspaceBarState::default(),
             rail_panel: None,
             desktop: desktop::DesktopState::default(),
+            focus_pane: focus_pane::FocusPaneState::default(),
             lane_board: lane_board::LaneBoardState::default(),
         }
     }
@@ -402,6 +406,9 @@ impl State {
                 }
                 agent_review::sync_view(self);
                 tabs::sync_badges(self);
+                if self.view == ViewId::Focus {
+                    focus_pane::sync_view(self);
+                }
                 let message = self
                     .pending_status
                     .take()

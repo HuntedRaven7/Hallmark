@@ -273,6 +273,25 @@ Hallmark describes undoable operations in plain language (for example, "Undo: di
 to reflog entries (`Operation`), and jj operations map to its operation-log DAG with
 restore-to support.
 
+## Focus pane (M7 workspace)
+
+The **Focus** view (`mod+5`, or the Focus button in the navigation rail) is the third column of
+the M7 three-pane lane board: **Unassigned** files on the left, **Lanes** with commit cards in the
+middle, and the **Focus** diff on the right (#125).
+
+- Choose **Staged** (`alt+3`), **Unstaged** (`alt+4`) or **Outgoing** (`alt+5`) in the Focus
+  header. Selecting a file in Unassigned or a commit card in a lane updates the Focus diff to
+  that source and path.
+- The Focus diff reuses the shared diff viewer: unified or side-by-side (`mod+d`), word and
+  syntax highlights, whitespace (`mod+shift+w`), CRLF (`mod+shift+m`), syntax (`mod+shift+s`)
+  and word-diff (`mod+shift+e`) toggles, and hunk navigation (`mod+down` / `mod+up`).
+- Per-hunk reviewed marks (`[✓]` in the gutter, `mod+shift+r` to mark and advance), line-anchored
+  risk flags (`[F]`) and agent findings (`[C]`) share the same `LineAnchor` vocabulary as the
+  review and agent panels.
+- Move keyboard focus between the three columns with `alt+right` / `alt+left`.
+- Diffs of 100,000 lines or more switch automatically to the streaming huge-diff viewer with a
+  bounded window and file/hunk jump index.
+
 ## Pre-push review
 
 The **Review** view (`mod+2`) inspects outgoing commits before you push. It combines one diff

@@ -252,6 +252,17 @@ Commands are grouped by category in registration order.
 | Focus previous split pane | `alt+shift+v` | `⌥⇧V` | `Alt+Shift+V` | `split.focus_previous` |
 | Toggle synchronized hunk navigation | `mod+alt+shift+y` | `⌥⇧⌘Y` | `Ctrl+Alt+Shift+Y` | `split.sync_navigation` |
 
+## Focus
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Open focus pane | `mod+5` | `⌘5` | `Ctrl+5` | `focus.open` |
+| Show staged diff in focus | `alt+3` | `⌥3` | `Alt+3` | `focus.source_staged` |
+| Show unstaged diff in focus | `alt+4` | `⌥4` | `Alt+4` | `focus.source_unstaged` |
+| Show outgoing diff in focus | `alt+5` | `⌥5` | `Alt+5` | `focus.source_outgoing` |
+| Select next commit in lane | `alt+pagedown` | `⌥⇟` | `Alt+Page Down` | `focus.next_commit` |
+| Select previous commit in lane | `alt+pageup` | `⌥⇞` | `Alt+Page Up` | `focus.previous_commit` |
+
 ## Desktop
 
 | Command | Settings chord | macOS | Linux / Windows | Command ID |
