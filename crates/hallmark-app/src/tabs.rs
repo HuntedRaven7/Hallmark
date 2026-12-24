@@ -2050,11 +2050,8 @@ mod tests {
         assert!(tree.contains("tabs-new-button"), "tree: {tree}");
         assert!(tree.contains("\"tab-list\""), "tree: {tree}");
         assert!(tree.contains("session-tab-demo-00"), "tree: {tree}");
-        let texts: Vec<&str> = rt
-            .elements()
-            .iter()
-            .filter_map(|e| e.text.as_deref())
-            .collect();
+        let elements = rt.elements();
+        let texts: Vec<&str> = elements.iter().filter_map(|e| e.text.as_deref()).collect();
         assert!(
             texts.contains(&"CIx"),
             "legacy CI badge text missing: {texts:?}"
