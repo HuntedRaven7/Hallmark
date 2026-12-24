@@ -1278,6 +1278,8 @@ fn window_controls(p: &PaintTokens) -> El {
                 .on_press(run),
             p,
         )
+        // OS caption buttons are not part of the app's Tab order; keep the fallback out too.
+        .focusable(false)
     };
     row()
         .key("headerbar-window-controls")
@@ -1324,7 +1326,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         &p,
     )
     .on_focus_change(|st: &mut State, on: bool, _: &mut Tx| {
-        if on {
+        if on && !st.status_pinned {
             st.status = "Focus: Open command palette".to_owned();
         }
     });

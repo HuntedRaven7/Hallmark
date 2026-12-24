@@ -2547,12 +2547,12 @@ impl ThemeState {
     pub fn accent(&self) -> Accent {
         self.override_accent
             .or_else(|| self.repo.as_ref().and_then(|r| r.accent))
-            .or(self.global.accent)
             .or_else(|| {
                 (self.mode() == ThemeMode::System && self.follow_system_accent)
                     .then_some(self.system_accent)
                     .flatten()
             })
+            .or(self.global.accent)
             .unwrap_or_default()
     }
 
@@ -2930,12 +2930,12 @@ impl ThemeState {
         let accent = self
             .override_accent
             .or_else(|| self.repo.as_ref().and_then(|r| r.accent))
-            .or(self.global.accent)
             .or_else(|| {
                 (selected == ThemeMode::System && self.follow_system_accent)
                     .then_some(system_accent)
                     .flatten()
             })
+            .or(self.global.accent)
             .unwrap_or_default();
         let theme = HallmarkTheme::resolve(mode, accent, system_dark);
         match &self.custom_override {
