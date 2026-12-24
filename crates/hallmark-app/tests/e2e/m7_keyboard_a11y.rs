@@ -66,7 +66,7 @@ fn m7_grouped_keymap_cheat_sheet_and_command_registry() {
     ] {
         tree.assert_key(key).expect("grouped keymap key");
     }
-    let labels = labels(&tree);
+    let keymap_labels = labels(&tree);
     for group in [
         "Session shortcuts",
         "Lane shortcuts",
@@ -77,10 +77,13 @@ fn m7_grouped_keymap_cheat_sheet_and_command_registry() {
         "Split shortcuts",
         "Keyboard alternatives for drags",
     ] {
-        assert!(labels.contains(&group), "missing keymap group {group:?}");
+        assert!(
+            keymap_labels.contains(&group),
+            "missing keymap group {group:?}"
+        );
     }
     assert!(
-        labels
+        keymap_labels
             .iter()
             .any(|l| l.contains("Focus lane board") && l.contains("lane.focus_board")),
         "keymap rows should expose command title, chord and id"
@@ -283,7 +286,7 @@ fn dirty_repo_fixture() -> (GitFixture, std::path::PathBuf) {
 
 #[test]
 fn m7_keyboard_alternatives_for_drags_on_a_real_repo() {
-    let (fixture, repo_path) = dirty_repo_fixture();
+    let (_fixture, repo_path) = dirty_repo_fixture();
     let builder = repo_app(&repo_path, Some("changes"))
         .arg("--hallmark-tabs")
         .arg("2");

@@ -863,8 +863,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             session
                 .lanes
                 .iter()
-                .enumerate()
-                .map(|(_, lane)| (lane.id.clone(), lane.title.clone()))
+                .map(|lane| (lane.id.clone(), lane.title.clone()))
                 .chain(if session.lanes.is_empty() {
                     Some((String::new(), "main".to_owned()))
                 } else {
@@ -1132,7 +1131,7 @@ fn render_unassigned_row(s: &State, i: usize) -> El {
                     .changes
                     .entries
                     .get(i)
-                    .map_or_else(|| String::new(), |entry| entry.path.clone());
+                    .map_or_else(String::new, |entry| entry.path.clone());
                 st.set_status(format!("Unassigned change: {path}"));
             }),
         "option",
@@ -1183,7 +1182,7 @@ fn render_lane(s: &State, i: usize) -> El {
         "mod+alt+left / mod+alt+right to reorder, alt+left / alt+right to switch",
         &p,
     );
-    let lane_card = a11y::interactive(
+    a11y::interactive(
         col()
             .key(format!("lane-card-{i}"))
             .h(160.0)
@@ -1266,8 +1265,7 @@ fn render_lane(s: &State, i: usize) -> El {
             "Lane card {title}; keyboard alternative: alt+left / alt+right to switch, mod+alt+left / mod+alt+right to reorder"
         ),
         &p,
-    );
-    lane_card
+    )
 }
 
 fn render_commit_rail(s: &State, lane_index: usize, lane_title: &str) -> El {
@@ -1280,8 +1278,7 @@ fn render_commit_rail(s: &State, lane_index: usize, lane_title: &str) -> El {
         .label(format!("Commit rail for lane {lane_title}"))
         .w_full()
         .gap(space::S1);
-    for card_index in 0..visible {
-        let commit = &s.reorder.commits[card_index];
+    for (card_index, commit) in s.reorder.commits.iter().enumerate().take(visible) {
         let short_id = commit.short_id.clone();
         let subject = commit.subject.clone();
         let drag_short_id = short_id.clone();
@@ -1564,7 +1561,13 @@ mod tests {
             .find(|e| e.key.as_deref() == Some("lane-drag-handle-0"))
             .expect("lane drag handle is mounted");
         assert!(handle.focusable, "lane drag handle must be focusable");
-        assert!(rt.set_focus(Some(handle.path.clone()), true));
+        let name = handle
+            .accessible_name
+            .as_deref()
+            .or(handle.label.as_deref())
+            .expect("handle accessible name");
+        rt.try_focus_by_role("button", name)
+            .expect("focus lane drag handle by accessible name");
         let focused = rt
             .elements()
             .into_iter()
