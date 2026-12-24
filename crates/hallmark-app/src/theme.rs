@@ -34,6 +34,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use crate::State;
 use crate::command::{Command, CommandRegistry, KeymapError};
+use crate::desktop;
 
 /// Current schema version of `theme.json` and custom theme files.
 pub const THEME_VERSION: u32 = 1;
@@ -2423,11 +2424,16 @@ pub struct ThemeState {
     pub config_error: Option<String>,
     /// Last detected OS dark preference.
     pub system_dark: bool,
+    /// GTK/gsettings accent mapped to a Yaru accent when `System` mode is active (#139).
+    pub system_accent: Option<Accent>,
+    /// GTK/gsettings High Contrast request when `System` mode is active (#139).
+    pub system_high_contrast: bool,
     /// In-memory `HALLMARK_THEME` override (not persisted).
     pub override_mode: Option<ThemeMode>,
     /// In-memory `HALLMARK_THEME` accent override (not persisted).
     pub override_accent: Option<Accent>,
     os_pref: Arc<AtomicBool>,
+    os_extra: Arc<Mutex<(Option<Accent>, bool)>>,
     watcher_started: Arc<AtomicBool>,
     waker: Option<Waker>,
     resolved: Arc<Mutex<Resolved>>,
@@ -2445,6 +2451,8 @@ impl fmt::Debug for ThemeState {
             .field("custom_error", &self.custom_error)
             .field("config_error", &self.config_error)
             .field("system_dark", &self.system_dark)
+            .field("system_accent", &self.system_accent)
+            .field("system_high_contrast", &self.system_high_contrast)
             .field("override_mode", &self.override_mode)
             .field("override_accent", &self.override_accent)
             .field("generation", &self.generation())
@@ -2480,7 +2488,8 @@ impl ThemeState {
             .map(ThemeConfig::to_selection)
             .unwrap_or_default();
         let config_error = global_file.error;
-        let system_dark = detect_system_dark();
+        let (system_dark, system_accent, system_high_contrast) =
+            desktop::detect_os_theme_preference();
         let mut state = Self {
             global,
             repo: None,
@@ -2491,9 +2500,12 @@ impl ThemeState {
             custom_error: None,
             config_error,
             system_dark,
+            system_accent,
+            system_high_contrast,
             override_mode: None,
             override_accent: None,
             os_pref: Arc::new(AtomicBool::new(system_dark)),
+            os_extra: Arc::new(Mutex::new((system_accent, system_high_contrast))),
             watcher_started: Arc::new(AtomicBool::new(false)),
             waker: None,
             resolved: Arc::new(Mutex::new(Resolved {
@@ -2522,12 +2534,17 @@ impl ThemeState {
             .unwrap_or_default()
     }
 
-    /// Active accent selection.
+    /// Active accent selection (GTK/gsettings accent when `System` mode has no explicit choice).
     #[must_use]
     pub fn accent(&self) -> Accent {
         self.override_accent
             .or_else(|| self.repo.as_ref().and_then(|r| r.accent))
             .or(self.global.accent)
+            .or_else(|| {
+                (self.mode() == ThemeMode::System)
+                    .then_some(self.system_accent)
+                    .flatten()
+            })
             .unwrap_or_default()
     }
 
@@ -2536,7 +2553,9 @@ impl ThemeState {
     pub fn effective_mode(&self) -> ThemeMode {
         let mode = self.mode();
         if mode == ThemeMode::System {
-            if self.system_dark {
+            if self.system_high_contrast {
+                ThemeMode::HighContrast
+            } else if self.system_dark {
                 ThemeMode::Dark
             } else {
                 ThemeMode::Light
@@ -2781,6 +2800,23 @@ impl ThemeState {
         self.refresh();
     }
 
+    /// Sets the mode in memory without writing `theme.json` (used by headless E2E commands).
+    pub fn set_mode_ephemeral(&mut self, mode: ThemeMode) {
+        self.override_mode = Some(mode);
+        self.refresh();
+    }
+
+    /// Re-reads GTK/gsettings accent, color-scheme and High Contrast preferences on Linux.
+    pub fn sync_desktop_preferences(&mut self) {
+        let (dark, accent, high_contrast) = desktop::detect_os_theme_preference();
+        self.system_dark = dark;
+        self.system_accent = accent;
+        self.system_high_contrast = high_contrast;
+        self.os_pref.store(dark, Ordering::Relaxed);
+        *self.os_extra.lock().unwrap_or_else(|e| e.into_inner()) = (accent, high_contrast);
+        self.refresh();
+    }
+
     /// Updates the OS dark preference (e.g. from a system settings notification) and re-resolves.
     pub fn set_system_dark(&mut self, dark: bool) {
         self.system_dark = dark;
@@ -2792,12 +2828,15 @@ impl ThemeState {
     /// Polls the shared OS preference atomic; returns `true` when it changed.
     pub fn refresh_system_preference(&mut self) -> bool {
         let dark = self.os_pref.load(Ordering::Relaxed);
-        if dark == self.system_dark {
-            return false;
-        }
+        let extra = *self.os_extra.lock().unwrap_or_else(|e| e.into_inner());
+        let changed = dark != self.system_dark || extra != (self.system_accent, self.system_high_contrast);
         self.system_dark = dark;
-        self.refresh();
-        true
+        self.system_accent = extra.0;
+        self.system_high_contrast = extra.1;
+        if changed {
+            self.refresh();
+        }
+        changed
     }
 
     /// Installs a repaint waker and spawns a single background OS preference watcher.
@@ -2807,13 +2846,21 @@ impl ThemeState {
             return;
         }
         let pref = Arc::clone(&self.os_pref);
+        let extra = Arc::clone(&self.os_extra);
         let _ = std::thread::Builder::new()
             .name("hallmark-theme-watch".to_owned())
             .spawn(move || {
                 loop {
                     std::thread::sleep(Duration::from_secs(2));
-                    let detected = detect_system_dark();
-                    if pref.swap(detected, Ordering::Relaxed) != detected {
+                    let (detected, accent, high_contrast) =
+                        desktop::detect_os_theme_preference();
+                    let previous_extra =
+                        *extra.lock().unwrap_or_else(|e| e.into_inner());
+                    let next_extra = (accent, high_contrast);
+                    *extra.lock().unwrap_or_else(|e| e.into_inner()) = next_extra;
+                    if pref.swap(detected, Ordering::Relaxed) != detected
+                        || previous_extra != next_extra
+                    {
                         waker();
                     }
                 }
@@ -2848,8 +2895,30 @@ impl ThemeState {
     }
 
     fn build_theme(&self, system_dark: bool) -> HallmarkTheme {
-        let mode = self.mode();
-        let accent = self.accent();
+        self.build_theme_with(
+            system_dark,
+            self.system_accent,
+            self.system_high_contrast,
+        )
+    }
+
+    fn build_theme_with(
+        &self,
+        system_dark: bool,
+        system_accent: Option<Accent>,
+        system_high_contrast: bool,
+    ) -> HallmarkTheme {
+        let selected = self.mode();
+        let mode = if selected == ThemeMode::System && system_high_contrast {
+            ThemeMode::HighContrast
+        } else {
+            selected
+        };
+        let accent = self.override_accent
+            .or_else(|| self.repo.as_ref().and_then(|r| r.accent))
+            .or(self.global.accent)
+            .or_else(|| (selected == ThemeMode::System).then_some(system_accent).flatten())
+            .unwrap_or_default();
         let theme = HallmarkTheme::resolve(mode, accent, system_dark);
         match &self.custom_override {
             Some(override_) => override_.apply(system_dark, theme),
@@ -2860,6 +2929,9 @@ impl ThemeState {
     fn refresh(&mut self) {
         // Adopt the latest OS preference observed by the background watcher before resolving.
         self.system_dark = self.os_pref.load(Ordering::Relaxed);
+        let extra = *self.os_extra.lock().unwrap_or_else(|e| e.into_inner());
+        self.system_accent = extra.0;
+        self.system_high_contrast = extra.1;
         let mut resolved = self.resolved.lock().unwrap_or_else(|e| e.into_inner());
         let theme = self.build_theme(self.system_dark);
         if resolved.theme != theme {
@@ -2873,12 +2945,15 @@ impl ThemeState {
 
     fn sync_resolved(&self) {
         let dark = self.os_pref.load(Ordering::Relaxed);
-        if dark == self.system_dark {
+        let extra = *self.os_extra.lock().unwrap_or_else(|e| e.into_inner());
+        if dark == self.system_dark
+            && extra == (self.system_accent, self.system_high_contrast)
+        {
             return;
         }
         let mut resolved = self.resolved.lock().unwrap_or_else(|e| e.into_inner());
-        if resolved.system_dark != dark {
-            let theme = self.build_theme(dark);
+        let theme = self.build_theme_with(dark, extra.0, extra.1);
+        if resolved.system_dark != dark || resolved.theme != theme {
             if resolved.theme != theme {
                 resolved.generation = resolved.generation.saturating_add(1);
             }
@@ -3584,6 +3659,40 @@ mod tests {
         assert_eq!(detect(&values), Some(true));
         values.insert("HALLMARK_SYSTEM_DARK".into(), "false".into());
         assert_eq!(detect(&values), Some(false));
+    }
+
+    #[test]
+    fn system_mode_follows_gtk_accent_and_high_contrast() {
+        let dir = unique_dir("gtk-system");
+        let global = dir.join(".hallmark/theme.json");
+        // No explicit accent: System mode should follow the desktop accent.
+        fs::write(&global, r#"{"version":1,"mode":"system"}"#).unwrap();
+        let mut state = ThemeState::from_paths(global, None);
+        state.system_dark = false;
+        state.os_pref.store(false, Ordering::Relaxed);
+        *state.os_extra.lock().unwrap_or_else(|e| e.into_inner()) = (Some(Accent::Blue), false);
+        state.refresh();
+        assert_eq!(state.accent(), Accent::Blue);
+        assert_eq!(state.effective_mode(), ThemeMode::Light);
+        assert_eq!(
+            state.tokens().accent,
+            HallmarkTheme::resolve(ThemeMode::Light, Accent::Blue, false)
+                .tokens
+                .accent
+        );
+
+        // GTK High Contrast is followed live by the OS watcher.
+        *state.os_extra.lock().unwrap_or_else(|e| e.into_inner()) =
+            (Some(Accent::Purple), true);
+        assert!(state.refresh_system_preference());
+        assert_eq!(state.accent(), Accent::Purple);
+        assert_eq!(state.effective_mode(), ThemeMode::HighContrast);
+        assert!(state.tokens().is_high_contrast());
+
+        // An explicit user accent keeps precedence over the GTK accent.
+        state.set_accent(Accent::Sage);
+        assert_eq!(state.accent(), Accent::Sage);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

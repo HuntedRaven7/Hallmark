@@ -13,6 +13,7 @@ pub mod badge_cues;
 pub mod changes;
 pub mod command;
 pub mod contrast;
+pub mod desktop;
 pub mod diff_view;
 pub mod history;
 pub mod huge_diff;
@@ -116,6 +117,8 @@ pub struct State {
     pub workspace_bar: shell::WorkspaceBarState,
     /// Auxiliary rail panel (Agent sessions / Operations Timeline / Settings) (#114).
     pub rail_panel: Option<shell::RailPanel>,
+    /// Desktop integration capabilities and Linux GTK/portal inputs (#139).
+    pub desktop: desktop::DesktopState,
 }
 
 impl Default for State {
@@ -204,6 +207,7 @@ impl State {
             headless: false,
             workspace_bar: shell::WorkspaceBarState::default(),
             rail_panel: None,
+            desktop: desktop::DesktopState::default(),
         }
     }
 

@@ -183,6 +183,14 @@ Commands are grouped by category in registration order.
 | Switch to tab 8 | `mod+alt+8` | `⌥⌘8` | `Ctrl+Alt+8` | `tabs.switch_8` |
 | Switch to tab 9 | `mod+alt+9` | `⌥⌘9` | `Ctrl+Alt+9` | `tabs.switch_9` |
 
+## Desktop
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Open repository… | `mod+o` | `⌘O` | `Ctrl+O` | `desktop.open_repository` |
+| Follow system theme | `mod+alt+y` | `⌥⌘Y` | `Ctrl+Alt+Y` | `desktop.follow_system` |
+| Use Yaru Mixed theme | `alt+shift+y` | `⌥⇧Y` | `Alt+Shift+Y` | `desktop.mixed_theme` |
+
 ## Theme
 
 | Command | Settings chord | macOS | Linux / Windows | Command ID |

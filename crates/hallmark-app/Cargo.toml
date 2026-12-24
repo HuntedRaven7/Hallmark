@@ -25,7 +25,7 @@ hallmark-forge.workspace = true
 hallmark-git.workspace = true
 hallmark-jj.workspace = true
 hallmark-review.workspace = true
-rune.workspace = true
+rune = { workspace = true, features = ["native-file-dialog"] }
 serde.workspace = true
 serde_json.workspace = true
 

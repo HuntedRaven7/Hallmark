@@ -3,6 +3,7 @@
   <id>io.github.HuntedRaven7.Hallmark</id>
   <name>Hallmark</name>
   <summary>Review changes, pull requests and agent work</summary>
+  <icon type="stock">io.github.HuntedRaven7.Hallmark</icon>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>Apache-2.0 AND MIT AND OFL-1.1</project_license>
   <description>
