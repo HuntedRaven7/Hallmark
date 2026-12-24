@@ -2181,8 +2181,8 @@ mod tests {
             rt.find_by_role(role, label)
                 .unwrap_or_else(|e| panic!("missing {role} {label:?}: {e}"));
         }
-        let helps: Vec<&str> = rt
-            .elements()
+        let elements = rt.elements();
+        let helps: Vec<&str> = elements
             .iter()
             .filter_map(|e| e.help.as_deref())
             .collect();

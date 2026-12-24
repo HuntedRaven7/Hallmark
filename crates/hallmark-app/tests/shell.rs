@@ -188,8 +188,8 @@ fn scripted_keyboard_navigation_moves_visible_focus() {
     // Focus ring is visible on the focused rail button, and tooltips are attached to rail controls.
     let tree = rt.accessibility_json().to_string();
     assert!(tree.contains("nav-settings"), "tree: {tree}");
-    let helps: Vec<&str> = rt
-        .elements()
+    let elements = rt.elements();
+    let helps: Vec<&str> = elements
         .iter()
         .filter_map(|e| e.help.as_deref())
         .collect();
