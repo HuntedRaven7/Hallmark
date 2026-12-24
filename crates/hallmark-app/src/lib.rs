@@ -27,6 +27,7 @@ pub mod theme;
 pub mod word_diff;
 pub mod worktree_dashboard;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -65,8 +66,10 @@ pub struct State {
     pub last_command: Option<CommandId>,
     /// Changes view state (#16).
     pub changes: changes::ChangesState,
-    /// Pre-push review view state (#28).
+    /// Pre-push review view state for the active session (#28, #126).
     pub pre_push: pre_push::PrePushState,
+    /// In-memory pre-push review state preserved per active session tab (#126).
+    pub pre_push_by_session: BTreeMap<session::SessionId, pre_push::PrePushState>,
     /// Streaming huge-diff model for 100k+ line diffs (#63), set by `--hallmark-huge-diff`.
     pub huge_diff: Option<huge_diff::HugeDiffModel>,
     /// Agent findings, provenance, checkpoints and approvals (#67-#70).
@@ -176,6 +179,7 @@ impl State {
             last_command: None,
             changes: changes::ChangesState::new(),
             pre_push: pre_push::PrePushState::new(),
+            pre_push_by_session: BTreeMap::new(),
             huge_diff: None,
             agent_review: agent_review::AgentReviewState::default(),
             backend: None,
@@ -231,6 +235,7 @@ impl State {
             state.handle_event(changes::RepoEvent::Loaded(Box::new(snapshot)));
             changes::sync_view(&mut state);
             state.restore_sessions();
+            tabs::sync_badges(&mut state);
             return Ok(state);
         }
         let backend = Arc::new(GitBackend::new());
@@ -277,6 +282,7 @@ impl State {
         agent_review::refresh_checkpoints(&mut state);
         agent_review::sync_view(&mut state);
         state.restore_sessions();
+        tabs::sync_badges(&mut state);
         Ok(state)
     }
 
@@ -385,6 +391,7 @@ impl State {
                     changes::sync_view(self);
                 }
                 agent_review::sync_view(self);
+                tabs::sync_badges(self);
                 let message = self
                     .pending_status
                     .take()

@@ -15,6 +15,7 @@ mod m4_forges;
 mod m5_ux;
 mod m6_agent;
 mod m7_persist;
+mod m7_prepush;
 mod m7_tabs;
 mod m7_theme;
 mod m7_workspace_bar;

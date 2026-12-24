@@ -267,6 +267,13 @@ with risk annotations and a verification step:
    Verification results are tied to a digest of the diff so stale results are never reused.
 3. **Push gate** (`mod+shift+p`): pushes reviewed commits only after review/verify checks pass.
    High-risk flags or a failed/not-run verify step block the push until explicitly handled.
+   Low-risk flags, unreviewed hunks or missing verification warn and require a second press to
+   confirm the push; pressing the same chord again completes it.
+
+In the M7 tabbed workspace each session tab keeps its own pre-push review drawer (`mod+r`,
+`Esc` to close) with its reviewed marks, risk suppressions and verification results. Active
+risk flag (`!N`) and verification (`Vok`, `Vx`, `V~`, `V?`) badges appear on the tab before you
+open the drawer, and verification results turn stale whenever the outgoing diff changes.
 
 Risk flags and verification are part of M1 and M3 for *all* changes, not just agent work.
 

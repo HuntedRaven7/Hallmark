@@ -498,6 +498,9 @@ pub fn set_view(s: &mut State, tx: &mut Tx, view: ViewId) {
     s.rail_panel = None;
     s.workspace_bar.close_menus();
     s.view = view;
+    if view == ViewId::Review {
+        s.pre_push.drawer_open = false;
+    }
     match view {
         ViewId::Changes => changes::sync_view(s),
         ViewId::Review => pre_push::sync_view(s),
@@ -900,6 +903,10 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
     }
+    if s.palette.is_none() && s.pre_push.drawer_open && ev.key == Key::Escape {
+        pre_push::close_drawer(s);
+        return true;
+    }
     // M7 direct tab activation: `mod+1..9` when multiple session tabs are open.
     // Registered numeric chords use `mod+alt+1..9` so CommandRegistry stays conflict-free
     // with `view.*` (`mod+1..4`) on every platform.
@@ -1067,6 +1074,7 @@ pub fn state_from_args() -> State {
     if let Some(count) = tab_count {
         tabs::seed_demo_sessions(&mut state, count);
     }
+    tabs::sync_badges(&mut state);
     if let Some(view_name) = view.as_deref() {
         state.view = match view_name {
             "review" => ViewId::Review,
@@ -1532,6 +1540,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .role("main")
         .label("Main pane")
         .grow(1.0)
+        .min_w(0.0)
         .min_h(0.0)
         .fill(p.bg)
         .child(main_header)
@@ -1582,6 +1591,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 
     if let Some(palette) = &s.palette {
         root = root.child(palette_overlay(s, palette, &p));
+    } else if s.pre_push.drawer_open && s.view != ViewId::Review {
+        root = root.child(pre_push_drawer(s, cx, &p));
     } else if let Some(overlay) = tabs::overlay(s, &p) {
         root = root.child(overlay);
     } else if let Some(overlay) = reorder::overlay(s, &p) {
@@ -1817,6 +1828,66 @@ fn settings_select_accent(s: &mut State, tx: &mut Tx) {
 
 fn settings_reset(s: &mut State, tx: &mut Tx) {
     execute(s, tx, "theme.reset");
+}
+
+/// Per-session pre-push review drawer over the workspace pane (M7, issue #126).
+///
+/// Reuses [`pre_push::view`] so the active tab gets the same outgoing commit summary, combined
+/// diff, risk annotations, verification strip and guarded push button as the Review view.
+fn pre_push_drawer(s: &State, cx: &mut Cx<State>, p: &PaintTokens) -> El {
+    let title = s.sessions.active().map_or_else(
+        || "Pre-push review".to_owned(),
+        |session| format!("Pre-push review — {}", session.title),
+    );
+    let header = row()
+        .key("pre-push-drawer-header")
+        .role("banner")
+        .label(title.clone())
+        .w_full()
+        .h(30.0)
+        .px(space::S2)
+        .gap(space::S2)
+        .items_center()
+        .fill(p.header_bg)
+        .border(1.0, p.separator)
+        .child(text(title.as_str()).font(type_::LABEL).color(p.header_text))
+        .child(el().grow(1.0))
+        .child(theme::focus_ring(
+            row()
+                .key("pre-push-drawer-close")
+                .role("button")
+                .label("Close pre-push review drawer")
+                .h(22.0)
+                .w(28.0)
+                .center()
+                .radius(p.radius_sm)
+                .fill(p.control)
+                .border(1.0, p.card_border)
+                .child(text("x").font(type_::MONO_CAPTION).color(p.text))
+                .on_press(|st: &mut State, _: &mut Tx| pre_push::close_drawer(st)),
+            p,
+        ));
+
+    let drawer = col()
+        .key("pre-push-drawer")
+        .role("dialog")
+        .label("Pre-push review drawer")
+        .modal(true, pre_push::close_drawer)
+        .w(840.0)
+        .h(520.0)
+        .padding(space::S2)
+        .gap(2.0)
+        .radius(p.radius_lg)
+        .fill(p.bg)
+        .border(1.0, p.card_border)
+        .child(header)
+        .child(pre_push::view(s, cx).grow(1.0).min_h(0.0));
+
+    el().key("pre-push-drawer-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(p.scrim)
+        .center()
+        .child(drawer)
 }
 
 fn keymap_view(s: &State, p: &PaintTokens) -> El {
@@ -2185,5 +2256,36 @@ mod tests {
         for _ in 0..4 {
             rt.frame(1.0 / 60.0);
         }
+    }
+
+    #[test]
+    fn drawer_mounts_review_view_and_closes_on_escape() {
+        let mut s = State::new(0);
+        s.pre_push.loaded = true;
+        s.pre_push.drawer_open = true;
+        let mut rt = headless_runtime(s);
+        let tree: serde_json::Value =
+            serde_json::from_str(&rt.accessibility_json().to_string()).expect("tree json");
+        let text = tree.to_string();
+        for key in [
+            "pre-push-drawer",
+            "pre-push-drawer-header",
+            "pre-push-drawer-close",
+            "pre-push-view",
+            "review-summary",
+            "review-controls",
+        ] {
+            assert!(text.contains(key), "missing {key} in {text}");
+        }
+        assert!(
+            tree["warnings"]
+                .as_array()
+                .is_none_or(|warnings| warnings.is_empty()),
+            "drawer layout warnings: {}",
+            tree["warnings"]
+        );
+        rt.key(key_event(Key::Escape, Mods::NONE));
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.pre_push.drawer_open);
     }
 }
