@@ -209,9 +209,11 @@ fn m7_settings_mixed_and_capability_gated_file_dialog() {
     settings_steps
         .tap(0.10, "nav-settings")
         .tap(0.35, "settings-mixed-theme");
-    let dir = artifact_root(SCENARIO).join("settings-mixed.json");
-    settings_steps.write(&dir).expect("write settings script");
-    let scripted = builder.clone().script_file(dir).frames(90).every(5);
+    let script_path = artifact_root(SCENARIO).join("settings-mixed.json");
+    settings_steps
+        .write(&script_path)
+        .expect("write settings script");
+    let scripted = builder.clone().script_file(script_path).frames(90).every(5);
     let settings = crate::common::capture(&scripted, SCENARIO, "settings-mixed");
     assert_snapshot(&settings, SCENARIO, "settings-mixed");
     let tree = settings.tree().expect("settings tree");

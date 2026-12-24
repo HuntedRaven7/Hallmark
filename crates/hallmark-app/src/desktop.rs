@@ -583,8 +583,6 @@ mod tests {
     fn linux_detection_respects_env_overrides_and_gsettings_fallbacks() {
         let mut env: BTreeMap<String, String> = BTreeMap::new();
         let mut settings: BTreeMap<(&'static str, &'static str), String> = BTreeMap::new();
-        let lookup = |key: &str| env.get(key).cloned();
-        let gsettings = |schema: &str, key: &str| settings.get(&(schema, key)).cloned();
         settings.insert(
             ("org.gnome.desktop.interface", "color-scheme"),
             "'prefer-dark'".to_owned(),
@@ -593,7 +591,10 @@ mod tests {
             ("org.gnome.desktop.interface", "gtk-theme"),
             "'Yaru-sage-dark'".to_owned(),
         );
-        let detected = detect_linux_desktop(lookup, gsettings);
+        let detected = detect_linux_desktop(
+            |key| env.get(key).cloned(),
+            |schema, key| settings.get(&(schema, key)).cloned(),
+        );
         assert_eq!(detected.dark, Some(true));
         assert_eq!(detected.accent, Some(Accent::Sage));
         assert!(!detected.high_contrast);
@@ -601,14 +602,21 @@ mod tests {
         env.insert("HALLMARK_SYSTEM_ACCENT".into(), "purple".into());
         env.insert("HALLMARK_SYSTEM_HIGH_CONTRAST".into(), "true".into());
         env.insert("HALLMARK_SYSTEM_DARK".into(), "false".into());
-        let overridden = detect_linux_desktop(lookup, gsettings);
+        let overridden = detect_linux_desktop(
+            |key| env.get(key).cloned(),
+            |schema, key| settings.get(&(schema, key)).cloned(),
+        );
         assert_eq!(overridden.dark, Some(false));
         assert_eq!(overridden.accent, Some(Accent::Purple));
         assert!(overridden.high_contrast);
 
         env.insert("HALLMARK_SYSTEM_ACCENT".into(), "#E95420".into());
         assert_eq!(
-            detect_linux_desktop(lookup, gsettings).accent,
+            detect_linux_desktop(
+                |key| env.get(key).cloned(),
+                |schema, key| settings.get(&(schema, key)).cloned(),
+            )
+            .accent,
             Some(Accent::UbuntuOrange)
         );
     }

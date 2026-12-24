@@ -16,7 +16,12 @@
   <launchable type="desktop-id">io.github.HuntedRaven7.Hallmark.desktop</launchable>
   <url type="homepage">https://github.com/HuntedRaven7/Hallmark</url>
   <url type="bugtracker">https://github.com/HuntedRaven7/Hallmark/issues</url>
-  <developer_name>Hallmark contributors</developer_name>
+  <developer id="HuntedRaven7">
+    <name>Hallmark contributors</name>
+  </developer>
+  <categories>
+    <category>Development</category>
+  </categories>
   <content_rating type="oars-1.1" />
   <releases>
     <release version="0.0.1" date="2026-12-22">
