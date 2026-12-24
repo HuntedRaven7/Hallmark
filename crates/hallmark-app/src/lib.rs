@@ -108,6 +108,10 @@ pub struct State {
     pub session_store_status: session_store::LoadStatus,
     /// Headless E2E runs perform repository work synchronously so captures are deterministic.
     pub headless: bool,
+    /// Top workspace bar state: target branch, upstream pill, repo switcher (#114).
+    pub workspace_bar: shell::WorkspaceBarState,
+    /// Auxiliary rail panel (Agent sessions / Operations Timeline / Settings) (#114).
+    pub rail_panel: Option<shell::RailPanel>,
 }
 
 impl Default for State {
@@ -193,6 +197,8 @@ impl State {
             session_store: session_store::SessionStore::current(),
             session_store_status: session_store::LoadStatus::Missing,
             headless: false,
+            workspace_bar: shell::WorkspaceBarState::default(),
+            rail_panel: None,
         }
     }
 
@@ -213,6 +219,7 @@ impl State {
             jj_view::apply_capabilities(&mut state);
             state.jj_view.meta = meta;
             state.repo_id = Some(repo.id.clone());
+            state.workspace_bar = shell::WorkspaceBarState::from_repo(&repo);
             state.changes.repo_root = Some(PathBuf::from(&repo.root));
             state.theme.set_repo_root(Some(Path::new(&repo.root)));
             state.history = history::HistoryState::from_repo(
@@ -234,6 +241,7 @@ impl State {
         state.title = format!("Hallmark — {}", repo.name);
         state.backend = Some(Arc::clone(&backend));
         state.repo_id = Some(repo.id.clone());
+        state.workspace_bar = shell::WorkspaceBarState::from_backend(&backend, &repo);
         state.changes.repo_root = Some(PathBuf::from(&repo.root));
         state.theme.set_repo_root(Some(Path::new(&repo.root)));
         state.agent_review = agent_review::AgentReviewState::load_from_repo(Path::new(&repo.root));

@@ -16,4 +16,5 @@ mod m5_ux;
 mod m6_agent;
 mod m7_persist;
 mod m7_tabs;
+mod m7_workspace_bar;
 mod m7_theme;

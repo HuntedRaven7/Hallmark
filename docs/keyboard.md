@@ -55,6 +55,18 @@ Commands are grouped by category in registration order.
 | Go to Worktrees | `mod+4` | `⌘4` | `Ctrl+4` | `view.worktrees` |
 | Show keybindings | `mod+k` | `⌘K` | `Ctrl+K` | `view.keymap` |
 
+## Workspace
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Open agent sessions | `mod+alt+v` | `⌥⌘V` | `Ctrl+Alt+V` | `workspace.agent_sessions` |
+| Open operations timeline | `mod+alt+t` | `⌥⌘T` | `Ctrl+Alt+T` | `workspace.operations` |
+| Open settings | `mod+alt+s` | `⌥⌘S` | `Ctrl+Alt+S` | `workspace.settings` |
+| Select target branch | `mod+alt+b` | `⌥⌘B` | `Ctrl+Alt+B` | `workspace.target_branch` |
+| Fetch upstream commits | `mod+alt+f` | `⌥⌘F` | `Ctrl+Alt+F` | `workspace.fetch` |
+| Update from upstream | `mod+alt+u` | `⌥⌘U` | `Ctrl+Alt+U` | `workspace.update` |
+| Switch repository | `mod+alt+r` | `⌥⌘R` | `Ctrl+Alt+R` | `workspace.repo_switcher` |
+
 ## Diff
 
 | Command | Settings chord | macOS | Linux / Windows | Command ID |

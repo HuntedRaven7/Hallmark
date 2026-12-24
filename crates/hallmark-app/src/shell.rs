@@ -1,11 +1,14 @@
 //! Window layout, command palette, and the built-in keybinding model.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use hallmark_core::{Remote, Repo, RepoId};
+use hallmark_git::{GitBackend, PullStrategy, Sync, process::block_on};
 use rune::tok::{self, space, type_};
 use rune::{
-    App, AppSpec, Chord, ChordKey, ChordMod, Color, Cx, El, Env, Key, KeyEvent, KeyPlatform, Mods,
-    ScrollSpec, Tx, col, el, row, text, text_input,
+    App, AppSpec, Chord, ChordKey, ChordMod, Color, Cx, El, Env, GrowthSpec, Key, KeyEvent,
+    KeyPlatform, Mods, ScrollSpec, Tx, col, el, row, text, text_input,
 };
 
 use crate::State;
@@ -36,6 +39,250 @@ impl ViewId {
     }
 }
 
+/// Auxiliary panel shown in the main pane from the left navigation rail (#114).
+///
+/// The five `ViewId` views stay authoritative for existing views and smoke scripts; these panels
+/// give the M7 rail destinations (Agent sessions, Operations Timeline, Settings) a real pane
+/// without changing the persisted `ViewId` vocabulary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RailPanel {
+    AgentSessions,
+    Operations,
+    Settings,
+}
+
+impl RailPanel {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::AgentSessions => "Agent sessions",
+            Self::Operations => "Operations Timeline",
+            Self::Settings => "Settings",
+        }
+    }
+}
+
+/// One entry in the top bar's repository switcher, sourced from `RepoRegistry`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepoEntry {
+    pub id: RepoId,
+    pub name: String,
+    pub root: String,
+}
+
+/// State of the top workspace bar: target branch, upstream commits, repo switcher (#114).
+///
+/// All repository data is populated by [`Self::from_backend`] at startup or by explicit
+/// fetch/update handlers; the frame loop only reads these fields.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkspaceBarState {
+    /// Selected target ref (e.g. `origin/main`), derived from Git upstream/remote HEAD.
+    pub target_branch: Option<String>,
+    /// Candidate refs offered by the target branch selector.
+    pub candidates: Vec<String>,
+    /// Remote used by fetch/update, derived from the selected target and `Repo::remotes`.
+    pub remote: Option<String>,
+    /// Commits on `target_branch` not in `HEAD` (the "N upstream commits" pill).
+    pub upstream_commits: usize,
+    /// Commits on `HEAD` not in `target_branch`.
+    pub local_commits: usize,
+    /// Whether the target branch menu is open.
+    pub target_menu: bool,
+    /// Whether the repository switcher menu is open.
+    pub repo_menu: bool,
+    /// Name of the currently open repository.
+    pub repo_name: String,
+    /// Repositories offered by the switcher, from `RepoRegistry::quick_switcher`.
+    pub repo_entries: Vec<RepoEntry>,
+}
+
+impl WorkspaceBarState {
+    /// Derives display state from a `hallmark-core` `Repo` without any Git queries.
+    #[must_use]
+    pub fn from_repo(repo: &Repo) -> Self {
+        let target_branch = repo
+            .head
+            .as_ref()
+            .filter(|head| head.as_str() != "HEAD")
+            .map(|head| head.short_name().to_owned());
+        let remote = repo.remotes.first().map(|r| r.name.clone());
+        let mut candidates = Vec::new();
+        if let Some(remote) = &remote
+            && let Some(target) = &target_branch
+        {
+            candidates.push(format!("{remote}/{target}"));
+        }
+        Self {
+            target_branch,
+            candidates,
+            remote,
+            repo_name: repo.name.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// Loads target branch, candidate refs, ahead/behind counts and repo switcher entries
+    /// from `GitBackend` / `RepoRegistry` (startup and fetch/update handlers only).
+    #[must_use]
+    pub fn from_backend(backend: &GitBackend, repo: &Repo) -> Self {
+        let mut bar = Self::from_repo(repo);
+        bar.refresh_candidates(backend, repo);
+        bar.refresh_repo_entries(backend);
+        bar.refresh_upstream(backend, repo);
+        bar
+    }
+
+    /// Reloads remote-tracking refs and resolves the default target ref from backend data.
+    pub fn refresh_candidates(&mut self, backend: &GitBackend, repo: &Repo) {
+        let root = Path::new(&repo.root);
+        let sync = Sync::new(Arc::clone(backend.pool()));
+        let mut candidates = Vec::new();
+        if let Ok(out) = block_on(backend.pool().git(
+            ["for-each-ref", "--format=%(refname:short)", "refs/remotes"],
+            root,
+        )) {
+            for line in out.stdout_utf8().lines() {
+                let ref_name = line.trim();
+                if !ref_name.is_empty() && !ref_name.ends_with("/HEAD") {
+                    candidates.push(ref_name.to_owned());
+                }
+            }
+        }
+        let local_branch = block_on(sync.current_branch(root)).ok().flatten();
+        if let Some(local) = &local_branch {
+            candidates.push(local.clone());
+        }
+        let upstream = block_on(backend.ahead_behind(&repo.id, None))
+            .ok()
+            .and_then(|status| status.upstream);
+        let remote_head = repo.remotes.first().and_then(|remote| {
+            let head_ref = format!("refs/remotes/{}/HEAD", remote.name);
+            block_on(backend.pool().git(["symbolic-ref", "--short", &head_ref], root))
+                .ok()
+                .map(|out| out.stdout_trimmed())
+                .filter(|name| !name.is_empty())
+        });
+        self.target_branch = choose_target_branch(
+            upstream.as_deref(),
+            remote_head.as_deref(),
+            local_branch.as_deref(),
+            &candidates,
+        );
+        self.candidates = candidates;
+    }
+
+    /// Recomputes ahead/behind counts and the remote name for the selected target.
+    pub fn refresh_upstream(&mut self, backend: &GitBackend, repo: &Repo) {
+        let root = Path::new(&repo.root);
+        let sync = Sync::new(Arc::clone(backend.pool()));
+        self.remote = self
+            .target_branch
+            .as_deref()
+            .and_then(|target| remote_for_target(target, &repo.remotes))
+            .map(str::to_owned)
+            .or_else(|| repo.remotes.first().map(|r| r.name.clone()));
+        let local = repo
+            .head
+            .as_ref()
+            .map_or_else(|| "HEAD".to_owned(), |head| head.short_name().to_owned());
+        if let Some(target) = &self.target_branch
+            && let Ok((ahead, behind)) = block_on(sync.count_ahead_behind(root, &local, target))
+        {
+            self.local_commits = ahead as usize;
+            self.upstream_commits = behind as usize;
+        } else {
+            self.local_commits = 0;
+            self.upstream_commits = 0;
+        }
+    }
+
+    /// Refreshes the repository switcher entries from `RepoRegistry`.
+    pub fn refresh_repo_entries(&mut self, backend: &GitBackend) {
+        self.repo_entries = backend
+            .quick_switcher("")
+            .into_iter()
+            .take(12)
+            .map(|m| RepoEntry {
+                id: m.repo.id,
+                name: m.repo.name,
+                root: m.repo.root,
+            })
+            .collect();
+    }
+
+    /// Label shown in the target branch selector.
+    #[must_use]
+    pub fn target_label(&self) -> String {
+        self.target_branch
+            .clone()
+            .unwrap_or_else(|| "No target".to_owned())
+    }
+
+    /// Label shown in the upstream commits pill.
+    #[must_use]
+    pub fn upstream_label(&self) -> String {
+        format!(
+            "{} upstream commit{}",
+            self.upstream_commits,
+            if self.upstream_commits == 1 { "" } else { "s" }
+        )
+    }
+
+    /// Closes both workspace bar menus.
+    pub fn close_menus(&mut self) {
+        self.target_menu = false;
+        self.repo_menu = false;
+    }
+
+    /// Whether either workspace bar menu is open.
+    #[must_use]
+    pub fn menu_open(&self) -> bool {
+        self.target_menu || self.repo_menu
+    }
+}
+
+/// Resolves the target ref from backend-provided upstream, remote HEAD and candidate refs.
+///
+/// Never assumes a particular branch name such as `main`: the first configured tracking upstream
+/// wins, then the remote's symbolic HEAD, then a remote-tracking ref matching the local branch,
+/// then the first remote-tracking ref.
+#[must_use]
+pub fn choose_target_branch(
+    upstream: Option<&str>,
+    remote_head: Option<&str>,
+    local_branch: Option<&str>,
+    candidates: &[String],
+) -> Option<String> {
+    if let Some(upstream) = upstream.filter(|s| !s.is_empty()) {
+        return Some(upstream.to_owned());
+    }
+    if let Some(remote_head) = remote_head.filter(|s| !s.is_empty()) {
+        return Some(remote_head.to_owned());
+    }
+    if let Some(local) = local_branch.filter(|s| !s.is_empty()) {
+        let suffix = format!("/{local}");
+        if let Some(candidate) = candidates
+            .iter()
+            .find(|c| !c.ends_with("/HEAD") && c.ends_with(&suffix))
+        {
+            return Some(candidate.clone());
+        }
+    }
+    candidates
+        .iter()
+        .find(|c| !c.ends_with("/HEAD"))
+        .cloned()
+}
+
+/// Remote name owning `target` according to `Repo::remotes`.
+#[must_use]
+pub fn remote_for_target<'a>(target: &str, remotes: &'a [Remote]) -> Option<&'a str> {
+    let (remote, _) = target.split_once('/')?;
+    remotes
+        .iter()
+        .find(|r| r.name == remote)
+        .map(|r| r.name.as_str())
+}
+
 /// Live state of the command palette.
 #[derive(Debug)]
 pub struct PaletteState {
@@ -54,6 +301,12 @@ impl Default for PaletteState {
 
 const fn mod_key(key: ChordKey) -> Chord {
     Chord::new(key).with(ChordMod::Primary)
+}
+
+const fn mod_alt_key(key: ChordKey) -> Chord {
+    Chord::new(key)
+        .with(ChordMod::Primary)
+        .with(ChordMod::Alt)
 }
 
 /// Built-in commands. Feature modules add commands here or call [`CommandRegistry::register`].
@@ -151,6 +404,55 @@ pub fn default_commands() -> Vec<Command> {
             run: open_keymap,
         },
         Command {
+            id: "workspace.agent_sessions",
+            title: "Open agent sessions",
+            category: "Workspace",
+            chord: mod_alt_key(ChordKey::Char('v')),
+            run: open_agent_sessions,
+        },
+        Command {
+            id: "workspace.operations",
+            title: "Open operations timeline",
+            category: "Workspace",
+            chord: mod_alt_key(ChordKey::Char('t')),
+            run: open_operations,
+        },
+        Command {
+            id: "workspace.settings",
+            title: "Open settings",
+            category: "Workspace",
+            chord: mod_alt_key(ChordKey::Char('s')),
+            run: open_settings,
+        },
+        Command {
+            id: "workspace.target_branch",
+            title: "Select target branch",
+            category: "Workspace",
+            chord: mod_alt_key(ChordKey::Char('b')),
+            run: toggle_target_menu,
+        },
+        Command {
+            id: "workspace.fetch",
+            title: "Fetch upstream commits",
+            category: "Workspace",
+            chord: mod_alt_key(ChordKey::Char('f')),
+            run: fetch_upstream,
+        },
+        Command {
+            id: "workspace.update",
+            title: "Update from upstream",
+            category: "Workspace",
+            chord: mod_alt_key(ChordKey::Char('u')),
+            run: update_upstream,
+        },
+        Command {
+            id: "workspace.repo_switcher",
+            title: "Switch repository",
+            category: "Workspace",
+            chord: mod_alt_key(ChordKey::Char('r')),
+            run: toggle_repo_menu,
+        },
+        Command {
             id: "diff.next_hunk",
             title: "Next hunk",
             category: "Diff",
@@ -181,6 +483,8 @@ pub fn set_view(s: &mut State, tx: &mut Tx, view: ViewId) {
     if s.palette.is_some() {
         close_palette(s, tx);
     }
+    s.rail_panel = None;
+    s.workspace_bar.close_menus();
     s.view = view;
     match view {
         ViewId::Changes => changes::sync_view(s),
@@ -219,12 +523,212 @@ pub fn open_keymap(s: &mut State, tx: &mut Tx) {
     set_view(s, tx, ViewId::Keymap);
 }
 
+/// Opens the agent sessions panel from the left rail.
+pub fn open_agent_sessions(s: &mut State, tx: &mut Tx) {
+    set_view(s, tx, ViewId::Changes);
+    s.rail_panel = Some(RailPanel::AgentSessions);
+    s.agent_review.panel_open = true;
+    changes::sync_view(s);
+    agent_review::sync_view(s);
+    s.set_status("View: Agent sessions");
+}
+
+/// Opens the operations timeline panel from the left rail.
+pub fn open_operations(s: &mut State, tx: &mut Tx) {
+    set_view(s, tx, ViewId::Changes);
+    s.rail_panel = Some(RailPanel::Operations);
+    s.set_status("View: Operations Timeline");
+}
+
+/// Opens the settings panel from the left rail.
+pub fn open_settings(s: &mut State, tx: &mut Tx) {
+    set_view(s, tx, ViewId::Changes);
+    s.rail_panel = Some(RailPanel::Settings);
+    s.set_status("View: Settings");
+}
+
+/// Toggles the target branch selector menu, refreshing candidate refs from `GitBackend`.
+pub fn toggle_target_menu(s: &mut State, tx: &mut Tx) {
+    s.workspace_bar.repo_menu = false;
+    s.workspace_bar.target_menu = !s.workspace_bar.target_menu;
+    if s.workspace_bar.target_menu {
+        if let (Some(backend), Some(repo)) = active_git_repo(s) {
+            s.workspace_bar.refresh_candidates(&backend, &repo);
+            s.workspace_bar.refresh_upstream(&backend, &repo);
+        }
+        if s.workspace_bar.candidates.is_empty() {
+            s.workspace_bar.target_menu = false;
+            s.set_status("No target branches available");
+            return;
+        }
+        tx.focus("top-target-option-0", true);
+        s.set_status("Select target branch");
+    } else {
+        s.set_status(format!("Target branch: {}", s.workspace_bar.target_label()));
+    }
+}
+
+/// Selects one candidate target ref and recomputes the upstream commit count.
+pub fn select_target(s: &mut State, tx: &mut Tx, index: usize) {
+    let Some(candidate) = s.workspace_bar.candidates.get(index).cloned() else {
+        return;
+    };
+    s.workspace_bar.target_branch = Some(candidate.clone());
+    s.workspace_bar.target_menu = false;
+    if let (Some(backend), Some(repo)) = active_git_repo(s) {
+        s.workspace_bar.refresh_upstream(&backend, &repo);
+    }
+    tx.return_focus("top-target-branch", true);
+    s.set_status(format!(
+        "Target branch: {candidate} — {}",
+        s.workspace_bar.upstream_label()
+    ));
+}
+
+/// Fetches the target's remote and refreshes upstream commit counts through `GitBackend`.
+pub fn fetch_upstream(s: &mut State, _tx: &mut Tx) {
+    let Some((backend, repo)) = active_git_repo(s) else {
+        s.set_status("Fetch unavailable: no Git repository open");
+        return;
+    };
+    let Some(remote) = s.workspace_bar.remote.clone() else {
+        s.set_status("Fetch unavailable: no remote configured");
+        return;
+    };
+    match block_on(backend.fetch_remote(&repo.id, &remote, None)) {
+        Ok(_) => {
+            s.workspace_bar.refresh_candidates(&backend, &repo);
+            s.workspace_bar.refresh_upstream(&backend, &repo);
+            s.workspace_bar.refresh_repo_entries(&backend);
+            s.set_status(format!("Fetched {remote}: {}", s.workspace_bar.upstream_label()));
+        }
+        Err(err) => s.set_status(format!("Fetch failed: {err}")),
+    }
+}
+
+/// Integrates upstream commits using the repository's configured pull strategy.
+pub fn update_upstream(s: &mut State, _tx: &mut Tx) {
+    let Some((backend, repo)) = active_git_repo(s) else {
+        s.set_status("Update unavailable: no Git repository open");
+        return;
+    };
+    let Some(remote) = s.workspace_bar.remote.clone() else {
+        s.set_status("Update unavailable: no remote configured");
+        return;
+    };
+    let branch = repo
+        .head
+        .as_ref()
+        .map(|head| head.short_name().to_owned())
+        .filter(|name| name != "HEAD");
+    let strategy = block_on(backend.configured_pull_strategy(&repo.id))
+        .unwrap_or(PullStrategy::Merge);
+    match block_on(backend.pull(&repo.id, &remote, branch.as_deref(), strategy)) {
+        Ok(_) => {
+            s.workspace_bar.refresh_candidates(&backend, &repo);
+            s.workspace_bar.refresh_upstream(&backend, &repo);
+            s.workspace_bar.refresh_repo_entries(&backend);
+            s.dispatch(changes::RepoAction::Refresh);
+            s.set_status(format!(
+                "Updated from {}: {}",
+                s.workspace_bar.target_label(),
+                s.workspace_bar.upstream_label()
+            ));
+        }
+        Err(err) => s.set_status(format!("Update failed: {err}")),
+    }
+}
+
+/// Toggles the repository switcher menu, sourcing entries from `RepoRegistry`.
+pub fn toggle_repo_menu(s: &mut State, tx: &mut Tx) {
+    s.workspace_bar.target_menu = false;
+    s.workspace_bar.repo_menu = !s.workspace_bar.repo_menu;
+    if s.workspace_bar.repo_menu {
+        if let Some(backend) = s.backend.as_ref() {
+            s.workspace_bar.refresh_repo_entries(backend);
+        }
+        if s.workspace_bar.repo_entries.is_empty() {
+            s.workspace_bar.repo_menu = false;
+            s.set_status("No repositories in registry");
+            return;
+        }
+        tx.focus("top-repo-option-0", true);
+        s.set_status("Switch repository");
+    } else {
+        s.set_status(format!("Repository: {}", s.workspace_bar.repo_name));
+    }
+}
+
+/// Switches the active repository via `RepoRegistry::switch` and reloads its state.
+pub fn select_repo(s: &mut State, _tx: &mut Tx, index: usize) {
+    let Some(entry) = s.workspace_bar.repo_entries.get(index).cloned() else {
+        return;
+    };
+    let Some(backend) = s.backend.clone() else {
+        s.workspace_bar.repo_menu = false;
+        s.set_status("Repository switch unavailable: no Git backend");
+        return;
+    };
+    if let Err(err) = backend.switch(&entry.id) {
+        s.workspace_bar.repo_menu = false;
+        s.set_status(format!("Repository switch failed: {err}"));
+        return;
+    }
+    s.workspace_bar.close_menus();
+    let root = PathBuf::from(&entry.root);
+    if s.changes.repo_root.as_deref() != Some(root.as_path()) {
+        let headless = s.headless;
+        let waker = s.waker.clone();
+        match State::open_repo(&root) {
+            Ok(mut opened) => {
+                opened.headless = headless;
+                opened.waker = waker;
+                opened.workspace_bar.repo_menu = false;
+                opened.set_status(format!("Opened repository: {}", entry.name));
+                *s = opened;
+                return;
+            }
+            Err(err) => {
+                s.set_status(format!("Could not open {}: {err}", entry.name));
+                return;
+            }
+        }
+    }
+    s.workspace_bar.repo_name = entry.name.clone();
+    s.set_status(format!("Repository: {}", entry.name));
+}
+
+/// Closes workspace bar menus and returns focus to their trigger control.
+pub fn close_workspace_menus(s: &mut State, tx: &mut Tx) -> bool {
+    if !s.workspace_bar.menu_open() {
+        return false;
+    }
+    let trigger = if s.workspace_bar.target_menu {
+        "top-target-branch"
+    } else {
+        "top-repo-switcher"
+    };
+    s.workspace_bar.close_menus();
+    tx.return_focus(trigger, true);
+    s.set_status(format!("View: {}", s.view.label()));
+    true
+}
+
+/// Returns the active `GitBackend` and its registered `Repo` when a Git repository is open.
+fn active_git_repo(s: &State) -> Option<(GitBackend, Repo)> {
+    let backend = s.backend.as_ref()?.as_ref().clone();
+    let id = backend.registry().active().or_else(|| s.repo_id.clone())?;
+    let repo = backend.registry().get(&id)?;
+    Some((backend, repo))
+}
+
 /// Opens or closes the command palette.
 pub fn command_palette(s: &mut State, tx: &mut Tx) {
     if s.palette.is_some() {
         close_palette(s, tx);
         return;
     }
+    s.workspace_bar.close_menus();
     s.palette = Some(PaletteState::default());
     tx.focus("palette-search", true);
     s.status = "Command palette".to_owned();
@@ -367,9 +871,14 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.palette.is_some() && tx.text_focused() && is_text_editing_key(ev) {
         return false;
     }
-    if s.tabs.menu_open() && ev.key == Key::Escape {
-        tabs::close_menus(s, tx);
-        return true;
+    if ev.key == Key::Escape {
+        if close_workspace_menus(s, tx) {
+            return true;
+        }
+        if s.tabs.menu_open() {
+            tabs::close_menus(s, tx);
+            return true;
+        }
     }
     // M7 direct tab activation: `mod+1..9` when multiple session tabs are open.
     // Registered numeric chords use `mod+alt+1..9` so CommandRegistry stays conflict-free
@@ -390,6 +899,16 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(command) = s.registry.lookup_tx(ev, tx).copied() else {
         return false;
     };
+    // Palette-navigation chords only apply while the palette is open; otherwise Enter/Space
+    // must reach Rune's focused-button activation (left rail, top bar, dialogs).
+    if s.palette.is_none()
+        && matches!(
+            command.id,
+            "palette.execute" | "palette.close" | "palette.next" | "palette.previous"
+        )
+    {
+        return false;
+    }
     if s.palette.is_some() && !command.id.starts_with("palette.") {
         // Executing a non-palette command from the palette dismisses it first.
         close_palette(s, tx);
@@ -537,6 +1056,14 @@ pub fn state_from_args() -> State {
                 state.agent_review.panel_open = true;
                 ViewId::Changes
             }
+            "operations" => {
+                state.rail_panel = Some(RailPanel::Operations);
+                ViewId::Changes
+            }
+            "settings" => {
+                state.rail_panel = Some(RailPanel::Settings);
+                ViewId::Changes
+            }
             _ => ViewId::Changes,
         };
     }
@@ -580,24 +1107,32 @@ fn focus_ring(el: El, color: Color) -> El {
         .focus_ring_always()
 }
 
-fn nav_button(
+/// Icon-style button in the left navigation rail with tooltip and accessible label (#114).
+///
+/// Rune activates focused `.on_press` controls with Enter or Space, so Tab + Enter/Space is the
+/// keyboard equivalent of clicking any rail destination.
+#[allow(clippy::too_many_arguments)]
+fn rail_button(
     key: &'static str,
+    glyph: &'static str,
+    caption: &'static str,
     label: &'static str,
+    help: &'static str,
     active: bool,
     run: fn(&mut State, &mut Tx),
     t: &tok::Theme,
     accent: Color,
 ) -> El {
-    let button = row()
+    let button = col()
         .key(key)
         .role("button")
         .label(label)
+        .help(help)
         .checked(active)
-        .h(30.0)
+        .h(46.0)
         .w_full()
-        .px(space::S2)
-        .gap(space::S2)
-        .center_y()
+        .center()
+        .gap(1.0)
         .radius(tok::radius::SM)
         .fill(if active {
             accent.alpha(0.24)
@@ -613,8 +1148,13 @@ fn nav_button(
             },
         )
         .child(
-            text(label)
-                .font(type_::LABEL)
+            text(glyph)
+                .font(type_::TITLE)
+                .color(if active { t.text } else { t.text_secondary }),
+        )
+        .child(
+            text(caption)
+                .font(type_::MONO_CAPTION)
                 .color(if active { t.text } else { t.text_secondary }),
         )
         .on_press(run);
@@ -623,6 +1163,51 @@ fn nav_button(
             s.status = format!("Focus: {label}");
         }
     })
+}
+
+/// Compact top workspace bar control with tooltip, accessible label and visible focus ring.
+#[allow(clippy::too_many_arguments)]
+fn bar_button(
+    key: &'static str,
+    role: &'static str,
+    label: String,
+    help: String,
+    text_label: impl Into<String>,
+    run: fn(&mut State, &mut Tx),
+    t: &tok::Theme,
+    accent: Color,
+    emphasized: bool,
+) -> El {
+    let button = row()
+        .key(key)
+        .role(role)
+        .label(label)
+        .help(help)
+        .h(28.0)
+        .px(space::S2)
+        .gap(space::S2)
+        .center_y()
+        .radius(tok::radius::SM)
+        .fill(if emphasized {
+            accent.alpha(0.24)
+        } else {
+            t.control_off
+        })
+        .border(
+            1.0,
+            if emphasized {
+                accent.alpha(0.65)
+            } else {
+                t.card_border
+            },
+        )
+        .child(
+            text(text_label.into())
+                .font(type_::LABEL)
+                .color(if emphasized { t.text } else { t.text_secondary }),
+        )
+        .on_press(run);
+    focus_ring(button, accent)
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -635,8 +1220,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .key("header-palette-button")
             .role("button")
             .label("Open command palette")
+            .help("Open command palette (mod+p)")
             .h(28.0)
-            .px(space::S3)
+            .px(space::S2)
             .gap(space::S2)
             .center_y()
             .radius(tok::radius::SM)
@@ -653,17 +1239,97 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
     });
 
+    let bar = &s.workspace_bar;
+    let target_label = bar.target_label();
+    let upstream_label = bar.upstream_label();
+    let target_button = bar_button(
+        "top-target-branch",
+        "combobox",
+        format!("Target branch: {target_label}"),
+        format!(
+            "Choose the target branch for upstream commits (mod+alt+b); currently {target_label}"
+        ),
+        target_label.clone(),
+        toggle_target_menu,
+        &t,
+        accent,
+        bar.target_menu,
+    );
+    let upstream_button = bar_button(
+        "top-upstream-pill",
+        "button",
+        upstream_label.clone(),
+        format!(
+            "Fetch from {} and check upstream commits (mod+alt+f)",
+            bar.remote.as_deref().unwrap_or("remote")
+        ),
+        upstream_label.clone(),
+        fetch_upstream,
+        &t,
+        accent,
+        bar.upstream_commits > 0,
+    );
+    let mut workspace_controls = row()
+        .key("workspace-top-bar")
+        .role("toolbar")
+        .label("Workspace bar")
+        .gap(space::S1)
+        .items_center()
+        .child(target_button)
+        .child(upstream_button);
+    if bar.upstream_commits > 0 {
+        workspace_controls = workspace_controls.child(bar_button(
+            "top-update-button",
+            "button",
+            format!("Update from {target_label}"),
+            format!(
+                "Pull {} upstream commit(s) from {} (mod+alt+u)",
+                bar.upstream_commits,
+                bar.remote.as_deref().unwrap_or("remote")
+            ),
+            "Update",
+            update_upstream,
+            &t,
+            accent,
+            false,
+        ));
+    }
+    workspace_controls = workspace_controls
+        .child(bar_button(
+            "top-repo-switcher",
+            "combobox",
+            format!("Repository: {}", bar.repo_name),
+            "Switch between registered repositories (mod+alt+r)",
+            bar.repo_name.clone(),
+            toggle_repo_menu,
+            &t,
+            accent,
+            bar.repo_menu,
+        ))
+        .child(bar_button(
+            "top-new-session",
+            "button",
+            "New branch / session",
+            "Create a new branch lane session (mod+alt+n)",
+            "+ Session",
+            tabs::new_branch_lane,
+            &t,
+            accent,
+            false,
+        ));
+
     let header = row()
         .key("diff-header")
         .role("banner")
         .label("Hallmark toolbar")
         .w_full()
         .h(44.0)
-        .px(space::S3)
-        .gap(space::S3)
+        .px(space::S2)
+        .gap(space::S2)
         .items_center()
         .fill(t.card)
         .border(1.0, t.card_border)
+        .child(palette_button)
         .child(
             text(s.title.as_str())
                 .key("diff-title")
@@ -677,7 +1343,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .color(t.text_secondary),
         )
         .child(el().grow(1.0))
-        .child(palette_button);
+        .child(workspace_controls);
 
     let mut body = row().key("shell-body").w_full().grow(1.0).min_h(0.0);
 
@@ -686,39 +1352,119 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .key("shell-sidebar")
             .role("navigation")
             .label("Main navigation")
-            .w(192.0)
+            .w(56.0)
             .h_full()
-            .padding(space::S2)
+            .padding(space::S1)
             .gap(space::S1)
             .fill(t.card)
             .border(1.0, t.card_border)
             .child(
-                text("Hallmark")
+                text("H")
+                    .key("nav-rail-mark")
                     .font(type_::SECTION)
-                    .color(t.text_secondary),
+                    .color(t.text_secondary)
+                    .help("Hallmark navigation rail"),
             );
-        for (key, label, view_id, run) in [
+        let active_view = s.rail_panel.is_none();
+        for (key, glyph, caption, label, help, view_id, run) in [
             (
                 "nav-changes",
-                "Changes",
+                "~",
+                "Work",
+                "Workspace",
+                "Workspace — Changes and staging (mod+1)",
                 ViewId::Changes,
                 open_changes as fn(&mut State, &mut Tx),
             ),
-            ("nav-review", "Review", ViewId::Review, open_review),
-            ("nav-history", "History", ViewId::History, open_history),
+            (
+                "nav-review",
+                "R",
+                "Rev",
+                "Reviews / Inbox",
+                "Reviews / Inbox — pre-push review (mod+2)",
+                ViewId::Review,
+                open_review,
+            ),
+            (
+                "nav-history",
+                "H",
+                "Hist",
+                "History",
+                "History and commit graph (mod+3)",
+                ViewId::History,
+                open_history,
+            ),
             (
                 "nav-worktrees",
+                "T",
+                "Wtree",
                 "Worktrees",
+                "Worktrees dashboard (mod+4)",
                 ViewId::Worktrees,
                 open_worktrees,
             ),
-            ("nav-keymap", "Keybindings", ViewId::Keymap, open_keymap),
+            (
+                "nav-keymap",
+                "K",
+                "Keys",
+                "Keybindings",
+                "Keybindings and conflicts (mod+k)",
+                ViewId::Keymap,
+                open_keymap,
+            ),
         ] {
-            sidebar = sidebar.child(nav_button(key, label, s.view == view_id, run, &t, accent));
+            sidebar = sidebar.child(rail_button(
+                key,
+                glyph,
+                caption,
+                label,
+                help,
+                active_view && s.view == view_id,
+                run,
+                &t,
+                accent,
+            ));
         }
+        sidebar = sidebar
+            .child(rail_button(
+                "nav-agent",
+                "A",
+                "Agent",
+                "Agent sessions",
+                "Agent sessions and findings (mod+alt+v)",
+                s.rail_panel == Some(RailPanel::AgentSessions),
+                open_agent_sessions,
+                &t,
+                accent,
+            ))
+            .child(rail_button(
+                "nav-operations",
+                "O",
+                "Ops",
+                "Operations Timeline",
+                "Operations timeline and undo history (mod+alt+t)",
+                s.rail_panel == Some(RailPanel::Operations),
+                open_operations,
+                &t,
+                accent,
+            ))
+            .child(rail_button(
+                "nav-settings",
+                "S",
+                "Prefs",
+                "Settings",
+                "Theme and workspace settings (mod+alt+s)",
+                s.rail_panel == Some(RailPanel::Settings),
+                open_settings,
+                &t,
+                accent,
+            ));
         body = body.child(sidebar);
     }
 
+    let pane_title = s
+        .rail_panel
+        .map_or_else(|| s.view.label().to_owned(), |panel| panel.label().to_owned());
     let main_header = row()
         .key("view-header")
         .w_full()
@@ -729,7 +1475,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(t.card)
         .border(1.0, t.separator)
         .child(
-            text(s.view.label())
+            text(pane_title)
                 .key("view-title")
                 .font(type_::TITLE)
                 .color(t.text),
@@ -742,25 +1488,35 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .color(t.text_secondary),
         );
 
-    let main_body = match s.view {
-        ViewId::Keymap => keymap_view(s, &t, accent),
-        ViewId::History => history::view(s, cx),
-        ViewId::Changes if s.jj_view.loaded => jj_view::view(s, cx),
-        ViewId::Changes if s.huge_diff.is_some() => huge_diff::view(s, cx),
-        ViewId::Changes => {
-            if s.agent_review.panel_open {
-                row()
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .child(changes::view(s, cx).grow(1.0).min_w(0.0))
-                    .child(agent_review::view(s, cx))
-            } else {
-                changes::view(s, cx)
+    let main_body = match s.rail_panel {
+        Some(RailPanel::AgentSessions) => row()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(changes::view(s, cx).grow(1.0).min_w(0.0))
+            .child(agent_review::view(s, cx)),
+        Some(RailPanel::Operations) => operations_view(s, &t, accent),
+        Some(RailPanel::Settings) => settings_view(s, &t, accent),
+        None => match s.view {
+            ViewId::Keymap => keymap_view(s, &t, accent),
+            ViewId::History => history::view(s, cx),
+            ViewId::Changes if s.jj_view.loaded => jj_view::view(s, cx),
+            ViewId::Changes if s.huge_diff.is_some() => huge_diff::view(s, cx),
+            ViewId::Changes => {
+                if s.agent_review.panel_open {
+                    row()
+                        .w_full()
+                        .grow(1.0)
+                        .min_h(0.0)
+                        .child(changes::view(s, cx).grow(1.0).min_w(0.0))
+                        .child(agent_review::view(s, cx))
+                } else {
+                    changes::view(s, cx)
+                }
             }
-        }
-        ViewId::Review => pre_push::view(s, cx),
-        ViewId::Worktrees => worktree_dashboard::view(s, cx),
+            ViewId::Review => pre_push::view(s, cx),
+            ViewId::Worktrees => worktree_dashboard::view(s, cx),
+        },
     };
 
     let main = col()
@@ -807,9 +1563,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(t.bg)
         .child(tabs::view(s, cx))
-        .child(header)
-        .child(body)
-        .child(status);
+        .child(header);
+
+    if s.workspace_bar.target_menu {
+        root = root.child(target_menu(s, &t, accent));
+    } else if s.workspace_bar.repo_menu {
+        root = root.child(repo_menu(s, &t, accent));
+    }
+    root = root.child(body).child(status);
 
     if let Some(palette) = &s.palette {
         root = root.child(palette_overlay(s, palette, &t, accent));
@@ -819,6 +1580,232 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(overlay);
     }
     root
+}
+
+fn target_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
+    let mut rows = col()
+        .key("top-target-options")
+        .w_full()
+        .gap(2.0)
+        .growth(GrowthSpec::default());
+    for (i, candidate) in s.workspace_bar.candidates.iter().enumerate() {
+        let active = s.workspace_bar.target_branch.as_deref() == Some(candidate.as_str());
+        let option = row()
+            .key(format!("top-target-option-{i}"))
+            .role("option")
+            .label(candidate.clone())
+            .checked(active)
+            .h(28.0)
+            .w_full()
+            .px(space::S2)
+            .items_center()
+            .radius(tok::radius::SM)
+            .fill(if active {
+                accent.alpha(0.24)
+            } else {
+                Color::TRANSPARENT
+            })
+            .border(
+                1.0,
+                if active {
+                    accent.alpha(0.65)
+                } else {
+                    t.separator
+                },
+            )
+            .child(text(candidate.as_str()).font(type_::LABEL).color(t.text))
+            .on_press(move |st: &mut State, tx: &mut Tx| select_target(st, tx, i));
+        rows = rows.child(focus_ring(option, accent));
+    }
+    col()
+        .key("top-target-menu")
+        .role("listbox")
+        .label("Target branches")
+        .w(320.0)
+        .h(184.0)
+        .padding(space::S2)
+        .gap(space::S1)
+        .radius(tok::radius::SM)
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .scroll(ScrollSpec::default())
+        .child(rows)
+}
+
+fn repo_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
+    let mut rows = col()
+        .key("top-repo-options")
+        .w_full()
+        .gap(2.0)
+        .growth(GrowthSpec::default());
+    for (i, entry) in s.workspace_bar.repo_entries.iter().enumerate() {
+        let active = s.workspace_bar.repo_name == entry.name;
+        let option = row()
+            .key(format!("top-repo-option-{i}"))
+            .role("option")
+            .label(format!("{} — {}", entry.name, entry.root))
+            .checked(active)
+            .h(30.0)
+            .w_full()
+            .px(space::S2)
+            .gap(space::S2)
+            .items_center()
+            .radius(tok::radius::SM)
+            .fill(if active {
+                accent.alpha(0.24)
+            } else {
+                Color::TRANSPARENT
+            })
+            .border(
+                1.0,
+                if active {
+                    accent.alpha(0.65)
+                } else {
+                    t.separator
+                },
+            )
+            .child(text(entry.name.as_str()).font(type_::LABEL).color(t.text))
+            .on_press(move |st: &mut State, tx: &mut Tx| select_repo(st, tx, i));
+        rows = rows.child(focus_ring(option, accent));
+    }
+    col()
+        .key("top-repo-menu")
+        .role("listbox")
+        .label("Repositories")
+        .w(360.0)
+        .h(184.0)
+        .padding(space::S2)
+        .gap(space::S1)
+        .radius(tok::radius::SM)
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .scroll(ScrollSpec::default())
+        .child(rows)
+}
+
+/// Operations timeline panel: plain-language summary of operations tracked by `State`.
+fn operations_view(s: &State, t: &tok::Theme, accent: Color) -> El {
+    let bar = &s.workspace_bar;
+    let entries = [
+        format!("Target branch: {} ({})", bar.target_label(), bar.upstream_label()),
+        format!("Discard undo snapshots: {}", s.changes.undo_stack.len()),
+        format!("History commits: {}", s.reorder.commits.len()),
+        format!("Worktrees: {}", s.worktrees.rows.len()),
+        format!("Agent checkpoints: {}", s.agent_review.checkpoints.len()),
+        format!("Open sessions: {}", s.sessions.len()),
+        format!("Last command: {}", s.last_command.unwrap_or("none")),
+    ];
+    let mut rows = col()
+        .key("operations-rows")
+        .w_full()
+        .gap(space::S1)
+        .growth(GrowthSpec::default());
+    for (i, entry) in entries.iter().enumerate() {
+        rows = rows.child(
+            row()
+                .key(format!("operations-row-{i}"))
+                .h(28.0)
+                .w_full()
+                .px(space::S2)
+                .gap(space::S2)
+                .items_center()
+                .radius(tok::radius::SM)
+                .fill(t.card)
+                .border(1.0, t.separator)
+                .child(text(entry.as_str()).font(type_::BODY).color(t.text)),
+        );
+    }
+    rows = rows.child(
+        bar_button(
+            "operations-undo-discard",
+            "button",
+            "Undo last discard (alt+z)",
+            "Undo last discard",
+            crate::changes::undo_discard,
+            t,
+            accent,
+            false,
+        )
+        .w(220.0),
+    );
+    col()
+        .key("operations-viewport")
+        .role("region")
+        .label("Operations timeline")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .padding(space::S2)
+        .gap(space::S1)
+        .scroll(ScrollSpec::default())
+        .child(rows)
+}
+
+/// Settings panel: theme controls, keybindings link and workspace/session store information.
+fn settings_view(s: &State, t: &tok::Theme, accent: Color) -> El {
+    let mut rows = col()
+        .key("settings-rows")
+        .w_full()
+        .gap(space::S1)
+        .growth(GrowthSpec::default())
+        .child(
+            text(s.theme.status_message())
+                .key("settings-theme-status")
+                .font(type_::SECTION)
+                .color(t.text),
+        )
+        .child(
+            text(format!("Session store: {:?}", s.session_store_status))
+                .key("settings-session-store")
+                .font(type_::BODY)
+                .color(t.text_secondary),
+        )
+        .child(
+            text(format!("Target branch: {}", s.workspace_bar.target_label()))
+                .key("settings-target-branch")
+                .font(type_::BODY)
+                .color(t.text_secondary),
+        );
+    for (key, label, command) in [
+        (
+            "settings-cycle-mode",
+            "Cycle theme mode",
+            "theme.cycle_mode",
+        ),
+        (
+            "settings-next-accent",
+            "Select next accent",
+            "theme.select_accent",
+        ),
+        ("settings-reset-theme", "Reset theme", "theme.reset"),
+        ("settings-keybindings", "Show keybindings", "view.keymap"),
+    ] {
+        rows = rows.child(
+            bar_button(
+                key,
+                "button",
+                label.to_owned(),
+                label.to_owned(),
+                label.to_owned(),
+                move |st: &mut State, tx: &mut Tx| execute(st, tx, command),
+                t,
+                accent,
+                false,
+            )
+            .w(240.0),
+        );
+    }
+    col()
+        .key("settings-viewport")
+        .role("region")
+        .label("Settings")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .padding(space::S2)
+        .gap(space::S1)
+        .scroll(ScrollSpec::default())
+        .child(rows)
 }
 
 fn keymap_view(s: &State, t: &tok::Theme, accent: Color) -> El {
@@ -1001,4 +1988,184 @@ pub fn score_commands<'a>(registry: &'a CommandRegistry, query: &str) -> Vec<Sea
 /// Convenience constructor for a key event used in headless tests.
 pub fn key_event(key: Key, mods: Mods) -> KeyEvent {
     KeyEvent { key, mods }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hallmark_core::{RefName, RepoId, VcsKind, WorktreeId};
+
+    fn core_repo(head: &str, remote: &str) -> Repo {
+        Repo {
+            id: RepoId::new("repo-1"),
+            name: "fixture".to_owned(),
+            root: "/tmp/fixture".to_owned(),
+            kind: VcsKind::Git,
+            remotes: vec![Remote {
+                name: remote.to_owned(),
+                url: "/tmp/origin.git".to_owned(),
+                forge: None,
+            }],
+            head: Some(RefName(format!("refs/heads/{head}"))),
+            colocated: false,
+            worktree: Some(WorktreeId::new("repo-1")),
+        }
+    }
+
+    #[test]
+    fn target_branch_is_derived_from_backend_data_never_hardcoded() {
+        let candidates = vec![
+            "origin/trunk".to_owned(),
+            "upstream/release".to_owned(),
+            "trunk".to_owned(),
+        ];
+        assert_eq!(
+            choose_target_branch(Some("upstream/release"), None, Some("trunk"), &candidates),
+            Some("upstream/release".to_owned())
+        );
+        assert_eq!(
+            choose_target_branch(None, Some("origin/trunk"), Some("trunk"), &candidates),
+            Some("origin/trunk".to_owned())
+        );
+        assert_eq!(
+            choose_target_branch(None, None, Some("trunk"), &candidates),
+            Some("origin/trunk".to_owned())
+        );
+        assert_eq!(
+            choose_target_branch(None, None, Some("other"), &candidates),
+            Some("origin/trunk".to_owned())
+        );
+        assert_eq!(choose_target_branch(None, None, None, &[]), None);
+
+        let repo = core_repo("trunk", "origin");
+        let bar = WorkspaceBarState::from_repo(&repo);
+        assert_eq!(bar.target_branch.as_deref(), Some("trunk"));
+        assert_eq!(bar.remote.as_deref(), Some("origin"));
+        assert_eq!(bar.candidates, vec!["origin/trunk"]);
+        assert_eq!(bar.repo_name, "fixture");
+        assert_eq!(bar.upstream_label(), "0 upstream commits");
+        assert_eq!(bar.target_label(), "trunk");
+    }
+
+    #[test]
+    fn remote_for_target_uses_configured_remotes() {
+        let remotes = core_repo("trunk", "origin").remotes;
+        assert_eq!(remote_for_target("origin/trunk", &remotes), Some("origin"));
+        assert_eq!(remote_for_target("fork/trunk", &remotes), None);
+        assert_eq!(remote_for_target("trunk", &remotes), None);
+    }
+
+    #[test]
+    fn rail_and_workspace_bar_render_with_tooltips_and_labels() {
+        let mut state = State::new(200);
+        state.workspace_bar.target_branch = Some("origin/trunk".to_owned());
+        state.workspace_bar.candidates = vec!["origin/trunk".to_owned()];
+        state.workspace_bar.upstream_commits = 2;
+        state.workspace_bar.local_commits = 1;
+        let mut rt = headless_runtime(state);
+        settle_frames(&mut rt);
+
+        for key in [
+            "shell-sidebar",
+            "nav-changes",
+            "nav-review",
+            "nav-history",
+            "nav-worktrees",
+            "nav-agent",
+            "nav-operations",
+            "nav-keymap",
+            "nav-settings",
+            "workspace-top-bar",
+            "top-target-branch",
+            "top-upstream-pill",
+            "top-update-button",
+            "top-repo-switcher",
+            "top-new-session",
+            "header-palette-button",
+        ] {
+            assert!(rt.find(key).is_some(), "missing element key {key:?}");
+        }
+        for (role, label) in [
+            ("navigation", "Main navigation"),
+            ("button", "Workspace"),
+            ("button", "Reviews / Inbox"),
+            ("button", "Agent sessions"),
+            ("button", "Operations Timeline"),
+            ("button", "Settings"),
+            ("combobox", "Target branch: origin/trunk"),
+            ("button", "2 upstream commits"),
+            ("button", "New branch / session"),
+        ] {
+            rt.find_by_role(role, label)
+                .unwrap_or_else(|e| panic!("missing {role} {label:?}: {e}"));
+        }
+        let tree = rt.accessibility_json().to_string();
+        for help in [
+            "Workspace — Changes and staging (mod+1)",
+            "Operations timeline and undo history (mod+alt+t)",
+            "Choose the target branch for upstream commits",
+            "Fetch from",
+            "Create a new branch lane session",
+        ] {
+            assert!(tree.contains(help), "element tree missing tooltip {help:?}");
+        }
+    }
+
+    #[test]
+    fn rail_keyboard_activation_and_menus_change_state() {
+        let mut rt = headless_runtime(State::new(200));
+        settle_frames(&mut rt);
+        rt.focus_by_role("button", "History");
+        rt.key(key_event(Key::Enter, Mods::NONE));
+        settle_frames(&mut rt);
+        assert_eq!(rt.state.view, ViewId::History);
+        assert_eq!(rt.state.rail_panel, None);
+
+        rt.focus_by_role("button", "Operations Timeline");
+        rt.key(key_event(Key::Text(" ".to_owned()), Mods::NONE));
+        settle_frames(&mut rt);
+        assert_eq!(rt.state.rail_panel, Some(RailPanel::Operations));
+        assert!(rt.find("operations-viewport").is_some());
+
+        rt.focus_by_role("button", "Settings");
+        rt.key(key_event(Key::Enter, Mods::NONE));
+        settle_frames(&mut rt);
+        assert_eq!(rt.state.rail_panel, Some(RailPanel::Settings));
+        assert!(rt.find("settings-viewport").is_some());
+
+        rt.click("nav-changes");
+        settle_frames(&mut rt);
+        assert_eq!(rt.state.view, ViewId::Changes);
+        assert_eq!(rt.state.rail_panel, None);
+    }
+
+    #[test]
+    fn workspace_commands_have_no_key_conflicts_and_are_accessible() {
+        let registry = CommandRegistry::new(default_commands()).expect("built-in commands");
+        assert!(registry.conflicts(KeyPlatform::Linux).is_empty());
+        assert!(registry.conflicts(KeyPlatform::Mac).is_empty());
+        assert!(registry.conflicts(KeyPlatform::Windows).is_empty());
+        for id in [
+            "view.changes",
+            "view.review",
+            "view.history",
+            "view.worktrees",
+            "view.keymap",
+            "workspace.agent_sessions",
+            "workspace.operations",
+            "workspace.settings",
+            "workspace.target_branch",
+            "workspace.fetch",
+            "workspace.update",
+            "workspace.repo_switcher",
+        ] {
+            assert!(registry.get(id).is_some(), "missing command {id:?}");
+        }
+    }
+
+    fn settle_frames(rt: &mut rune::Runtime<State>) {
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+        }
+    }
 }

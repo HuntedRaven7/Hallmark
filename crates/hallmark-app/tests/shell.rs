@@ -153,29 +153,45 @@ fn scripted_keyboard_navigation_moves_visible_focus() {
     assert_eq!(rt.presented_focus_key(), None);
 
     let mut seen = Vec::new();
-    for _ in 0..7 {
+    for _ in 0..14 {
         send_key(&mut rt, Key::Tab, Mods::NONE);
         seen.push(rt.presented_focus_key().unwrap_or_default().to_owned());
     }
-    assert_eq!(seen[0], "tabs-new-button");
-    assert_eq!(seen[1], "header-palette-button");
-    assert_eq!(seen[2], "nav-changes");
-    assert_eq!(seen[3], "nav-review");
-    assert_eq!(seen[4], "nav-history");
-    assert_eq!(seen[5], "nav-worktrees");
-    assert_eq!(seen[6], "nav-keymap");
+    assert_eq!(
+        seen,
+        vec![
+            "tabs-new-button",
+            "header-palette-button",
+            "top-target-branch",
+            "top-upstream-pill",
+            "top-repo-switcher",
+            "top-new-session",
+            "nav-changes",
+            "nav-review",
+            "nav-history",
+            "nav-worktrees",
+            "nav-keymap",
+            "nav-agent",
+            "nav-operations",
+            "nav-settings",
+        ]
+    );
     assert!(
         rt.state.status.starts_with("Focus: "),
         "{}",
         rt.state.status
     );
 
-    // Tab clamps at the last stop; Shift+Tab steps back to the previous navigation button.
+    // Tab clamps at the last stop; Shift+Tab steps back to the previous rail button.
     send_key(&mut rt, Key::Tab, Mods::SHIFT);
-    assert_eq!(rt.presented_focus_key(), Some("nav-worktrees"));
-    // Focus ring is visible on the focused nav button.
+    assert_eq!(rt.presented_focus_key(), Some("nav-operations"));
+    // Focus ring is visible on the focused rail button.
     let tree = rt.accessibility_json().to_string();
-    assert!(tree.contains("nav-keymap"), "tree: {tree}");
+    assert!(tree.contains("nav-settings"), "tree: {tree}");
+    assert!(
+        tree.contains("Operations timeline and undo history (mod+alt+t)"),
+        "rail tooltip missing: {tree}"
+    );
 }
 
 #[test]
