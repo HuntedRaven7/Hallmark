@@ -285,7 +285,7 @@ fn m7_focus_pane_streams_huge_diffs_automatically() {
     let scrolled = script_capture(
         builder,
         "huge-scroll",
-        script("m7_focus_huge_scroll.json"),
+        &script("m7_focus_huge_scroll.json"),
         60,
     );
     assert_capture(&scrolled);
