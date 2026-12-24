@@ -14,7 +14,7 @@ use hallmark_review::risk::{Anchor as RiskAnchor, RepoState, RiskConfig, RiskRep
 use hallmark_review::verify::{
     CommandOutcome, Verification, VerificationStatus, VerificationStore, VerifyConfig, VerifyTarget,
 };
-use rune::tok::{self, space, type_};
+use rune::tok::{space, type_};
 use rune::{Chord, ChordKey, ChordMod, Color, Cx, El, Tx, col, el, row, text};
 
 use crate::State;
@@ -22,6 +22,7 @@ use crate::changes::{RepoAction, RepoSnapshot};
 use crate::command::Command;
 use crate::diff_view::{self, Annotation, AnnotationKind, DiffRow, DiffViewerState, LineAnchor};
 use crate::shell::ViewId;
+use crate::theme;
 
 /// One outgoing commit shown in the pre-push summary.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -586,10 +587,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if !s.pre_push.loaded {
         return diff_view::view(s, cx);
     }
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
-    let green = tok::accent(3, true);
-    let red = tok::accent(0, true);
+    let p = s.theme.paint();
     let review = &s.pre_push;
     let decision = review.push_decision();
 
@@ -602,8 +600,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.header_bg)
+        .border(1.0, p.separator)
         .child(
             text(format!(
                 "{} → {}  ↑{} ↓{}",
@@ -614,7 +612,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             ))
             .key("review-ahead-behind")
             .font(type_::LABEL)
-            .color(t.text)
+            .color(p.text)
             .truncate_fade(),
         )
         .child(
@@ -624,7 +622,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             ))
             .key("review-commit-count")
             .font(type_::MONO_CAPTION)
-            .color(accent)
+            .color(p.accent)
             .truncate_fade(),
         )
         .child(el().grow(1.0).min_w(0.0))
@@ -634,13 +632,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .font(type_::MONO_CAPTION)
                 .truncate_fade()
                 .color(if review.verify_status().contains("passed") {
-                    green
+                    p.ci_success
                 } else if review.verify_status().contains("FAILED")
                     || review.verify_status().contains("error")
                 {
-                    red
+                    p.ci_failure
                 } else {
-                    tok::accent(4, true)
+                    p.ci_pending
                 }),
         );
 
@@ -653,19 +651,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator);
+        .fill(p.card)
+        .border(1.0, p.separator);
     let mut commits = commits.child(
         text("Outgoing:")
             .font(type_::MONO_CAPTION)
-            .color(t.text_secondary),
+            .color(p.text_secondary),
     );
     if review.outgoing_commits.is_empty() {
         commits = commits.child(
             text("none")
                 .key("review-commit-row-empty")
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         );
     }
     for (i, commit) in review.outgoing_commits.iter().take(3).enumerate() {
@@ -677,7 +675,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             ))
             .key(format!("review-commit-row-{i}"))
             .font(type_::MONO_CAPTION)
-            .color(t.text)
+            .color(p.text)
             .truncate_fade(),
         );
     }
@@ -695,18 +693,21 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .unwrap_or(0);
 
     let button = |key: &'static str, label: &'static str, run: fn(&mut State, &mut Tx)| -> El {
-        row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .h(22.0)
-            .px(space::S2)
-            .center_y()
-            .radius(tok::radius::SM)
-            .fill(t.control_off)
-            .border(1.0, t.card_border)
-            .child(text(label).font(type_::MONO_CAPTION).color(t.text))
-            .on_press(run)
+        theme::focus_ring(
+            row()
+                .key(key)
+                .role("button")
+                .label(label)
+                .h(22.0)
+                .px(space::S2)
+                .center_y()
+                .radius(p.radius_sm)
+                .fill(p.control)
+                .border(1.0, p.card_border)
+                .child(text(label).font(type_::MONO_CAPTION).color(p.text))
+                .on_press(run),
+            &p,
+        )
     };
 
     let controls = row()
@@ -718,8 +719,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.card)
+        .border(1.0, p.separator)
         .child(
             text(format!(
                 "Hunk {}/{} · {} · {} flag(s)",
@@ -738,7 +739,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             ))
             .key("review-hunk-status")
             .font(type_::MONO_CAPTION)
-            .color(if reviewed_mark { green } else { t.text }),
+            .color(if reviewed_mark {
+                p.review_approved
+            } else {
+                p.text
+            }),
         )
         .child(
             text(format!(
@@ -748,7 +753,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             ))
             .key("review-reviewed-count")
             .font(type_::MONO_CAPTION)
-            .color(t.text_secondary),
+            .color(p.text_secondary),
         )
         .child(button(
             "review-mark-reviewed",
@@ -757,7 +762,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         ))
         .child(button("review-run-verify", "Run verify", run_verify))
         .child(el().grow(1.0))
-        .child(
+        .child(theme::focus_ring(
             row()
                 .key("review-push-button")
                 .role("button")
@@ -766,29 +771,30 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .h(22.0)
                 .px(space::S2)
                 .center_y()
-                .radius(tok::radius::SM)
+                .radius(p.radius_sm)
                 .fill(if decision.kind == PushDecisionKind::Blocked {
-                    t.control_off
+                    p.control
                 } else {
-                    accent.alpha(0.24)
+                    p.accent_bg
                 })
                 .border(
                     1.0,
                     if decision.kind == PushDecisionKind::Blocked {
-                        t.separator
+                        p.separator
                     } else {
-                        accent.alpha(0.7)
+                        p.accent_selection_border
                     },
                 )
                 .child(text(decision.kind.label()).font(type_::MONO_CAPTION).color(
                     if decision.kind == PushDecisionKind::Blocked {
-                        t.text_secondary
+                        p.text_disabled
                     } else {
-                        t.text
+                        p.text_on_accent
                     },
                 ))
                 .on_press(push),
-        );
+            &p,
+        ));
 
     let mut chips = row()
         .key("review-hunk-marks")
@@ -799,8 +805,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator);
+        .fill(p.card)
+        .border(1.0, p.separator);
     for (index, (path, hunk_index, _)) in review.hunks().iter().take(8).enumerate() {
         let done = review.is_reviewed(path, *hunk_index);
         let active = index == review.selected_hunk;
@@ -817,17 +823,28 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .h(18.0)
                 .px(space::S2)
                 .center_y()
-                .radius(tok::radius::SM)
+                .radius(p.radius_sm)
                 .fill(if active {
-                    accent.alpha(0.30)
+                    p.accent_selection_bg
                 } else {
                     Color::TRANSPARENT
                 })
-                .border(1.0, t.separator)
+                .border(
+                    1.0,
+                    if active {
+                        p.accent_selection_border
+                    } else {
+                        p.separator
+                    },
+                )
                 .child(
                     text(format!("H{} {}", index + 1, if done { "✓" } else { "○" }))
                         .font(type_::MONO_CAPTION)
-                        .color(if done { green } else { t.text_secondary }),
+                        .color(if done {
+                            p.review_approved
+                        } else {
+                            p.text_secondary
+                        }),
                 )
                 .on_press(move |st: &mut State, _: &mut Tx| on_select_hunk(st, index)),
         );
@@ -860,16 +877,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.card)
+        .border(1.0, p.separator)
         .child(
             text(flag_summary)
                 .key("review-risk-status")
                 .font(type_::MONO_CAPTION)
                 .color(if flags.is_empty() {
-                    green
+                    p.success
                 } else {
-                    tok::accent(4, true)
+                    p.risk_medium
                 })
                 .truncate_fade(),
         )
@@ -879,9 +896,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .key("review-push-status")
                 .font(type_::MONO_CAPTION)
                 .color(if decision.kind == PushDecisionKind::Blocked {
-                    red
+                    p.danger
                 } else {
-                    t.text_secondary
+                    p.text_secondary
                 })
                 .truncate_fade(),
         );

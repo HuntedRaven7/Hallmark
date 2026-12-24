@@ -24,13 +24,14 @@ use hallmark_jj::{
 };
 use hallmark_review::risk::RepoState;
 use hallmark_review::verify::VerificationStore;
-use rune::tok::{self, space, type_};
+use rune::tok::{space, type_};
 use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
 
 use crate::State;
 use crate::changes::{self, ChangeSection, RepoEvent, RepoSnapshot};
 use crate::command::CommandId;
 use crate::diff_view;
+use crate::theme;
 
 /// Plain-language repository metadata read from [`JjBackend`] off the frame loop.
 #[derive(Clone, Debug, Default)]
@@ -492,26 +493,27 @@ pub fn on_select_row(s: &mut State, entry_index: usize) {
 /// Renders the jj working-copy view: plain auto-snapshot notice, capability-adapted file list,
 /// stage-like split/restore actions, bookmarks and op-log undo, plus the shared diff pane.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
+    let p = s.theme.paint();
     let caps = s.jj_view.capabilities.or(s.changes.capabilities);
     let section = section_label(caps.as_ref());
     let notice = "jj automatically snapshots your working tree into @ — there is no staging area";
 
     let button = |key: &'static str, label: &'static str, run: fn(&mut State, &mut Tx)| -> El {
-        row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .focusable(true)
-            .h(22.0)
-            .px(space::S2)
-            .center_y()
-            .radius(tok::radius::SM)
-            .fill(t.control_off)
-            .border(1.0, t.card_border)
-            .child(text(label).font(type_::MONO_CAPTION).color(t.text))
-            .on_press(run)
+        theme::focus_ring(
+            row()
+                .key(key)
+                .role("button")
+                .label(label)
+                .h(22.0)
+                .px(space::S2)
+                .center_y()
+                .radius(p.radius_sm)
+                .fill(p.control)
+                .border(1.0, p.card_border)
+                .child(text(label).font(type_::MONO_CAPTION).color(p.text))
+                .on_press(run),
+            &p,
+        )
     };
 
     let snapshot_banner = row()
@@ -523,13 +525,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(tok::accent(2, true).alpha(0.12))
-        .border(1.0, t.separator)
+        .fill(p.accent_subtle)
+        .border(1.0, p.accent_selection_border)
         .child(
             text(notice)
                 .key("jj-snapshot-notice-text")
                 .font(type_::MONO_CAPTION)
-                .color(t.text)
+                .color(p.text)
                 .truncate_fade(),
         )
         .child(el().grow(1.0).min_w(0.0))
@@ -551,25 +553,25 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .w_full()
                 .padding(space::S2)
                 .gap(space::S1)
-                .fill(t.card)
-                .border(1.0, t.separator)
+                .fill(p.card)
+                .border(1.0, p.separator)
                 .child(
                     text("jj snapshots every file edit into the working-copy change (@) automatically. @ is shown against its parent; there is no staging index or staged section.")
                         .key("jj-help-snapshot")
                         .font(type_::MONO_CAPTION)
-                        .color(t.text),
+                        .color(p.text),
                 )
                 .child(
                     text("To set aside part of @, split the selected file, hunk or line into its own change — the rest stays in @. Restore returns a file to its parent; the operation log undoes almost any action.")
                         .key("jj-help-split")
                         .font(type_::MONO_CAPTION)
-                        .color(t.text_secondary),
+                        .color(p.text_secondary),
                 )
                 .child(
                     text("Bookmarks replace Git branches. Hallmark never creates .jj/ without your consent.")
                         .key("jj-help-bookmarks")
                         .font(type_::MONO_CAPTION)
-                        .color(t.text_secondary),
+                        .color(p.text_secondary),
                 ),
         );
     }
@@ -590,8 +592,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.header_bg)
+        .border(1.0, p.separator)
         .child(button("jj-split-file", "Split file", split_file))
         .child(button("jj-split-hunk", "Split hunk", split_hunk))
         .child(button("jj-split-line", "Split line", split_line))
@@ -607,7 +609,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             text(summary)
                 .key("jj-change-summary")
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         );
 
     let bookmark_text = if s.jj_view.meta.bookmark_view.local.is_empty() {
@@ -636,13 +638,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.card)
+        .border(1.0, p.separator)
         .child(
             text(bookmark_text)
                 .key("jj-bookmarks")
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary)
+                .color(p.text_secondary)
                 .truncate_fade(),
         )
         .child(el().grow(1.0).min_w(0.0))
@@ -650,7 +652,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             text(undo_text)
                 .key("jj-undo-entry")
                 .font(type_::MONO_CAPTION)
-                .color(accent)
+                .color(p.accent)
                 .truncate_fade(),
         );
 
@@ -663,18 +665,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.control_off)
-        .border(1.0, t.separator)
+        .fill(p.control)
+        .border(1.0, p.separator)
         .child(
             text(section)
                 .key("jj-section-label")
                 .font(type_::LABEL)
-                .color(t.text),
+                .color(p.text),
         )
         .child(
             text(format!("{file_count} file(s)"))
                 .font(type_::MONO_CAPTION)
-                .color(accent),
+                .color(p.accent),
         );
 
     let list = col()
@@ -715,9 +717,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         })
         .unwrap_or_else(|| "Working copy @ matches its parent — no changes".to_owned());
     let notice_color = if s.jj_view.last_error.is_some() || s.changes.active_notice().is_some() {
-        tok::accent(4, true)
+        p.warning
     } else {
-        t.text_secondary
+        p.text_secondary
     };
     let hint = if s.jj_view.pending_restore.is_some() {
         "Confirm: alt+y / alt+n"
@@ -730,8 +732,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h(22.0)
         .px(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.card)
+        .border(1.0, p.separator)
         .child(
             text(notice_text.as_str())
                 .key("jj-notice-text")
@@ -740,7 +742,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .truncate_fade(),
         )
         .child(el().grow(1.0).min_w(0.0))
-        .child(text(hint).font(type_::MONO_CAPTION).color(accent));
+        .child(text(hint).font(type_::MONO_CAPTION).color(p.accent));
 
     body = body
         .child(controls)
@@ -771,8 +773,7 @@ fn visible_entry(s: &State, row_index: usize) -> Option<usize> {
 }
 
 fn render_file_row(s: &State, row_index: usize) -> El {
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
+    let p = s.theme.paint();
     let Some(entry_index) = visible_entry(s, row_index) else {
         return row().h(changes::LIST_ROW_HEIGHT);
     };
@@ -781,51 +782,57 @@ fn render_file_row(s: &State, row_index: usize) -> El {
     };
     let selected = s.changes.selected == entry_index;
     let badge_color = match entry.status {
-        FileStatus::Added | FileStatus::Copied => tok::accent(3, true),
-        FileStatus::Deleted | FileStatus::Conflicted => tok::accent(0, true),
-        FileStatus::Renamed | FileStatus::Untracked => tok::accent(4, true),
-        _ => accent,
+        FileStatus::Added | FileStatus::Copied => p.success,
+        FileStatus::Deleted | FileStatus::Conflicted => p.danger,
+        FileStatus::Renamed | FileStatus::Untracked => p.warning,
+        _ => p.accent,
     };
-    let mut r = row()
-        .role("option")
-        .label(format!("{} {}", entry.status_label(), entry.path))
-        .checked(selected)
-        .focusable(true)
-        .h(changes::LIST_ROW_HEIGHT)
-        .w_full()
-        .px(space::S2)
-        .gap(space::S2)
-        .items_center()
-        .fill(if selected {
-            accent.alpha(0.20)
-        } else {
-            Color::TRANSPARENT
-        })
-        .on_press(move |st: &mut State, _: &mut Tx| on_select_row(st, entry_index))
-        .child(
-            text(entry.status_label())
-                .key(format!("jj-status-{entry_index}"))
-                .font(type_::MONO_CAPTION)
-                .color(badge_color),
-        )
-        .child(
-            text(entry.path.as_str())
-                .key(format!("jj-file-{entry_index}"))
-                .font(type_::BODY)
-                .color(t.text)
-                .truncate_fade(),
-        );
+    let mut r = theme::focus_ring(
+        row()
+            .role("option")
+            .label(format!("{} {}", entry.status_label(), entry.path))
+            .checked(selected)
+            .h(changes::LIST_ROW_HEIGHT)
+            .w_full()
+            .px(space::S2)
+            .gap(space::S2)
+            .items_center()
+            .fill(if selected {
+                p.accent_selection_bg
+            } else {
+                Color::TRANSPARENT
+            })
+            .border(
+                1.0,
+                if selected {
+                    p.accent_selection_border
+                } else {
+                    Color::TRANSPARENT
+                },
+            )
+            .on_press(move |st: &mut State, _: &mut Tx| on_select_row(st, entry_index))
+            .child(
+                text(entry.status_label())
+                    .key(format!("jj-status-{entry_index}"))
+                    .font(type_::MONO_CAPTION)
+                    .color(badge_color),
+            )
+            .child(
+                text(entry.path.as_str())
+                    .key(format!("jj-file-{entry_index}"))
+                    .font(type_::BODY)
+                    .color(p.text)
+                    .truncate_fade(),
+            ),
+        &p,
+    );
     if entry.binary {
-        r = r.child(
-            text("binary")
-                .font(type_::MONO_CAPTION)
-                .color(tok::accent(4, true)),
-        );
+        r = r.child(text("binary").font(type_::MONO_CAPTION).color(p.warning));
     }
     r.child(el().grow(1.0)).child(
         text(format!("+{} -{}", entry.additions, entry.deletions))
             .font(type_::MONO_CAPTION)
-            .color(t.text_secondary),
+            .color(p.text_secondary),
     )
 }
 

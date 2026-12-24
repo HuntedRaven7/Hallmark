@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rune::{Chord, ChordKey, ChordMod, Color, Tx, Waker};
+use rune::{Chord, ChordKey, ChordMod, Color, El, Tx, Waker};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use crate::State;
@@ -456,12 +456,98 @@ impl FontStack {
             ],
         }
     }
+
+    /// Renders the stack as a CSS font-family list for `AppSpec::families`.
+    #[must_use]
+    pub fn css(&self) -> String {
+        let quote = |name: &str| {
+            if name.contains(char::is_whitespace) {
+                format!("\"{name}\"")
+            } else {
+                name.to_owned()
+            }
+        };
+        std::iter::once(&self.primary)
+            .chain(&self.fallbacks)
+            .map(|name| quote(name))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// Static CSS family lists matching [`FontStack::default`] and [`FontStack::mono`], used by
+/// `AppSpec::families` (which requires `&'static str`).
+pub const FONT_SANS_CSS: &str =
+    "Ubuntu, Inter, \"Noto Sans\", \"Segoe UI\", \"Helvetica Neue\", \"DejaVu Sans\", sans-serif";
+pub const FONT_MONO_CSS: &str = "\"Ubuntu Mono\", \"IBM Plex Mono\", \"SF Mono\", \"Cascadia Mono\", Consolas, \"DejaVu Sans Mono\", monospace";
+
+/// Conversion from a serde-safe token value to its paint-time Rune value.
+trait PaintValue {
+    type Output;
+
+    fn paint_value(&self) -> Self::Output;
+}
+
+impl PaintValue for ThemeColor {
+    type Output = Color;
+
+    fn paint_value(&self) -> Color {
+        self.to_rune()
+    }
+}
+
+impl PaintValue for f32 {
+    type Output = f32;
+
+    fn paint_value(&self) -> f32 {
+        *self
+    }
+}
+
+impl PaintValue for FontStack {
+    type Output = FontStack;
+
+    fn paint_value(&self) -> FontStack {
+        self.clone()
+    }
+}
+
+/// Conversion from a paint-time value back to its serde-safe token value (used by coverage tests).
+trait ToTokenValue {
+    type Output;
+
+    fn to_token_value(&self) -> Self::Output;
+}
+
+impl ToTokenValue for Color {
+    type Output = ThemeColor;
+
+    fn to_token_value(&self) -> ThemeColor {
+        ThemeColor::from_rune(*self)
+    }
+}
+
+impl ToTokenValue for f32 {
+    type Output = f32;
+
+    fn to_token_value(&self) -> f32 {
+        *self
+    }
+}
+
+impl ToTokenValue for FontStack {
+    type Output = FontStack;
+
+    fn to_token_value(&self) -> FontStack {
+        self.clone()
+    }
 }
 
 /// Generates the flat [`ThemeTokens`] struct, its all-optional [`ThemeTokensOverride`]
-/// counterpart, override application, and the field-name list used by lint/token coverage.
+/// counterpart, the matching paint-time [`PaintTokens`] view, override application, and the
+/// field-name list used by lint/token coverage.
 macro_rules! theme_tokens {
-    ($(($field:ident, $ty:ty)),* $(,)?) => {
+    ($(($field:ident, $ty:ty, $paint_ty:ty)),* $(,)?) => {
         /// Flat, serde-safe token vocabulary for every Hallmark UI surface (ADR 0007).
         #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
         #[serde(default, deny_unknown_fields)]
@@ -476,7 +562,25 @@ macro_rules! theme_tokens {
             $(pub $field: Option<$ty>,)*
         }
 
+        /// Paint-time view of [`ThemeTokens`] with identical field names, where every
+        /// [`ThemeColor`] has been converted to a `rune::Color` via [`ThemeColor::to_rune`].
+        ///
+        /// UI modules read from this bridge (obtained from `state.theme.paint()`), so a runtime
+        /// theme switch repaints every surface without calling `rune::tok` directly.
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct PaintTokens {
+            $(pub $field: $paint_ty,)*
+        }
+
         impl ThemeTokens {
+            /// Converts every token into its paint-time value.
+            #[must_use]
+            pub fn paint(&self) -> PaintTokens {
+                PaintTokens {
+                    $($field: PaintValue::paint_value(&self.$field),)*
+                }
+            }
+
             /// Applies a partial override over these tokens.
             #[must_use]
             pub fn apply_override(&self, override_: &ThemeTokensOverride) -> Self {
@@ -491,118 +595,146 @@ macro_rules! theme_tokens {
                 &[$(stringify!($field)),*]
             }
         }
+
+        impl PaintTokens {
+            /// Recovers the serde-safe token values (used by coverage tests).
+            #[must_use]
+            pub fn to_theme_tokens(&self) -> ThemeTokens {
+                ThemeTokens {
+                    $($field: ToTokenValue::to_token_value(&self.$field),)*
+                }
+            }
+
+            /// Every `PaintTokens` field name (identical to [`ThemeTokens::field_names`]).
+            #[must_use]
+            pub const fn field_names() -> &'static [&'static str] {
+                &[$(stringify!($field)),*]
+            }
+        }
     };
 }
 
 theme_tokens![
     // Surfaces
-    (bg, ThemeColor),
-    (header_bg, ThemeColor),
-    (sidebar_bg, ThemeColor),
-    (card, ThemeColor),
-    (card_hover, ThemeColor),
-    (card_active, ThemeColor),
-    (control, ThemeColor),
-    (control_hover, ThemeColor),
-    (control_press, ThemeColor),
-    (input_bg, ThemeColor),
-    (overlay_bg, ThemeColor),
-    (scrim, ThemeColor),
+    (bg, ThemeColor, Color),
+    (header_bg, ThemeColor, Color),
+    (sidebar_bg, ThemeColor, Color),
+    (card, ThemeColor, Color),
+    (card_hover, ThemeColor, Color),
+    (card_active, ThemeColor, Color),
+    (control, ThemeColor, Color),
+    (control_hover, ThemeColor, Color),
+    (control_press, ThemeColor, Color),
+    (input_bg, ThemeColor, Color),
+    (overlay_bg, ThemeColor, Color),
+    (scrim, ThemeColor, Color),
     // Text
-    (text, ThemeColor),
-    (text_secondary, ThemeColor),
-    (text_disabled, ThemeColor),
-    (text_on_accent, ThemeColor),
-    (text_selected, ThemeColor),
-    (header_text, ThemeColor),
-    (header_text_secondary, ThemeColor),
+    (text, ThemeColor, Color),
+    (text_secondary, ThemeColor, Color),
+    (text_disabled, ThemeColor, Color),
+    (text_on_accent, ThemeColor, Color),
+    (text_selected, ThemeColor, Color),
+    (header_text, ThemeColor, Color),
+    (header_text_secondary, ThemeColor, Color),
     // Borders
-    (border, ThemeColor),
-    (card_border, ThemeColor),
-    (separator, ThemeColor),
-    (border_strong, ThemeColor),
+    (border, ThemeColor, Color),
+    (card_border, ThemeColor, Color),
+    (separator, ThemeColor, Color),
+    (border_strong, ThemeColor, Color),
     // Accents
-    (accent, ThemeColor),
-    (accent_bg, ThemeColor),
-    (accent_hover, ThemeColor),
-    (accent_subtle, ThemeColor),
-    (accent_selection_bg, ThemeColor),
-    (accent_selection_border, ThemeColor),
-    (header_accent, ThemeColor),
-    (secondary_accent, ThemeColor),
-    (secondary_accent_bg, ThemeColor),
+    (accent, ThemeColor, Color),
+    (accent_bg, ThemeColor, Color),
+    (accent_hover, ThemeColor, Color),
+    (accent_subtle, ThemeColor, Color),
+    (accent_selection_bg, ThemeColor, Color),
+    (accent_selection_border, ThemeColor, Color),
+    (header_accent, ThemeColor, Color),
+    (secondary_accent, ThemeColor, Color),
+    (secondary_accent_bg, ThemeColor, Color),
     // Semantic review
-    (success, ThemeColor),
-    (success_bg, ThemeColor),
-    (warning, ThemeColor),
-    (warning_bg, ThemeColor),
-    (danger, ThemeColor),
-    (danger_bg, ThemeColor),
-    (info, ThemeColor),
-    (info_bg, ThemeColor),
+    (success, ThemeColor, Color),
+    (success_bg, ThemeColor, Color),
+    (warning, ThemeColor, Color),
+    (warning_bg, ThemeColor, Color),
+    (danger, ThemeColor, Color),
+    (danger_bg, ThemeColor, Color),
+    (info, ThemeColor, Color),
+    (info_bg, ThemeColor, Color),
     // Diff
-    (diff_add_bg, ThemeColor),
-    (diff_add_text, ThemeColor),
-    (diff_add_word_bg, ThemeColor),
-    (diff_remove_bg, ThemeColor),
-    (diff_remove_text, ThemeColor),
-    (diff_remove_word_bg, ThemeColor),
-    (diff_context_bg, ThemeColor),
-    (diff_context_text, ThemeColor),
-    (diff_hunk_header_bg, ThemeColor),
-    (diff_hunk_header_text, ThemeColor),
+    (diff_add_bg, ThemeColor, Color),
+    (diff_add_text, ThemeColor, Color),
+    (diff_add_word_bg, ThemeColor, Color),
+    (diff_remove_bg, ThemeColor, Color),
+    (diff_remove_text, ThemeColor, Color),
+    (diff_remove_word_bg, ThemeColor, Color),
+    (diff_context_bg, ThemeColor, Color),
+    (diff_context_text, ThemeColor, Color),
+    (diff_hunk_header_bg, ThemeColor, Color),
+    (diff_hunk_header_text, ThemeColor, Color),
     // Risk severity
-    (risk_low, ThemeColor),
-    (risk_low_bg, ThemeColor),
-    (risk_medium, ThemeColor),
-    (risk_medium_bg, ThemeColor),
-    (risk_high, ThemeColor),
-    (risk_high_bg, ThemeColor),
-    (risk_critical, ThemeColor),
-    (risk_critical_bg, ThemeColor),
+    (risk_low, ThemeColor, Color),
+    (risk_low_bg, ThemeColor, Color),
+    (risk_medium, ThemeColor, Color),
+    (risk_medium_bg, ThemeColor, Color),
+    (risk_high, ThemeColor, Color),
+    (risk_high_bg, ThemeColor, Color),
+    (risk_critical, ThemeColor, Color),
+    (risk_critical_bg, ThemeColor, Color),
     // CI states
-    (ci_success, ThemeColor),
-    (ci_failure, ThemeColor),
-    (ci_running, ThemeColor),
-    (ci_pending, ThemeColor),
-    (ci_cancelled, ThemeColor),
-    (ci_neutral, ThemeColor),
+    (ci_success, ThemeColor, Color),
+    (ci_failure, ThemeColor, Color),
+    (ci_running, ThemeColor, Color),
+    (ci_pending, ThemeColor, Color),
+    (ci_cancelled, ThemeColor, Color),
+    (ci_neutral, ThemeColor, Color),
     // Review states
-    (review_approved, ThemeColor),
-    (review_changes_requested, ThemeColor),
-    (review_commented, ThemeColor),
-    (review_draft, ThemeColor),
+    (review_approved, ThemeColor, Color),
+    (review_changes_requested, ThemeColor, Color),
+    (review_commented, ThemeColor, Color),
+    (review_draft, ThemeColor, Color),
     // Focus ring
-    (focus_ring, ThemeColor),
-    (focus_ring_width, f32),
-    (focus_ring_offset, f32),
+    (focus_ring, ThemeColor, Color),
+    (focus_ring_width, f32, f32),
+    (focus_ring_offset, f32, f32),
     // Radii
-    (radius_sm, f32),
-    (radius_md, f32),
-    (radius_lg, f32),
+    (radius_sm, f32, f32),
+    (radius_md, f32, f32),
+    (radius_lg, f32, f32),
     // Elevation
-    (shadow, ThemeColor),
-    (shadow_soft, ThemeColor),
-    (elevation_offset, f32),
-    (elevation_blur, f32),
+    (shadow, ThemeColor, Color),
+    (shadow_soft, ThemeColor, Color),
+    (elevation_offset, f32, f32),
+    (elevation_blur, f32, f32),
     // Typography
-    (font_sans, FontStack),
-    (font_mono, FontStack),
-    (font_size_body, f32),
-    (font_size_label, f32),
-    (font_size_caption, f32),
-    (font_size_title, f32),
-    (font_line_height, f32),
+    (font_sans, FontStack, FontStack),
+    (font_mono, FontStack, FontStack),
+    (font_size_body, f32, f32),
+    (font_size_label, f32, f32),
+    (font_size_caption, f32, f32),
+    (font_size_title, f32, f32),
+    (font_line_height, f32, f32),
     // Syntax
-    (syntax_keyword, ThemeColor),
-    (syntax_string, ThemeColor),
-    (syntax_comment, ThemeColor),
-    (syntax_number, ThemeColor),
-    (syntax_type, ThemeColor),
-    (syntax_function, ThemeColor),
-    (syntax_attribute, ThemeColor),
-    (syntax_punctuation, ThemeColor),
+    (syntax_keyword, ThemeColor, Color),
+    (syntax_string, ThemeColor, Color),
+    (syntax_comment, ThemeColor, Color),
+    (syntax_number, ThemeColor, Color),
+    (syntax_type, ThemeColor, Color),
+    (syntax_function, ThemeColor, Color),
+    (syntax_attribute, ThemeColor, Color),
+    (syntax_punctuation, ThemeColor, Color),
 ];
+
+/// Applies the single Yaru-style focus border ring from the active tokens (always visible).
+#[must_use]
+pub fn focus_ring(el: El, tokens: &PaintTokens) -> El {
+    el.focusable(true)
+        .focus_ring(
+            tokens.focus_ring_width,
+            tokens.focus_ring_offset,
+            tokens.focus_ring,
+        )
+        .focus_ring_always()
+}
 
 /// One named foreground/background minimum-ratio check.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2429,6 +2561,12 @@ impl ThemeState {
     #[must_use]
     pub fn tokens(&self) -> ThemeTokens {
         self.theme().tokens
+    }
+
+    /// Active paint-time tokens for the current frame (colors as `rune::Color`).
+    #[must_use]
+    pub fn paint(&self) -> PaintTokens {
+        self.tokens().paint()
     }
 
     /// Monotonic generation counter incremented whenever the resolved theme changes.

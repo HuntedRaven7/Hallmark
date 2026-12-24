@@ -19,14 +19,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent_review::AgentReviewState;
 use crate::contrast::{ApprovalState, CiState, IndicatorCue, approval_cue, ci_cue};
-use crate::theme::{ThemeColor, ThemeTokens};
+use crate::theme::PaintTokens;
 
 /// Skip reason shown when a forge does not expose CI check logs.
 pub const SKIP_NO_CI_LOGS: &str = "check log unavailable (forge lacks ci_logs)";
 /// Skip reason shown when a forge does not expose grouped review threads.
 pub const SKIP_NO_REVIEW_THREADS: &str = "review thread unavailable (forge lacks review_threads)";
 
-/// Tone of a compact status badge on a session tab, resolved through [`ThemeTokens`].
+/// Tone of a compact status badge on a session tab, resolved through active theme tokens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BadgeTone {
     Neutral,
@@ -37,15 +37,15 @@ pub enum BadgeTone {
 }
 
 impl BadgeTone {
-    /// Resolves this tone to a paint-time Rune color using the active theme tokens.
+    /// Resolves this tone using the active paint-time theme tokens.
     #[must_use]
-    pub fn color(self, tokens: &ThemeTokens) -> rune::Color {
+    pub fn color(self, p: &PaintTokens) -> rune::Color {
         match self {
-            Self::Neutral => tokens.text_secondary.to_rune(),
-            Self::Accent => tokens.accent.to_rune(),
-            Self::Success => tokens.success.to_rune(),
-            Self::Warn => tokens.warning.to_rune(),
-            Self::Danger => tokens.danger.to_rune(),
+            Self::Neutral => p.text_secondary,
+            Self::Accent => p.accent,
+            Self::Success => p.success,
+            Self::Warn => p.warning,
+            Self::Danger => p.danger,
         }
     }
 }
