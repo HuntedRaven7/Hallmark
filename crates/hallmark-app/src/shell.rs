@@ -1436,15 +1436,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .font(type_::TITLE)
             .color(p.header_text),
     );
-    // Windows' 3 × 46pt caption buttons share the top band, so omit the secondary line count there.
-    if insets.trailing <= 0.0 || !cfg!(target_os = "windows") {
-        header = header.child(
-            text(format!("{count} lines"))
-                .key("diff-line-count")
-                .font(type_::LABEL)
-                .color(p.header_text_secondary),
-        );
-    }
+    header = header.child(
+        text(format!("{count} lines"))
+            .key("diff-line-count")
+            .font(type_::LABEL)
+            .color(p.header_text_secondary),
+    );
     header = header
         .child(el().grow(1.0).no_window_drag())
         .child(workspace_controls.no_window_drag());
