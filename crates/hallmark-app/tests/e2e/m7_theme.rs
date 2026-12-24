@@ -238,7 +238,8 @@ fn m7_theme_yaru_light_and_dark_snapshots() {
     );
     let base = app()
         .env("HALLMARK_CONFIG_DIR", &dir)
-        .arg("--hallmark-tabs", "3");
+        .arg("--hallmark-tabs")
+        .arg("3");
 
     for view in ["changes", "review", "history", "worktrees", "keymap"] {
         let light_builder = base
