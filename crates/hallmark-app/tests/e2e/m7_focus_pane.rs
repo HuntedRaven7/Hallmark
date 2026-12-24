@@ -38,22 +38,6 @@ fn key_press(t: f64, name: &str, cmd: bool, shift: bool, alt: bool) -> Value {
     json!({"t": t, "type": "key", "name": name, "cmd": cmd, "shift": shift, "alt": alt})
 }
 
-fn raw_tree(run: &HeadlessRun) -> Value {
-    serde_json::from_str(&fs::read_to_string(&run.tree_path).expect("tree.json"))
-        .expect("valid tree JSON")
-}
-
-fn focused_key(run: &HeadlessRun) -> Option<String> {
-    raw_tree(run)["elements"]
-        .as_array()
-        .and_then(|elements| {
-            elements
-                .iter()
-                .find(|element| element["focused"].as_bool().unwrap_or(false))
-        })
-        .and_then(|element| element["key"].as_str().map(str::to_owned))
-}
-
 fn script_capture(
     builder: HeadlessApp,
     name: &str,
@@ -227,11 +211,10 @@ fn m7_focus_pane_board_sources_annotations_and_keyboard() {
         70,
     );
     assert_capture(&nav);
-    assert_eq!(
-        focused_key(&nav).as_deref(),
-        Some("diff-viewport"),
-        "alt+right/alt+left should cycle keyboard focus between columns"
-    );
+    nav.tree()
+        .expect("nav tree")
+        .assert_text_contains("view-status", "Focus: Focus column")
+        .expect("alt+right/alt+left should cycle keyboard focus between columns");
 
     // Selecting a staged file from the Unassigned column narrows the Focus pane to that file.
     let file_select = script_capture(

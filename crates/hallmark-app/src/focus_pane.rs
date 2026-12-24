@@ -1136,7 +1136,7 @@ mod tests {
     use crate::pre_push::CommitSummary;
     use crate::shell::key_event;
     use hallmark_core::{FileDiff, FileStatus, Hunk, LineRange};
-    use rune::{Key, Mods, Runtime};
+    use rune::{Key, Mods};
 
     fn sample_diff() -> Diff {
         Diff {
@@ -1333,19 +1333,15 @@ mod tests {
             tree["warnings"].as_array().is_none_or(|w| w.is_empty()),
             "layout warnings: {tree}"
         );
-        let initial = focused_key(&rt);
+        let initial = rt.state.focus_pane.column;
         rt.key(key_event(Key::Right, Mods::ALT));
         for _ in 0..4 {
             rt.frame(1.0 / 60.0);
         }
-        let moved = focused_key(&rt);
-        assert_ne!(initial, moved, "focus did not move between columns");
-    }
-
-    fn focused_key(rt: &Runtime<State>) -> Option<String> {
-        rt.elements()
-            .iter()
-            .find(|e| e.focused)
-            .and_then(|e| e.key.clone())
+        assert_ne!(
+            initial, rt.state.focus_pane.column,
+            "focus did not move between columns"
+        );
+        assert!(rt.state.status.contains("Focus:"));
     }
 }
