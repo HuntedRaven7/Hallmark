@@ -281,7 +281,10 @@ pub fn choose_target_branch(
             return Some(candidate.clone());
         }
     }
-    candidates.iter().find(|c| !c.ends_with("/HEAD") && c.contains('/')).cloned()
+    candidates
+        .iter()
+        .find(|c| !c.ends_with("/HEAD") && c.contains('/'))
+        .cloned()
 }
 
 /// Remote name owning `target` according to `Repo::remotes`.

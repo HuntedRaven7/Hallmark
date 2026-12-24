@@ -1,4 +1,16 @@
 [
-  {"t": 0.10, "type": "focus_key", "key": "nav-operations"},
-  {"t": 0.30, "type": "key", "name": "Space"}
+  {"t": 0.05, "type": "key", "name": "Tab"},
+  {"t": 0.1, "type": "key", "name": "Tab"},
+  {"t": 0.15, "type": "key", "name": "Tab"},
+  {"t": 0.2, "type": "key", "name": "Tab"},
+  {"t": 0.25, "type": "key", "name": "Tab"},
+  {"t": 0.3, "type": "key", "name": "Tab"},
+  {"t": 0.35, "type": "key", "name": "Tab"},
+  {"t": 0.4, "type": "key", "name": "Tab"},
+  {"t": 0.45, "type": "key", "name": "Tab"},
+  {"t": 0.5, "type": "key", "name": "Tab"},
+  {"t": 0.55, "type": "key", "name": "Tab"},
+  {"t": 0.6, "type": "key", "name": "Tab"},
+  {"t": 0.65, "type": "key", "name": "Tab"},
+  {"t": 0.8, "type": "key", "name": "Space"}
 ]
