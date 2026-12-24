@@ -8,7 +8,7 @@ use hallmark_git::{GitBackend, PullStrategy, Sync, process::block_on};
 use rune::tok::{space, type_};
 use rune::{
     App, AppSpec, Chord, ChordKey, ChordMod, Cx, El, Env, GrowthSpec, Key, KeyEvent, KeyPlatform,
-    Mods, ScrollSpec, Tx, col, el, row, text, text_input,
+    Mods, ScrollSpec, Titlebar, Tx, col, el, row, text, text_input,
 };
 
 use crate::State;
@@ -16,9 +16,13 @@ use crate::a11y;
 use crate::agent_review;
 use crate::changes;
 use crate::command::{Command, CommandId, CommandRegistry, SearchHit};
+use crate::desktop;
 use crate::lane_board;
 use crate::theme::{self, PaintTokens};
 use crate::{diff_view, history, huge_diff, jj_view, pre_push, reorder, tabs, worktree_dashboard};
+
+/// Height of the client-drawn headerbar band, matching Rune's caption controls (#139).
+pub const HEADERBAR_HEIGHT: f32 = 44.0;
 
 /// The active view in the main pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -496,6 +500,7 @@ pub fn default_commands() -> Vec<Command> {
     commands.extend(tabs::commands());
     commands.extend(lane_board::commands());
     commands.extend(crate::focus_pane::commands());
+    commands.extend(crate::desktop::commands());
     commands
 }
 
@@ -1011,9 +1016,17 @@ fn poll(s: &mut State, _dt: f64, _tx: &mut Tx) -> bool {
     any
 }
 
-/// Builds the Hallmark app with the global command key handler.
+/// Builds the Rune app with the global command key handler and headerbar-style titlebar.
+///
+/// On Linux, `own_frame(true)` asks Rune for the same client-side frame it uses on GNOME Wayland:
+/// caption buttons follow the desktop's button layout over the headerbar band. On macOS and
+/// Windows, Rune replaces the native titlebar with traffic lights / caption buttons over the same
+/// band. `Cx::chrome_insets()` reserves the exact space those controls occupy, so no control is
+/// hidden underneath them (#139).
 pub fn app() -> App<State> {
-    App::new(app_spec()).on_key_capture(on_key_capture)
+    App::new(app_spec())
+        .titlebar(Titlebar::new(HEADERBAR_HEIGHT).own_frame(cfg!(target_os = "linux")))
+        .on_key_capture(on_key_capture)
 }
 
 /// Builds the initial state from `--hallmark-repo` / `HALLMARK_REPO` and optional
@@ -1125,6 +1138,13 @@ pub fn state_from_args() -> State {
             || arg.starts_with("--tree=")
             || arg.starts_with("--script=")
     });
+    if state.headless {
+        state.desktop.file_dialogs = false;
+    }
+    state.desktop.keyring = desktop::probe_keyring(state.headless);
+    if state.theme.mode() == crate::theme::ThemeMode::System {
+        state.theme.sync_desktop_preferences();
+    }
     if state.view == ViewId::Focus {
         crate::focus_pane::sync_view(&mut state);
     } else if state.view == ViewId::Review {
@@ -1230,7 +1250,7 @@ fn bar_button(
         .label(label.into())
         .help(help.into())
         .h(28.0)
-        .px(space::S2)
+        .px(space::S1)
         .gap(space::S2)
         .center_y()
         .radius(p.radius_sm)
@@ -1258,6 +1278,55 @@ fn bar_button(
     theme::focus_ring(button, p)
 }
 
+/// In-app Ubuntu-style window controls used only where Rune reports no OS-drawn caption buttons
+/// and no server-side decorations (notably headless Linux captures).
+fn window_controls(p: &PaintTokens) -> El {
+    let button = |key: &'static str,
+                  glyph: &'static str,
+                  label: &'static str,
+                  run: fn(&mut State, &mut Tx)| {
+        theme::focus_ring(
+            row()
+                .key(key)
+                .role("button")
+                .label(label)
+                .help(label)
+                .w(26.0)
+                .h(26.0)
+                .center()
+                .radius(p.radius_sm)
+                .fill(rune::Color::TRANSPARENT)
+                .border(1.0, p.header_text_secondary)
+                .child(text(glyph).font(type_::LABEL).color(p.header_text))
+                .on_press(run),
+            p,
+        )
+        // OS caption buttons are not part of the app's Tab order; keep the fallback out too.
+        .focusable(false)
+    };
+    row()
+        .key("headerbar-window-controls")
+        .role("group")
+        .label("Window controls")
+        .gap(space::S1)
+        .no_window_drag()
+        .child(button("window-close", "×", "Close window", |_, tx| {
+            tx.close_window()
+        }))
+        .child(button(
+            "window-minimize",
+            "−",
+            "Minimize window",
+            |_, tx| tx.minimize(),
+        ))
+        .child(button(
+            "window-maximize",
+            "□",
+            "Maximize window",
+            |_, tx| tx.toggle_maximized(),
+        ))
+}
+
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let p = s.theme.paint();
     let count = s.lines.len();
@@ -1275,13 +1344,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .radius(p.radius_sm)
             .fill(p.control)
             .border(1.0, p.card_border)
-            .child(text("Commands").font(type_::LABEL).color(p.text))
-            .child(text("⌘P").font(type_::MONO_CAPTION).color(p.text_secondary))
+            .child(text("⌘P").font(type_::MONO_CAPTION).color(p.text))
             .on_press(command_palette),
         &p,
     )
     .on_focus_change(|st: &mut State, on: bool, _: &mut Tx| {
-        if on {
+        if on && !st.status_pinned {
             st.status = "Focus: Open command palette".to_owned();
         }
     });
@@ -1360,32 +1428,62 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             false,
         ));
 
-    let header = row()
+    let insets = cx.chrome_insets();
+    let native_controls = desktop::has_native_controls(cx);
+    let mut header = row()
         .key("diff-header")
         .role("banner")
         .label("Hallmark toolbar")
+        .help(s.desktop.summary(native_controls))
         .w_full()
-        .h(44.0)
-        .px(space::S2)
-        .gap(space::S2)
+        .h(HEADERBAR_HEIGHT)
+        .px(space::S1)
+        .gap(space::S1)
         .items_center()
+        .window_drag_thresholded()
         .fill(p.header_bg)
-        .border(1.0, p.card_border)
-        .child(palette_button)
-        .child(
-            text(s.title.as_str())
-                .key("diff-title")
-                .font(type_::TITLE)
-                .color(p.header_text),
-        )
-        .child(
-            text(format!("{count} lines"))
-                .key("diff-line-count")
-                .font(type_::LABEL)
-                .color(p.header_text_secondary),
-        )
-        .child(el().grow(1.0))
-        .child(workspace_controls);
+        .border(1.0, p.card_border);
+    if insets.leading > 0.0 {
+        header = header.child(
+            el().key("headerbar-leading-inset")
+                .w(insets.leading)
+                .h_full()
+                .no_window_drag(),
+        );
+    } else if !native_controls {
+        header = header.child(window_controls(&p));
+    }
+    header = header.child(palette_button).child(
+        text(s.title.as_str())
+            .key("diff-title")
+            .font(type_::TITLE)
+            .color(p.header_text),
+    );
+    header = header.child(
+        text(format!("{count} lines"))
+            .key("diff-line-count")
+            .font(type_::LABEL)
+            .color(p.header_text_secondary),
+    );
+    header = header
+        .child(el().grow(1.0).no_window_drag())
+        .child(workspace_controls.no_window_drag());
+    if insets.trailing > 0.0 {
+        header = header.child(
+            el().key("headerbar-trailing-inset")
+                .w(insets.trailing)
+                .h_full()
+                .no_window_drag(),
+        );
+    }
+    let headerbar = col()
+        .key("headerbar")
+        .role("banner")
+        .label("Hallmark headerbar")
+        .w_full()
+        .fill(p.header_bg)
+        .child(header)
+        .child(tabs::view(s, cx));
 
     let mut body = row().key("shell-body").w_full().grow(1.0).min_h(0.0);
 
@@ -1545,7 +1643,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(changes::view(s, cx).grow(1.0).min_w(0.0))
             .child(agent_review::view(s, cx)),
         Some(RailPanel::Operations) => operations_view(s, &p),
-        Some(RailPanel::Settings) => settings_view(s, &p),
+        Some(RailPanel::Settings) => settings_view(s, cx, &p),
         Some(RailPanel::LaneBoard) => lane_board::view(s, cx),
         None => match s.view {
             ViewId::Keymap => keymap_view(s, &p),
@@ -1614,8 +1712,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(p.bg)
-        .child(tabs::view(s, cx))
-        .child(header);
+        .child(headerbar);
 
     if s.workspace_bar.target_menu {
         root = root.child(target_menu(s, &p));
@@ -1808,8 +1905,9 @@ fn operations_view(s: &State, p: &PaintTokens) -> El {
         .child(rows)
 }
 
-/// Settings panel: theme controls, keybindings link and workspace/session store information.
-fn settings_view(s: &State, p: &PaintTokens) -> El {
+/// Settings panel: theme controls, Linux desktop integration, keybindings and session info.
+fn settings_view(s: &State, cx: &mut Cx<State>, p: &PaintTokens) -> El {
+    let desktop_lines = s.desktop.summary_lines(desktop::has_native_controls(cx));
     let mut rows = col()
         .key("settings-rows")
         .w_full()
@@ -1820,7 +1918,16 @@ fn settings_view(s: &State, p: &PaintTokens) -> El {
                 .key("settings-theme-status")
                 .font(type_::SECTION)
                 .color(p.text),
-        )
+        );
+    for (i, line) in desktop_lines.iter().enumerate() {
+        rows = rows.child(
+            text(line.as_str())
+                .key(format!("settings-desktop-line-{i}"))
+                .font(type_::BODY)
+                .color(p.text_secondary),
+        );
+    }
+    rows = rows
         .child(
             text(format!("Session store: {:?}", s.session_store_status))
                 .key("settings-session-store")
@@ -1840,14 +1947,34 @@ fn settings_view(s: &State, p: &PaintTokens) -> El {
             settings_cycle_mode as fn(&mut State, &mut Tx),
         ),
         (
+            "settings-mixed-theme",
+            "Use Yaru Mixed",
+            settings_mixed_theme,
+        ),
+        (
+            "settings-follow-system",
+            "Follow system theme",
+            settings_follow_system,
+        ),
+        (
             "settings-next-accent",
             "Select next accent",
             settings_select_accent,
         ),
         ("settings-reset-theme", "Reset theme", settings_reset),
+        (
+            "settings-open-repository",
+            "Open repository…",
+            settings_open_repository,
+        ),
         ("settings-keybindings", "Show keybindings", open_keymap),
     ] {
-        rows = rows.child(bar_button(key, "button", label, label, label, run, p, false).w(240.0));
+        let button = bar_button(key, "button", label, label, label, run, p, false).w(240.0);
+        rows = rows.child(if key == "settings-open-repository" {
+            button.disabled(!s.desktop.file_dialogs)
+        } else {
+            button
+        });
     }
     col()
         .key("settings-viewport")
@@ -1872,6 +1999,18 @@ fn settings_select_accent(s: &mut State, tx: &mut Tx) {
 
 fn settings_reset(s: &mut State, tx: &mut Tx) {
     execute(s, tx, "theme.reset");
+}
+
+fn settings_mixed_theme(s: &mut State, tx: &mut Tx) {
+    execute(s, tx, "desktop.mixed_theme");
+}
+
+fn settings_follow_system(s: &mut State, tx: &mut Tx) {
+    execute(s, tx, "desktop.follow_system");
+}
+
+fn settings_open_repository(s: &mut State, tx: &mut Tx) {
+    execute(s, tx, "desktop.open_repository");
 }
 
 /// Per-session pre-push review drawer over the workspace pane (M7, issue #126).
@@ -2387,6 +2526,98 @@ mod tests {
         for _ in 0..4 {
             rt.frame(1.0 / 60.0);
         }
+    }
+
+    #[test]
+    fn headerbar_combines_window_controls_tabs_and_workspace_actions() {
+        let mut state = State::new(200);
+        state.desktop.keyring = desktop::KeyringStatus::SystemKeyring;
+        let mut rt = headless_runtime(state);
+        settle_frames(&mut rt);
+        for key in [
+            "headerbar",
+            "diff-header",
+            "diff-title",
+            "header-palette-button",
+            "session-tab-strip",
+            "workspace-top-bar",
+            "top-target-branch",
+            "top-upstream-pill",
+            "top-repo-switcher",
+            "top-new-session",
+        ] {
+            assert!(rt.find(key).is_some(), "missing headerbar key {key:?}");
+        }
+        // Rune reports OS-drawn controls on macOS and Windows; headless Linux uses the in-app
+        // Ubuntu-style fallback cluster.
+        if cfg!(target_os = "linux") {
+            for key in [
+                "headerbar-window-controls",
+                "window-close",
+                "window-minimize",
+                "window-maximize",
+            ] {
+                assert!(rt.find(key).is_some(), "missing headerbar key {key:?}");
+            }
+            assert_eq!(
+                rt.state.desktop.window_controls_label(false),
+                "In-app Ubuntu headerbar controls"
+            );
+        } else {
+            assert!(rt.find("headerbar-window-controls").is_none());
+            let inset = if cfg!(target_os = "macos") {
+                "headerbar-leading-inset"
+            } else {
+                "headerbar-trailing-inset"
+            };
+            assert!(
+                rt.find(inset).is_some(),
+                "missing OS window-control inset {inset:?}"
+            );
+        }
+        let tree = rt.accessibility_json().to_string();
+        assert!(
+            tree.contains("Keyring: system secret service"),
+            "headerbar help should describe desktop integration: {tree}"
+        );
+        assert!(
+            tree.contains("Window controls"),
+            "missing window controls accessibility label"
+        );
+    }
+
+    #[test]
+    fn settings_exposes_mixed_variant_and_desktop_integration() {
+        let mut state = State::new(200);
+        state.desktop.keyring = desktop::KeyringStatus::HeadlessMemory;
+        state.desktop.file_dialogs = false;
+        let mut rt = headless_runtime(state);
+        settle_frames(&mut rt);
+        rt.click("nav-settings");
+        settle_frames(&mut rt);
+        for key in [
+            "settings-viewport",
+            "settings-desktop-line-0",
+            "settings-desktop-line-1",
+            "settings-desktop-line-2",
+            "settings-mixed-theme",
+            "settings-follow-system",
+            "settings-open-repository",
+        ] {
+            assert!(rt.find(key).is_some(), "missing settings key {key:?}");
+        }
+        let tree = rt.accessibility_json().to_string();
+        assert!(
+            tree.contains("Keyring: in-memory (headless)"),
+            "headless keyring status missing: {tree}"
+        );
+        assert!(
+            tree.contains("Window controls:"),
+            "desktop integration summary missing: {tree}"
+        );
+        rt.click("settings-mixed-theme");
+        settle_frames(&mut rt);
+        assert_eq!(rt.state.theme.mode(), crate::theme::ThemeMode::Mixed);
     }
 
     #[test]

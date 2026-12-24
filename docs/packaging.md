@@ -71,9 +71,14 @@ bundled; see [packaging/THIRD_PARTY_NOTICES.md](../packaging/THIRD_PARTY_NOTICES
 
 Fonts are **not** bundled: `font_sans` prefers `Ubuntu` and `font_mono` prefers `Ubuntu Mono` when
 installed on the host, falling back to Rune's embedded Inter and IBM Plex Mono (SIL OFL 1.1,
-notices in `packaging/licenses/`). On Linux the app reads GTK/gsettings color-scheme and accent
-preferences only as inputs to theme resolution — it never loads GTK widget code or Yaru CSS, and
-never writes OS settings.
+notices in `packaging/licenses/`). On Linux the app reads GTK/gsettings color-scheme, `gtk-theme` and XDG portal accent preferences
+only as inputs to theme resolution — it never loads GTK widget code or Yaru CSS, and never writes
+OS settings. Rune's client-side frame supplies desktop caption buttons over the headerbar, Secret
+Service handles forge tokens (ADR 0003), and the XDG desktop portal supplies the file chooser;
+Flatpak grants `org.freedesktop.portal.Desktop`, `org.freedesktop.portal.Settings` and
+`org.freedesktop.secrets` for those integrations. The reverse-DNS icon
+`io.github.HuntedRaven7.Hallmark` is used consistently by `hallmark.desktop`, the AppStream
+metainfo `<icon type="stock">` and installed Linux icon assets.
 
 ### Theme configuration in installed packages
 

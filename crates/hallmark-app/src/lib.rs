@@ -14,6 +14,7 @@ pub mod badge_cues;
 pub mod changes;
 pub mod command;
 pub mod contrast;
+pub mod desktop;
 pub mod diff_view;
 pub mod focus_pane;
 pub mod history;
@@ -119,6 +120,8 @@ pub struct State {
     pub workspace_bar: shell::WorkspaceBarState,
     /// Auxiliary rail panel (Agent sessions / Operations Timeline / Settings / Lane board) (#114).
     pub rail_panel: Option<shell::RailPanel>,
+    /// Desktop integration capabilities and Linux GTK/portal inputs (#139).
+    pub desktop: desktop::DesktopState,
     /// M7 Focus pane and lane board selection state (#125).
     pub focus_pane: focus_pane::FocusPaneState,
     /// Keyboard navigation state and alternatives to drags on the M7 lane board (#133).
@@ -211,6 +214,7 @@ impl State {
             headless: false,
             workspace_bar: shell::WorkspaceBarState::default(),
             rail_panel: None,
+            desktop: desktop::DesktopState::default(),
             focus_pane: focus_pane::FocusPaneState::default(),
             lane_board: lane_board::LaneBoardState::default(),
         }

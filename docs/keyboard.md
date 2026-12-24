@@ -263,6 +263,14 @@ Commands are grouped by category in registration order.
 | Select next commit in lane | `alt+pagedown` | `⌥⇟` | `Alt+Page Down` | `focus.next_commit` |
 | Select previous commit in lane | `alt+pageup` | `⌥⇞` | `Alt+Page Up` | `focus.previous_commit` |
 
+## Desktop
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Open repository… | `mod+o` | `⌘O` | `Ctrl+O` | `desktop.open_repository` |
+| Follow system theme | `mod+alt+y` | `⌥⌘Y` | `Ctrl+Alt+Y` | `desktop.follow_system` |
+| Use Yaru Mixed theme | `alt+shift+h` | `⌥⇧H` | `Alt+Shift+H` | `desktop.mixed_theme` |
+
 ## Theme
 
 | Command | Settings chord | macOS | Linux / Windows | Command ID |
