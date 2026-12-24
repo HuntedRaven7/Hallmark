@@ -49,7 +49,7 @@ def main() -> int:
     paths = [a for a in args if not a.startswith("--")]
     if len(paths) != 1:
         raise SystemExit("usage: check_shell.py [--palette] <tree.json>")
-    tree = json.loads(Path(paths[0]).read_text())
+    tree = json.loads(Path(paths[0]).read_text(encoding="utf-8"))
     text = json.dumps(tree)
     keys = PALETTE_KEYS if palette else BASE_KEYS
     roles = PALETTE_ROLES if palette else BASE_ROLES

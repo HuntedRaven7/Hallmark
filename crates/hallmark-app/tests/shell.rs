@@ -153,16 +153,17 @@ fn scripted_keyboard_navigation_moves_visible_focus() {
     assert_eq!(rt.presented_focus_key(), None);
 
     let mut seen = Vec::new();
-    for _ in 0..6 {
+    for _ in 0..7 {
         send_key(&mut rt, Key::Tab, Mods::NONE);
         seen.push(rt.presented_focus_key().unwrap_or_default().to_owned());
     }
-    assert_eq!(seen[0], "header-palette-button");
-    assert_eq!(seen[1], "nav-changes");
-    assert_eq!(seen[2], "nav-review");
-    assert_eq!(seen[3], "nav-history");
-    assert_eq!(seen[4], "nav-worktrees");
-    assert_eq!(seen[5], "nav-keymap");
+    assert_eq!(seen[0], "tabs-new-button");
+    assert_eq!(seen[1], "header-palette-button");
+    assert_eq!(seen[2], "nav-changes");
+    assert_eq!(seen[3], "nav-review");
+    assert_eq!(seen[4], "nav-history");
+    assert_eq!(seen[5], "nav-worktrees");
+    assert_eq!(seen[6], "nav-keymap");
     assert!(
         rt.state.status.starts_with("Focus: "),
         "{}",

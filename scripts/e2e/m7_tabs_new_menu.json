@@ -1,0 +1,4 @@
+[
+  {"t": 0.10, "type": "key", "name": "t", "cmd": true},
+  {"t": 0.24, "type": "tap", "key": "tabs-new-branch"}
+]

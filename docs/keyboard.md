@@ -146,6 +146,30 @@ Commands are grouped by category in registration order.
 | Re-run verification for agent findings | `alt+t` | `⌥T` | `Alt+T` | `agent.run_verify` |
 | Approve selected permission request | `alt+q` | `⌥Q` | `Alt+Q` | `agent.approve` |
 
+## Session
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| New session tab | `mod+t` | `⌘T` | `Ctrl+T` | `tabs.new` |
+| Create branch lane session | `mod+alt+n` | `⌥⌘N` | `Ctrl+Alt+N` | `tabs.new_branch_lane` |
+| Close active session tab | `mod+w` | `⌘W` | `Ctrl+W` | `tabs.close` |
+| Pin / unpin active tab | `mod+alt+p` | `⌥⌘P` | `Ctrl+Alt+P` | `tabs.toggle_pin` |
+| Next session tab | `mod+tab` | `⌘⇥` | `Ctrl+Tab` | `tabs.next` |
+| Previous session tab | `mod+shift+tab` | `⇧⌘⇥` | `Ctrl+Shift+Tab` | `tabs.previous` |
+| Move active tab left | `alt+shift+left` | `⌥⇧←` | `Alt+Shift+←` | `tabs.move_left` |
+| Move active tab right | `alt+shift+right` | `⌥⇧→` | `Alt+Shift+→` | `tabs.move_right` |
+| Show all session tabs | `mod+alt+o` | `⌥⌘O` | `Ctrl+Alt+O` | `tabs.overflow` |
+| Close tab menu | `mod+alt+x` | `⌥⌘X` | `Ctrl+Alt+X` | `tabs.close_menu` |
+| Switch to tab 1 | `mod+alt+1` | `⌥⌘1` | `Ctrl+Alt+1` | `tabs.switch_1` |
+| Switch to tab 2 | `mod+alt+2` | `⌥⌘2` | `Ctrl+Alt+2` | `tabs.switch_2` |
+| Switch to tab 3 | `mod+alt+3` | `⌥⌘3` | `Ctrl+Alt+3` | `tabs.switch_3` |
+| Switch to tab 4 | `mod+alt+4` | `⌥⌘4` | `Ctrl+Alt+4` | `tabs.switch_4` |
+| Switch to tab 5 | `mod+alt+5` | `⌥⌘5` | `Ctrl+Alt+5` | `tabs.switch_5` |
+| Switch to tab 6 | `mod+alt+6` | `⌥⌘6` | `Ctrl+Alt+6` | `tabs.switch_6` |
+| Switch to tab 7 | `mod+alt+7` | `⌥⌘7` | `Ctrl+Alt+7` | `tabs.switch_7` |
+| Switch to tab 8 | `mod+alt+8` | `⌥⌘8` | `Ctrl+Alt+8` | `tabs.switch_8` |
+| Switch to tab 9 | `mod+alt+9` | `⌥⌘9` | `Ctrl+Alt+9` | `tabs.switch_9` |
+
 ## Theme
 
 | Command | Settings chord | macOS | Linux / Windows | Command ID |
