@@ -447,7 +447,7 @@ pub fn commands() -> Vec<Command> {
             id: "desktop.mixed_theme",
             title: "Use Yaru Mixed theme",
             category: "Desktop",
-            chord: Chord::new(ChordKey::Char('y'))
+            chord: Chord::new(ChordKey::Char('v'))
                 .with(ChordMod::Alt)
                 .with(ChordMod::Shift),
             run: mixed_theme,
@@ -643,8 +643,10 @@ mod tests {
         ] {
             assert!(registry.get(id).is_some(), "missing command {id}");
         }
-        let mut state = State::default();
-        state.headless = true;
+        let mut state = State {
+            headless: true,
+            ..State::default()
+        };
         state.desktop.file_dialogs = false;
         let mut rt = shell::headless_runtime(state);
         shell::execute(

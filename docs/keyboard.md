@@ -189,7 +189,7 @@ Commands are grouped by category in registration order.
 | --- | --- | --- | --- | --- |
 | Open repository… | `mod+o` | `⌘O` | `Ctrl+O` | `desktop.open_repository` |
 | Follow system theme | `mod+alt+y` | `⌥⌘Y` | `Ctrl+Alt+Y` | `desktop.follow_system` |
-| Use Yaru Mixed theme | `alt+shift+y` | `⌥⇧Y` | `Alt+Shift+Y` | `desktop.mixed_theme` |
+| Use Yaru Mixed theme | `alt+shift+v` | `⌥⇧V` | `Alt+Shift+V` | `desktop.mixed_theme` |
 
 ## Theme
 
