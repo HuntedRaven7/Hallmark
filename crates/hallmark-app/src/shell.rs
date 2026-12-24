@@ -2182,10 +2182,7 @@ mod tests {
                 .unwrap_or_else(|e| panic!("missing {role} {label:?}: {e}"));
         }
         let elements = rt.elements();
-        let helps: Vec<&str> = elements
-            .iter()
-            .filter_map(|e| e.help.as_deref())
-            .collect();
+        let helps: Vec<&str> = elements.iter().filter_map(|e| e.help.as_deref()).collect();
         for help in [
             "Workspace — Changes and staging (mod+1)",
             "Operations timeline and undo history (mod+alt+t)",

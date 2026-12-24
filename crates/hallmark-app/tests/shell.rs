@@ -189,10 +189,7 @@ fn scripted_keyboard_navigation_moves_visible_focus() {
     let tree = rt.accessibility_json().to_string();
     assert!(tree.contains("nav-settings"), "tree: {tree}");
     let elements = rt.elements();
-    let helps: Vec<&str> = elements
-        .iter()
-        .filter_map(|e| e.help.as_deref())
-        .collect();
+    let helps: Vec<&str> = elements.iter().filter_map(|e| e.help.as_deref()).collect();
     assert!(
         helps.contains(&"Operations timeline and undo history (mod+alt+t)"),
         "rail tooltip missing: {helps:?}"
