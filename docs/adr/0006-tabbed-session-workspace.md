@@ -166,6 +166,17 @@ pub struct SessionBadges {
 }
 ```
 
+Review-critical tab badges (#127) are projected off the frame loop from normalized
+`ChecksReport` (blocking vs optional checks and duration), `InboxItem` (approved / changes
+requested / review requested and approvals needed), `ReviewAnchorStore` / `ReviewRange`
+(`since_last_review` commit count and anchor), and `AgentReviewState` (open findings).
+`crates/hallmark-app/src/badge_cues.rs` keeps those projections serde-safe and pairs every badge
+with a bracketed non-color cue (`[X]`, `[>]`, `[+]`, `[?]`, `[!]`, `[F]`, `[R]`) plus an accessible
+label and a typed jump target (`file/hunk`, `check_log`, `review_thread`, `agent_finding`,
+`since_last_review`). Jumps are gated by `CapabilitySet` (`ci_logs`, `review_threads`) with explicit
+skip reasons on forges such as Gitea/Forgejo, and badge colors resolve only through
+`ThemeTokens` so Yaru High Contrast never depends on hue alone.
+
 `SessionRegistry` (owned by the app state, keyed by `SessionId` and `TabId`) provides
 `add`, `remove`, `find`, `switch`, `reorder`, `pin`, `update_badges` and `duplicate_guard`.
 Inactive tabs evict expensive `Diff` / `HugeDiffModel` caches while retaining `SessionTab`

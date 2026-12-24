@@ -1,0 +1,233 @@
+{
+  "checks_report": {
+    "checks": [
+      {
+        "check": {
+          "id": "7001",
+          "name": "unit (Linux)",
+          "status": "failure",
+          "conclusion": "failure",
+          "url": "https://github.com/acme/widget/actions/runs/7001",
+          "started_at": 1766400000,
+          "completed_at": 1766400150
+        },
+        "requirement": "required",
+        "duration_secs": 150,
+        "annotations": [
+          {
+            "check_id": "7001",
+            "path": "src/tabs.rs",
+            "start_line": 42,
+            "end_line": 42,
+            "level": "failure",
+            "message": "badge cue missing shape",
+            "title": "CI failure"
+          }
+        ],
+        "failing": true
+      },
+      {
+        "check": {
+          "id": "7002",
+          "name": "lint",
+          "status": "success",
+          "conclusion": "success",
+          "url": "https://github.com/acme/widget/actions/runs/7002",
+          "started_at": 1766400000,
+          "completed_at": 1766400075
+        },
+        "requirement": "required",
+        "duration_secs": 75,
+        "annotations": [],
+        "failing": false
+      },
+      {
+        "check": {
+          "id": "7003",
+          "name": "e2e (optional)",
+          "status": "running",
+          "conclusion": null,
+          "url": "https://github.com/acme/widget/actions/runs/7003",
+          "started_at": 1766400160,
+          "completed_at": null
+        },
+        "requirement": "optional",
+        "duration_secs": null,
+        "annotations": [],
+        "failing": false
+      }
+    ],
+    "annotations": [
+      {
+        "check_id": "7001",
+        "path": "src/tabs.rs",
+        "start_line": 42,
+        "end_line": 42,
+        "level": "failure",
+        "message": "badge cue missing shape",
+        "title": "CI failure"
+      }
+    ],
+    "total": 3,
+    "passed": 1,
+    "failed": 1,
+    "running": 1,
+    "pending": 0,
+    "required": 2,
+    "optional": 1,
+    "required_passed": false
+  },
+  "inbox_item": {
+    "pr": {
+      "id": "pr-7",
+      "number": 7,
+      "title": "Session badges",
+      "body": "Badge contract fixture",
+      "state": "open",
+      "author": { "name": "alice", "email": "alice@example.invalid" },
+      "source_branch": "badges",
+      "target_branch": "main",
+      "source_repo": null,
+      "base_commit": "0000000",
+      "head_commit": "bbb2222",
+      "url": "https://github.com/acme/widget/pull/7",
+      "draft": false,
+      "mergeable": true,
+      "reviewers": [
+        { "login": "alice", "display_name": null, "state": "approved" },
+        { "login": "bob", "display_name": null, "state": "changes_requested" }
+      ],
+      "comments": [
+        {
+          "id": "c-42",
+          "author": { "name": "bob", "email": "bob@example.invalid" },
+          "body": "Use a bracketed cue here",
+          "created_at": 1766400100,
+          "thread_id": "thread-42",
+          "path": "src/tabs.rs",
+          "line": 42,
+          "side": "new",
+          "suggestion": null,
+          "resolved": false
+        }
+      ],
+      "checks": [],
+      "updated_at": 1766400160,
+      "diff": { "files": [], "truncated": false }
+    },
+    "repo_slug": "acme/widget",
+    "reasons": ["review_requested", "authored_changes_requested"],
+    "priority": 60,
+    "summary": "review requested",
+    "from_cache": false
+  },
+  "last_review_entry": {
+    "repo_slug": "acme/widget",
+    "number": 7,
+    "reviewer": "alice",
+    "head": "aaa1111",
+    "recorded_at": 1766399000,
+    "review_event_id": "review-event-1",
+    "superseded_heads": ["9990000"]
+  },
+  "review_range": {
+    "repo_slug": "acme/widget",
+    "number": 7,
+    "reviewer": "alice",
+    "from": "aaa1111",
+    "to": "bbb2222",
+    "source": "local_store",
+    "review_event_id": "review-event-1",
+    "changed": true,
+    "force_pushes": 1,
+    "rebased": false,
+    "anchor_reachable": true,
+    "commits_since": 3,
+    "events": [],
+    "comments_in_context": [],
+    "diff": {
+      "files": [
+        {
+          "path": "src/tabs.rs",
+          "status": "modified",
+          "old_mode": null,
+          "new_mode": null,
+          "rename": null,
+          "binary": null,
+          "hunks": [
+            {
+              "old_range": { "start": 40, "count": 2 },
+              "new_range": { "start": 40, "count": 3 },
+              "header": "@@ -40,2 +40,3 @@",
+              "lines": [
+                { "kind": "context", "text": " fn badge_summary() {", "old_line": 40, "new_line": 40 },
+                { "kind": "added", "text": "+    push_badge();", "old_line": null, "new_line": 41 }
+              ]
+            }
+          ],
+          "mode_change_only": false
+        }
+      ],
+      "truncated": false
+    }
+  },
+  "agent_metadata": {
+    "findings": {
+      "findings": [
+        {
+          "id": "finding-1",
+          "source_agent": "claude",
+          "severity": "warning",
+          "location": {
+            "path": "src/tabs.rs",
+            "side": "new",
+            "old_line": null,
+            "new_line": 42,
+            "end_old_line": null,
+            "end_new_line": null,
+            "hunk_index": 0
+          },
+          "message": "Non-color cue should be visible in High Contrast",
+          "diff_key": "*",
+          "status": "open"
+        },
+        {
+          "id": "finding-2",
+          "source_agent": "claude",
+          "severity": "high",
+          "location": {
+            "path": "src/tabs.rs",
+            "side": "new",
+            "old_line": null,
+            "new_line": 44,
+            "end_old_line": null,
+            "end_new_line": null,
+            "hunk_index": 0
+          },
+          "message": "Check log skip reason must be reported",
+          "diff_key": "*",
+          "status": "open"
+        },
+        {
+          "id": "finding-3",
+          "source_agent": "claude",
+          "severity": "info",
+          "location": {
+            "path": "src/tabs.rs",
+            "side": "new",
+            "old_line": null,
+            "new_line": 50,
+            "end_old_line": null,
+            "end_new_line": null,
+            "hunk_index": 0
+          },
+          "message": "Dismissed finding",
+          "diff_key": "*",
+          "status": "dismissed"
+        }
+      ]
+    },
+    "provenance": [],
+    "intents": []
+  }
+}
