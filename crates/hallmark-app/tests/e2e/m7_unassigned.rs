@@ -46,8 +46,11 @@ fn rich_repo(fixture: &GitFixture) -> PathBuf {
         .expect("rename move_me.rs");
     repo.delete_file("tests/smoke_test.rs")
         .expect("delete smoke test");
-    repo.write_text(".github/workflows/ci.yml", "name: CI\non: [push, pull_request]\n")
-        .expect("modify ci config");
+    repo.write_text(
+        ".github/workflows/ci.yml",
+        "name: CI\non: [push, pull_request]\n",
+    )
+    .expect("modify ci config");
     repo.write_binary("assets/logo.bin", &[0, 1, 2, 3, 255])
         .expect("binary file");
     let large: String = (0..2_100)
@@ -283,7 +286,9 @@ fn m7_unassigned_keyboard_equivalents_and_new_session_prompt() {
 #[test]
 fn m7_unassigned_conflicted_file_shows_notice() {
     let fixture = GitFixture::new().expect("fixture");
-    let conflict = fixture.conflict_fixture("unassigned-conflict").expect("conflict");
+    let conflict = fixture
+        .conflict_fixture("unassigned-conflict")
+        .expect("conflict");
     let builder = app().env("HALLMARK_REPO", conflict.repo.path());
     let captured = capture_script(
         &builder,

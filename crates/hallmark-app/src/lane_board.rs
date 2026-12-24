@@ -19,11 +19,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::State;
 use crate::a11y;
-use crate::changes::{self, ChangeEntry, ChangeSection, RepoAction};
+use crate::changes::{self, ChangeSection, RepoAction};
 use crate::command::Command;
 use crate::diff_view::{DiffSide, LineAnchor};
 use crate::huge_diff;
-use crate::session::{self, Session, SessionKind, SessionLane};
+use crate::session::{self, Session, SessionLane};
 use crate::shell::RailPanel;
 use rune::tok::{space, type_};
 use rune::{
@@ -136,7 +136,7 @@ pub struct NewSessionPrompt {
     pub path: String,
     pub section: ChangeSection,
     pub granularity: AssignmentGranularity,
-    pub hunk_index: usize,
+    pub hunk_index: Option<usize>,
     pub line_index: Option<usize>,
 }
 
@@ -164,6 +164,9 @@ pub struct LaneBoardState {
     /// Path whose hunk/line cards are expanded in the Unassigned column.
     pub expanded: Option<String>,
     pub new_session_prompt: Option<NewSessionPrompt>,
+    /// Text edit buffer for the new session name prompt; runtime-only, never serialized.
+    #[serde(skip)]
+    pub name_edit: rune::TextEdit,
     /// Paths explicitly opted into streaming huge-diff loading (#117).
     pub loaded_huge: BTreeSet<String>,
     pub edit_mode_commit: Option<String>,
@@ -769,8 +772,15 @@ fn unassign(s: &mut State, tx: &mut Tx) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CardRow {
     File(usize),
-    Hunk { file: usize, hunk: usize },
-    Line { file: usize, hunk: usize, line: usize },
+    Hunk {
+        file: usize,
+        hunk: usize,
+    },
+    Line {
+        file: usize,
+        hunk: usize,
+        line: usize,
+    },
 }
 
 /// Flattened card rows for `virtual_rows`, bounded per expanded file (#117).
@@ -872,7 +882,12 @@ fn dispatch_assignment(
         .entries
         .iter()
         .position(|entry| entry.path == path && entry.section == section)
-        .or_else(|| s.changes.entries.iter().position(|entry| entry.path == path))
+        .or_else(|| {
+            s.changes
+                .entries
+                .iter()
+                .position(|entry| entry.path == path)
+        })
     {
         s.changes.select_index(index);
         s.lane_board.selected_unassigned = index;
@@ -990,21 +1005,14 @@ pub fn open_new_session_prompt(s: &mut State, tx: &mut Tx) {
         .pending_absorb
         .as_ref()
         .filter(|pending| pending.path == entry.path)
-        .map_or(
-            (
-                AssignmentGranularity::File,
-                None,
-                None,
-            ),
-            |pending| (
-                pending.granularity,
-                pending.hunk_index,
-                pending.line_index,
-            ),
-        );
+        .map_or((AssignmentGranularity::File, None, None), |pending| {
+            (pending.granularity, pending.hunk_index, pending.line_index)
+        });
+    let name = default_session_name(s);
+    s.lane_board.name_edit = rune::TextEdit::new(&name);
     s.rail_panel = Some(RailPanel::LaneBoard);
     s.lane_board.new_session_prompt = Some(NewSessionPrompt {
-        name: default_session_name(s),
+        name,
         path: entry.path.clone(),
         section: entry.section,
         granularity,
@@ -1020,8 +1028,14 @@ pub fn open_new_session_prompt(s: &mut State, tx: &mut Tx) {
 
 /// Creates a lane/session from the selected unassigned change with the entered name (#117).
 pub fn confirm_new_session(s: &mut State, tx: &mut Tx) {
-    let Some(prompt) = s.lane_board.new_session_prompt.clone() else {
+    if s.lane_board.new_session_prompt.is_none() {
         s.set_status("No new session name prompt is open");
+        return;
+    }
+    if let Some(prompt) = s.lane_board.new_session_prompt.as_mut() {
+        prompt.name = s.lane_board.name_edit.text.clone();
+    }
+    let Some(prompt) = s.lane_board.new_session_prompt.clone() else {
         return;
     };
     let name = prompt.name.trim();
@@ -1034,12 +1048,8 @@ pub fn confirm_new_session(s: &mut State, tx: &mut Tx) {
         .repo_id
         .clone()
         .unwrap_or_else(|| hallmark_core::RepoId::new("workspace"));
-    let session = Session::from_unassigned_changes(
-        repo_id,
-        s.workspace_bar.target_label(),
-        name.clone(),
-        0,
-    );
+    let session =
+        Session::from_unassigned_changes(repo_id, s.workspace_bar.target_label(), name.clone(), 0);
     match crate::tabs::open_session(s, tx, session) {
         Ok(_) => {
             s.lane_board.new_session_prompt = None;
@@ -1072,7 +1082,13 @@ pub fn cancel_new_session(s: &mut State, _tx: &mut Tx) {
 
 /// Opts in to streaming `huge_diff` loading for one unassigned file (#117).
 pub fn opt_in_huge_diff(s: &mut State, _tx: &mut Tx, path: &str) {
-    let Some(entry) = s.changes.entries.iter().find(|entry| entry.path == path).cloned() else {
+    let Some(entry) = s
+        .changes
+        .entries
+        .iter()
+        .find(|entry| entry.path == path)
+        .cloned()
+    else {
         s.set_status(format!("No unassigned file: {path}"));
         return;
     };
@@ -1396,7 +1412,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                     .truncate_fade(),
             )
             .child(
-                text_input(&prompt.name, type_::BODY.lh(26.0))
+                text_input(&s.lane_board.name_edit, type_::BODY.lh(26.0))
                     .key("unassigned-new-session-name")
                     .label("New branch / session name")
                     .placeholder("Branch name…", p.text_secondary)
@@ -1407,14 +1423,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                     .fill(p.input_bg)
                     .border(1.0, p.card_border)
                     .color(p.text)
-                    .on_edit(|st: &mut State| {
-                        &mut st
-                            .lane_board
-                            .new_session_prompt
-                            .as_mut()
-                            .expect("session name prompt")
-                            .name
-                    }),
+                    .on_edit(|st: &mut State| &mut st.lane_board.name_edit),
             )
             .child(
                 row()
@@ -1422,74 +1431,66 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                     .w_full()
                     .h(24.0)
                     .gap(space::S1)
-                    .child(
-                        a11y::interactive(
-                            row()
-                                .key("unassigned-start-session")
-                                .h(24.0)
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .px(space::S2)
-                                .items_center()
-                                .radius(p.radius_sm)
-                                .fill(p.control)
-                                .border(1.0, p.card_border)
-                                .child(
-                                    text("Start session")
-                                        .font(type_::MONO_CAPTION)
-                                        .color(p.text),
-                                )
-                                .on_press(confirm_new_session),
-                            "button",
-                            "Start session from selected unassigned changes",
-                            &p,
-                        ),
-                    )
-                    .child(
-                        a11y::interactive(
-                            row()
-                                .key("unassigned-cancel-session")
-                                .h(24.0)
-                                .px(space::S2)
-                                .items_center()
-                                .radius(p.radius_sm)
-                                .fill(p.control)
-                                .border(1.0, p.card_border)
-                                .child(
-                                    text("Cancel").font(type_::MONO_CAPTION).color(p.text),
-                                )
-                                .on_press(cancel_new_session),
-                            "button",
-                            "Cancel new session",
-                            &p,
-                        ),
-                    ),
+                    .child(a11y::interactive(
+                        row()
+                            .key("unassigned-start-session")
+                            .h(24.0)
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .px(space::S2)
+                            .items_center()
+                            .radius(p.radius_sm)
+                            .fill(p.control)
+                            .border(1.0, p.card_border)
+                            .child(
+                                text("Start session")
+                                    .font(type_::MONO_CAPTION)
+                                    .color(p.text),
+                            )
+                            .on_press(confirm_new_session),
+                        "button",
+                        "Start session from selected unassigned changes",
+                        &p,
+                    ))
+                    .child(a11y::interactive(
+                        row()
+                            .key("unassigned-cancel-session")
+                            .h(24.0)
+                            .px(space::S2)
+                            .items_center()
+                            .radius(p.radius_sm)
+                            .fill(p.control)
+                            .border(1.0, p.card_border)
+                            .child(text("Cancel").font(type_::MONO_CAPTION).color(p.text))
+                            .on_press(cancel_new_session),
+                        "button",
+                        "Cancel new session",
+                        &p,
+                    )),
             );
     } else {
-        unassigned = unassigned.child(
-            a11y::interactive(
-                row()
-                    .key("unassigned-new-session")
-                    .h(24.0)
-                    .w_full()
-                    .px(space::S2)
-                    .items_center()
-                    .radius(p.radius_sm)
-                    .fill(p.control)
-                    .hover_fill(p.control_hover)
-                    .border(1.0, p.card_border)
-                    .child(
-                        text("New branch / Start session")
-                            .font(type_::MONO_CAPTION)
-                            .color(p.text)
-                            .truncate_fade(),
-                    )
-                    .on_press(open_new_session_prompt),
-                "button",
-                "Commit to new branch / Start session (mod+alt+shift+b)",
-                &p,
-            ),
-        );
+        unassigned = unassigned.child(a11y::interactive(
+            row()
+                .key("unassigned-new-session")
+                .h(24.0)
+                .w_full()
+                .px(space::S2)
+                .items_center()
+                .radius(p.radius_sm)
+                .fill(p.control)
+                .hover_fill(p.control_hover)
+                .border(1.0, p.card_border)
+                .child(
+                    text("New branch / Start session")
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text)
+                        .truncate_fade(),
+                )
+                .on_press(open_new_session_prompt),
+            "button",
+            "Commit to new branch / Start session (mod+alt+shift+b)",
+            &p,
+        ));
     }
     let unassigned = unassigned.child(
         col()
@@ -1686,7 +1687,7 @@ fn render_file_card(s: &State, i: usize) -> El {
         .as_deref()
         .map(|from| format!(" ← {from}"))
         .unwrap_or_default();
-    let mut first = row()
+    let first = row()
         .key(format!("assignment-row-head-{i}"))
         .h(14.0)
         .w_full()
@@ -1742,8 +1743,9 @@ fn render_file_card(s: &State, i: usize) -> El {
     }
     if entry.hunks > 0 && !entry.binary && !entry.conflicted {
         let label = if expanded { "hide" } else { "hunks" };
-        second = second.child(el().grow(1.0).min_w(0.0)).child(
-            a11y::interactive(
+        second = second
+            .child(el().grow(1.0).min_w(0.0))
+            .child(a11y::interactive(
                 row()
                     .key(format!("assignment-expand-{i}"))
                     .h(13.0)
@@ -1768,8 +1770,7 @@ fn render_file_card(s: &State, i: usize) -> El {
                 "button",
                 format!("Show hunk and line cards for {}", entry.path),
                 &p,
-            ),
-        );
+            ));
     }
     let mut card = col()
         .key(format!("assignment-row-{i}"))
@@ -1821,33 +1822,31 @@ fn render_file_card(s: &State, i: usize) -> El {
             );
         let is_huge = entry.lines >= huge_diff::MIN_HUGE_DIFF_LINES;
         let load_path = entry.path.clone();
-        notice_row = notice_row.child(
-            a11y::interactive(
-                row()
-                    .key(format!("assignment-load-large-{i}"))
-                    .h(13.0)
-                    .px(space::S1)
-                    .items_center()
-                    .radius(p.radius_sm)
-                    .fill(p.control)
-                    .border(1.0, p.card_border)
-                    .child(
-                        text(if is_huge { "Stream" } else { "Load" })
-                            .font(type_::MONO_CAPTION)
-                            .color(p.accent),
-                    )
-                    .on_press(move |st: &mut State, tx: &mut Tx| {
-                        if is_huge {
-                            opt_in_huge_diff(st, tx, &load_path);
-                        } else {
-                            changes::load_large_file(st, tx);
-                        }
-                    }),
-                "button",
-                format!("Load full diff for {}", entry.path),
-                &p,
-            ),
-        );
+        notice_row = notice_row.child(a11y::interactive(
+            row()
+                .key(format!("assignment-load-large-{i}"))
+                .h(13.0)
+                .px(space::S1)
+                .items_center()
+                .radius(p.radius_sm)
+                .fill(p.control)
+                .border(1.0, p.card_border)
+                .child(
+                    text(if is_huge { "Stream" } else { "Load" })
+                        .font(type_::MONO_CAPTION)
+                        .color(p.accent),
+                )
+                .on_press(move |st: &mut State, tx: &mut Tx| {
+                    if is_huge {
+                        opt_in_huge_diff(st, tx, &load_path);
+                    } else {
+                        changes::load_large_file(st, tx);
+                    }
+                }),
+            "button",
+            format!("Load full diff for {}", entry.path),
+            &p,
+        ));
         card = card.child(notice_row);
     }
     let card_el = a11y::interactive(
@@ -1881,9 +1880,7 @@ fn render_file_card(s: &State, i: usize) -> El {
             st.set_status(format!("Unassigned change: {path}"));
         }))
         .accepts_payload(|_: &State, payload: &DragPayload| {
-            payload.is::<FileDrag>()
-                || payload.is::<HunkDrag>()
-                || payload.is::<LineDrag>()
+            payload.is::<FileDrag>() || payload.is::<HunkDrag>() || payload.is::<LineDrag>()
         })
 }
 
@@ -1899,6 +1896,7 @@ fn render_hunk_card(s: &State, file: usize, hunk: usize) -> El {
         return row().h(CARD_ROW_HEIGHT).w_full();
     };
     let header = hunk_spec.header.clone().unwrap_or_else(|| "@@".to_owned());
+    let press_path = entry.path.clone();
     let handle = a11y::drag_handle(
         text("::")
             .key(format!("assignment-hunk-handle-{file}-{hunk}"))
@@ -1906,19 +1904,21 @@ fn render_hunk_card(s: &State, file: usize, hunk: usize) -> El {
             .color(p.accent)
             .on_drag_payload(move |st: &State| {
                 st.changes.entries.get(file).and_then(|entry| {
-                    st.changes.file_diff(&entry.path, entry.section).and_then(|diff| {
-                        diff.hunks.get(hunk).map(|_| {
-                            DragPayload::new(HunkDrag {
-                                path: entry.path.clone(),
-                                hunk_index: hunk,
-                                selection: HunkSelection {
+                    st.changes
+                        .file_diff(&entry.path, entry.section)
+                        .and_then(|diff| {
+                            diff.hunks.get(hunk).map(|_| {
+                                DragPayload::new(HunkDrag {
                                     path: entry.path.clone(),
                                     hunk_index: hunk,
-                                    line_indices: None,
-                                },
+                                    selection: HunkSelection {
+                                        path: entry.path.clone(),
+                                        hunk_index: hunk,
+                                        line_indices: None,
+                                    },
+                                })
                             })
                         })
-                    })
                 })
             }),
         &format!("hunk {} of {}", hunk + 1, entry.path),
@@ -1957,7 +1957,7 @@ fn render_hunk_card(s: &State, file: usize, hunk: usize) -> El {
                 st.lane_board.selected_unassigned = file;
                 st.changes.select_index(file);
                 st.diff_view.select_hunk(hunk);
-                st.set_status(format!("Hunk {} of {}", hunk + 1, entry.path));
+                st.set_status(format!("Hunk {} of {}", hunk + 1, press_path));
             }),
         "option",
         format!(
@@ -1999,6 +1999,9 @@ fn render_line_card(s: &State, file: usize, hunk: usize, line: usize) -> El {
         hallmark_core::LineKind::Removed => '-',
         hallmark_core::LineKind::Context => ' ',
     };
+    let press_path = entry.path.clone();
+    let old_line = line_spec.old_line;
+    let new_line = line_spec.new_line;
     let handle = a11y::drag_handle(
         text("::")
             .key(format!("assignment-line-handle-{file}-{hunk}-{line}"))
@@ -2054,14 +2057,14 @@ fn render_line_card(s: &State, file: usize, hunk: usize, line: usize) -> El {
                 st.changes.select_index(file);
                 st.diff_view.select_hunk(hunk);
                 let anchor = LineAnchor {
-                    path: entry.path.clone(),
-                    side: if line_spec.old_line.is_some() && line_spec.new_line.is_none() {
+                    path: press_path.clone(),
+                    side: if old_line.is_some() && new_line.is_none() {
                         DiffSide::Old
                     } else {
                         DiffSide::New
                     },
-                    old_line: line_spec.old_line,
-                    new_line: line_spec.new_line,
+                    old_line,
+                    new_line,
                     hunk_index: hunk,
                     line_index: line,
                 };
@@ -2071,7 +2074,7 @@ fn render_line_card(s: &State, file: usize, hunk: usize, line: usize) -> El {
                     "Line {} of hunk {} in {} (alt+l to stage line)",
                     line + 1,
                     hunk + 1,
-                    entry.path
+                    press_path
                 ));
             }),
         "button",
@@ -2488,9 +2491,21 @@ mod tests {
             "mod+alt+shift+o"
         );
         for chord in [
-            registry.get("changes.stage_file").unwrap().chord.to_string(),
-            registry.get("changes.stage_hunk").unwrap().chord.to_string(),
-            registry.get("changes.stage_line").unwrap().chord.to_string(),
+            registry
+                .get("changes.stage_file")
+                .unwrap()
+                .chord
+                .to_string(),
+            registry
+                .get("changes.stage_hunk")
+                .unwrap()
+                .chord
+                .to_string(),
+            registry
+                .get("changes.stage_line")
+                .unwrap()
+                .chord
+                .to_string(),
         ] {
             assert!(
                 matches!(chord.as_str(), "alt+s" | "alt+h" | "alt+l"),
@@ -2633,7 +2648,7 @@ mod tests {
         );
     }
 
-    fn change_entry(path: &str, status: hallmark_core::FileStatus) -> ChangeEntry {
+    fn change_entry(path: &str, status: hallmark_core::FileStatus) -> crate::changes::ChangeEntry {
         ChangeEntry {
             path: path.to_owned(),
             section: ChangeSection::Unstaged,
@@ -2680,19 +2695,22 @@ mod tests {
 
         let mut s = State::new(0);
         s.rail_panel = Some(RailPanel::LaneBoard);
-        s.changes.unstaged_diff.files.push(sample_file_diff("src/app.rs"));
+        s.changes
+            .unstaged_diff
+            .files
+            .push(sample_file_diff("src/app.rs"));
         s.changes.entries.push(change_entry(
             "src/app.rs",
             hallmark_core::FileStatus::Modified,
         ));
-        s.changes.entries.push(change_entry(
-            "src/new.rs",
-            hallmark_core::FileStatus::Added,
-        ));
         s.changes
             .entries
-            .push(change_entry("src/old.rs", hallmark_core::FileStatus::Deleted));
-        s.changes.entries.push(ChangeEntry {
+            .push(change_entry("src/new.rs", hallmark_core::FileStatus::Added));
+        s.changes.entries.push(change_entry(
+            "src/old.rs",
+            hallmark_core::FileStatus::Deleted,
+        ));
+        s.changes.entries.push(crate::changes::ChangeEntry {
             rename_from: Some("src/legacy.rs".to_owned()),
             ..change_entry("src/moved.rs", hallmark_core::FileStatus::Renamed)
         });
@@ -2708,7 +2726,10 @@ mod tests {
         });
         s.lane_board.expanded = Some("src/app.rs".to_owned());
         assert_eq!(card_rows(&s).len(), 6);
-        assert!(matches!(card_rows(&s)[1], CardRow::Hunk { file: 0, hunk: 0 }));
+        assert!(matches!(
+            card_rows(&s)[1],
+            CardRow::Hunk { file: 0, hunk: 0 }
+        ));
         assert!(matches!(
             card_rows(&s)[2],
             CardRow::Line {
@@ -2816,25 +2837,31 @@ mod tests {
         let mut s = State::new(0);
         let mut tx = Tx::default();
         crate::tabs::seed_demo_sessions(&mut s, 2);
-        s.changes
-            .entries
-            .push(change_entry("src/feature.rs", hallmark_core::FileStatus::Added));
+        s.changes.entries.push(change_entry(
+            "src/feature.rs",
+            hallmark_core::FileStatus::Added,
+        ));
         let before = s.sessions.len();
 
         open_new_session_prompt(&mut s, &mut tx);
         assert_eq!(s.rail_panel, Some(RailPanel::LaneBoard));
-        let prompt = s.lane_board.new_session_prompt.as_mut().expect("name prompt");
+        let prompt = s
+            .lane_board
+            .new_session_prompt
+            .as_mut()
+            .expect("name prompt");
         assert_eq!(prompt.path, "src/feature.rs");
-        prompt.name = "feature-from-unassigned".to_owned();
+        s.lane_board.name_edit = rune::TextEdit::new("feature-from-unassigned");
 
         let mut rendered = State::new(0);
         rendered.rail_panel = Some(RailPanel::LaneBoard);
+        rendered.lane_board.name_edit = rune::TextEdit::new("feature-from-unassigned");
         rendered.lane_board.new_session_prompt = Some(NewSessionPrompt {
             name: "feature-from-unassigned".to_owned(),
             path: "src/feature.rs".to_owned(),
             section: ChangeSection::Unstaged,
             granularity: AssignmentGranularity::File,
-            hunk_index: 0,
+            hunk_index: None,
             line_index: None,
         });
         let rt = crate::headless_runtime(rendered);
@@ -2849,7 +2876,10 @@ mod tests {
         assert_eq!(active.title, "feature-from-unassigned");
         assert_eq!(active.lanes.len(), 1);
         assert!(active.badges.dirty_worktree);
-        assert!(s.status.contains("Started session \"feature-from-unassigned\""));
+        assert!(
+            s.status
+                .contains("Started session \"feature-from-unassigned\"")
+        );
         assert!(s.status.contains("src/feature.rs"));
     }
 
@@ -2888,7 +2918,8 @@ mod tests {
         assert_eq!(s.lane_board.absorb_target, Some(0));
         assert!(s.status.contains("Absorb hunk 1 of src/a.rs into abc1234"));
         let encoded = serde_json::to_string(&s.lane_board).expect("serialize lane board");
-        let decoded: LaneBoardState = serde_json::from_str(&encoded).expect("deserialize lane board");
+        let decoded: LaneBoardState =
+            serde_json::from_str(&encoded).expect("deserialize lane board");
         assert_eq!(decoded, s.lane_board);
         confirm_absorb(&mut s, &mut tx);
         assert_eq!(s.lane_board.absorb_target, None);
