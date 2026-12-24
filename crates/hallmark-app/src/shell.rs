@@ -2516,12 +2516,35 @@ mod tests {
             "top-upstream-pill",
             "top-repo-switcher",
             "top-new-session",
-            "headerbar-window-controls",
-            "window-close",
-            "window-minimize",
-            "window-maximize",
         ] {
             assert!(rt.find(key).is_some(), "missing headerbar key {key:?}");
+        }
+        // Rune reports OS-drawn controls on macOS and Windows; headless Linux uses the in-app
+        // Ubuntu-style fallback cluster.
+        if cfg!(target_os = "linux") {
+            for key in [
+                "headerbar-window-controls",
+                "window-close",
+                "window-minimize",
+                "window-maximize",
+            ] {
+                assert!(rt.find(key).is_some(), "missing headerbar key {key:?}");
+            }
+            assert_eq!(
+                rt.state.desktop.window_controls_label(false),
+                "In-app Ubuntu headerbar controls"
+            );
+        } else {
+            assert!(rt.find("headerbar-window-controls").is_none());
+            let inset = if cfg!(target_os = "macos") {
+                "headerbar-leading-inset"
+            } else {
+                "headerbar-trailing-inset"
+            };
+            assert!(
+                rt.find(inset).is_some(),
+                "missing OS window-control inset {inset:?}"
+            );
         }
         let tree = rt.accessibility_json().to_string();
         assert!(
@@ -2531,10 +2554,6 @@ mod tests {
         assert!(
             tree.contains("Window controls"),
             "missing window controls accessibility label"
-        );
-        assert_eq!(
-            rt.state.desktop.window_controls_label(false),
-            "In-app Ubuntu headerbar controls"
         );
     }
 
