@@ -90,27 +90,16 @@ fn status_text(run: &hallmark_test::headless::HeadlessRun) -> String {
         .unwrap_or_default()
 }
 
-fn palette_script(search: &str) -> InputScript {
-    InputScript::from_json(&format!(
-        r#"[
-          {{"t": 0.10, "type": "key", "name": "p", "cmd": true}},
-          {{"t": 0.25, "type": "type", "text": {search:?}}},
-          {{"t": 0.90, "type": "key", "name": "Enter"}}
-        ]"#
-    ))
-    .expect("valid palette script")
-}
-
-fn capture_palette(
+fn capture_shortcut(
     builder: &HeadlessApp,
     name: &str,
-    search: &str,
+    chord: &str,
 ) -> hallmark_test::headless::HeadlessRun {
+    let mut steps = InputScript::new();
+    steps.shortcut(0.10, chord);
     let dir = artifact_root(SCENARIO).join(format!("{name}.json"));
-    palette_script(search)
-        .write(&dir)
-        .expect("write palette script");
-    let scripted = builder.clone().script_file(dir).frames(120).every(10);
+    steps.write(&dir).expect("write shortcut script");
+    let scripted = builder.clone().script_file(dir).frames(90).every(5);
     let run = crate::common::capture(&scripted, SCENARIO, name);
     assert_snapshot(&run, SCENARIO, name);
     run
@@ -247,7 +236,7 @@ fn m7_settings_mixed_and_capability_gated_file_dialog() {
     );
 
     // Headless runs have no desktop portal file chooser: the command degrades with a status.
-    let chooser = capture_palette(&builder, "file-dialog-gated", "Open repository");
+    let chooser = capture_shortcut(&builder, "file-dialog-gated", "mod+o");
     assert_eq!(
         status_text(&chooser),
         "File chooser unavailable in headless mode"
