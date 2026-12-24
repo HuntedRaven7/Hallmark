@@ -90,7 +90,8 @@ fn m7_prepush_tab_badges_drawer_and_blocked_push() {
     repo.write_text("src/lib.rs", &base.replace("line 1\n", "line 1 edited\n"))
         .expect("edit src");
     repo.delete_file("tests/legacy.rs").expect("delete test");
-    repo.commit_all("delete stale test").expect("commit test removal");
+    repo.commit_all("delete stale test")
+        .expect("commit test removal");
     repo.write_text("src/lib.rs", &base.replace("line 35\n", "line 35 edited\n"))
         .expect("edit src again");
     repo.commit_all("second change").expect("commit second");
@@ -104,7 +105,9 @@ fn m7_prepush_tab_badges_drawer_and_blocked_push() {
     ));
 
     // Risk flags and failed verification appear on the tab before the drawer is opened.
-    let initial = builder.capture(&root.join("badges")).expect("badges capture");
+    let initial = builder
+        .capture(&root.join("badges"))
+        .expect("badges capture");
     assert_capture(&initial);
     let tree = initial.tree().expect("badges tree");
     tree.assert_key("session-tab-demo-00").expect("active tab");
@@ -175,7 +178,11 @@ fn m7_prepush_tab_badges_drawer_and_blocked_push() {
         .expect("blocked tree")
         .assert_any_text("Push blocked")
         .expect("push still blocked by failed verify");
-    assert_ne!(remote.head(), outgoing, "push must not reach the bare remote");
+    assert_ne!(
+        remote.head(),
+        outgoing,
+        "push must not reach the bare remote"
+    );
 }
 
 #[test]
@@ -188,7 +195,8 @@ fn m7_prepush_session_marks_and_two_step_confirm_push() {
         .replace("line 35\n", "line 35 edited\n");
     repo.write_text("src/lib.rs", &edited).expect("write");
     repo.delete_file("tests/legacy.rs").expect("delete test");
-    repo.commit_all("two hunks and deleted test").expect("commit");
+    repo.commit_all("two hunks and deleted test")
+        .expect("commit");
     let outgoing = repo.head().expect("outgoing oid");
     assert_eq!(repo.ahead_behind().expect("ahead/behind"), (1, 0));
 

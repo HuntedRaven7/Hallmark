@@ -838,12 +838,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 /// Reuses [`pre_push::view`] so the active tab gets the same outgoing commit summary, combined
 /// diff, risk annotations, verification strip and guarded push button as the Review view.
 fn pre_push_drawer(s: &State, cx: &mut Cx<State>, p: &PaintTokens) -> El {
-    let title = s
-        .sessions
-        .active()
-        .map_or_else(|| "Pre-push review".to_owned(), |session| {
-            format!("Pre-push review — {}", session.title)
-        });
+    let title = s.sessions.active().map_or_else(
+        || "Pre-push review".to_owned(),
+        |session| format!("Pre-push review — {}", session.title),
+    );
     let header = row()
         .key("pre-push-drawer-header")
         .role("banner")

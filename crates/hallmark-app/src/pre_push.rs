@@ -345,7 +345,11 @@ impl PrePushState {
             .last()
             .map(|suppression| {
                 truncate(
-                    &format!("{} suppressed ({})", self.suppressed_count(), suppression.reason),
+                    &format!(
+                        "{} suppressed ({})",
+                        self.suppressed_count(),
+                        suppression.reason
+                    ),
                     48,
                 )
             })
@@ -986,22 +990,30 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         );
     if !flags.is_empty() {
         status_strip = status_strip
-            .child(compact_button("review-next-flag", "Next flag", next_risk, &p))
-            .child(compact_button("review-suppress-flag", "Suppress", suppress_flag, &p));
+            .child(compact_button(
+                "review-next-flag",
+                "Next flag",
+                next_risk,
+                &p,
+            ))
+            .child(compact_button(
+                "review-suppress-flag",
+                "Suppress",
+                suppress_flag,
+                &p,
+            ));
     }
-    let status_strip = status_strip
-        .child(el().grow(1.0).min_w(0.0))
-        .child(
-            text(decision_summary)
-                .key("review-push-status")
-                .font(type_::MONO_CAPTION)
-                .color(if decision.kind == PushDecisionKind::Blocked {
-                    p.danger
-                } else {
-                    p.text_secondary
-                })
-                .truncate_fade(),
-        );
+    let status_strip = status_strip.child(el().grow(1.0).min_w(0.0)).child(
+        text(decision_summary)
+            .key("review-push-status")
+            .font(type_::MONO_CAPTION)
+            .color(if decision.kind == PushDecisionKind::Blocked {
+                p.danger
+            } else {
+                p.text_secondary
+            })
+            .truncate_fade(),
+    );
 
     let diff_pane = diff_view::view(s, cx);
     col()
@@ -1225,7 +1237,13 @@ mod tests {
         snap.outgoing_diff.files[0].hunks[0].header = Some("@@ -1 +1,2 @@".to_owned());
         state.apply_snapshot(&snap);
         assert_eq!(state.verify_status(), "Verify: stale");
-        assert!(state.push_decision().reasons.iter().any(|r| r.contains("stale")));
+        assert!(
+            state
+                .push_decision()
+                .reasons
+                .iter()
+                .any(|r| r.contains("stale"))
+        );
     }
 
     #[test]
@@ -1244,12 +1262,17 @@ mod tests {
         });
         state.apply_snapshot(&snapshot(sample_diff(), report, None));
         assert_eq!(state.suppressed_count(), 0);
-        assert_eq!(state.suppress_first_flag("intentional skip"), Some("Skipped test".into()));
+        assert_eq!(
+            state.suppress_first_flag("intentional skip"),
+            Some("Skipped test".into())
+        );
         assert_eq!(state.suppressed_count(), 1);
         assert!(state.active_flags().is_empty());
-        assert!(state
-            .suppression_summary()
-            .is_some_and(|text| text.contains("intentional skip")));
+        assert!(
+            state
+                .suppression_summary()
+                .is_some_and(|text| text.contains("intentional skip"))
+        );
     }
 
     #[test]

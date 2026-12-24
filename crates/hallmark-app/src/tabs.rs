@@ -1858,17 +1858,23 @@ mod tests {
         sync_badges(&mut s);
 
         let first_badges = badge_summary(s.sessions.find(&first).unwrap(), &s.tabs.states[&first]);
-        assert!(first_badges
-            .badges
-            .iter()
-            .any(|b| b.key == "risk" && b.text == "!1"));
-        assert!(first_badges
-            .badges
-            .iter()
-            .any(|b| b.key == "verify" && b.text == "Vok"));
-        assert!(first_badges
-            .accessible_summary()
-            .contains("verification passed"));
+        assert!(
+            first_badges
+                .badges
+                .iter()
+                .any(|b| b.key == "risk" && b.text == "!1")
+        );
+        assert!(
+            first_badges
+                .badges
+                .iter()
+                .any(|b| b.key == "verify" && b.text == "Vok")
+        );
+        assert!(
+            first_badges
+                .accessible_summary()
+                .contains("verification passed")
+        );
 
         activate(&mut s, &mut tx, &second);
         assert!(!s.pre_push.drawer_open);
@@ -1901,7 +1907,9 @@ mod tests {
         });
         assert_eq!(VerifyBadge::from_review(&review), VerifyBadge::Failed);
         review.diff.truncated = true;
-        review.verify_store.sync_target(&VerifyTarget::from_diff(&review.diff));
+        review
+            .verify_store
+            .sync_target(&VerifyTarget::from_diff(&review.diff));
         assert_eq!(VerifyBadge::from_review(&review), VerifyBadge::Stale);
     }
 }
