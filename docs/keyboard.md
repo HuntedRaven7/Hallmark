@@ -183,6 +183,19 @@ Commands are grouped by category in registration order.
 | Switch to tab 8 | `mod+alt+8` | `⌥⌘8` | `Ctrl+Alt+8` | `tabs.switch_8` |
 | Switch to tab 9 | `mod+alt+9` | `⌥⌘9` | `Ctrl+Alt+9` | `tabs.switch_9` |
 
+## Focus
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Open focus pane | `mod+5` | `⌘5` | `Ctrl+5` | `focus.open` |
+| Focus next workspace column | `alt+right` | `⌥→` | `Alt+→` | `focus.column_next` |
+| Focus previous workspace column | `alt+left` | `⌥←` | `Alt+←` | `focus.column_previous` |
+| Show staged diff in focus | `alt+3` | `⌥3` | `Alt+3` | `focus.source_staged` |
+| Show unstaged diff in focus | `alt+4` | `⌥4` | `Alt+4` | `focus.source_unstaged` |
+| Show outgoing diff in focus | `alt+5` | `⌥5` | `Alt+5` | `focus.source_outgoing` |
+| Select next commit in lane | `alt+pagedown` | `⌥⇟` | `Alt+Page Down` | `focus.next_commit` |
+| Select previous commit in lane | `alt+pageup` | `⌥⇞` | `Alt+Page Up` | `focus.previous_commit` |
+
 ## Theme
 
 | Command | Settings chord | macOS | Linux / Windows | Command ID |

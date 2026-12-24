@@ -731,9 +731,10 @@ fn decode_row(index: usize, raw: &str) -> HugeDiffRow {
 }
 
 fn jump_button(
-    key: &'static str,
+    key: String,
     label: &'static str,
     target: Option<usize>,
+    viewport_key: String,
     p: &PaintTokens,
 ) -> El {
     let enabled = target.is_some();
@@ -754,10 +755,8 @@ fn jump_button(
             p.text_disabled
         }))
         .on_press(move |s: &mut State, tx: &mut Tx| {
-            if s.huge_diff.is_some()
-                && let Some(row) = target
-            {
-                tx.scroll_to_instant("huge-diff-viewport", 0.0, row as f32 * ROW_HEIGHT);
+            if let Some(row) = target {
+                tx.scroll_to_instant(viewport_key.as_str(), 0.0, row as f32 * ROW_HEIGHT);
                 s.status = format!("{label} → row {row}");
             }
         })
@@ -765,11 +764,20 @@ fn jump_button(
 
 /// Renders the huge-diff viewport with a fixed-height virtualized row list, bounded overscan,
 /// lazy syntax highlighting and a compact file/hunk jump index.
+///
+/// `key_prefix` lets the M7 Focus pane reuse the streaming viewer while keeping its element-tree
+/// keys distinct from the standalone huge-diff view (#125).
 pub fn view(s: &State, _: &mut Cx<State>) -> El {
     let Some(model) = &s.huge_diff else {
         return el();
     };
+    view_model(s, model, "huge-diff")
+}
+
+/// Renders a specific [`HugeDiffModel`] with element keys derived from `key_prefix`.
+pub fn view_model(s: &State, model: &HugeDiffModel, key_prefix: &str) -> El {
     let p = s.theme.paint();
+    let viewport_key = format!("{key_prefix}-viewport");
     let stats = model.stats();
     let rows = model.row_count();
     let selected_hunk = model.selected_hunk();
@@ -778,8 +786,9 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             .clamp(0, model.hunk_count().saturating_sub(1) as isize);
         model.jump_to_hunk(next as usize)
     };
+    let compact = key_prefix == "focus-huge-diff";
     let mut jump_index = row()
-        .key("huge-diff-jump-index")
+        .key(format!("{key_prefix}-jump-index"))
         .role("toolbar")
         .label("File and hunk jump index")
         .w_full()
@@ -790,38 +799,43 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .fill(p.header_bg)
         .border(1.0, p.separator)
         .child(jump_button(
-            "huge-diff-jump-first",
+            format!("{key_prefix}-jump-first"),
             "First",
             model.jump_to_hunk(0),
+            viewport_key.clone(),
             &p,
         ))
         .child(jump_button(
-            "huge-diff-jump-prev",
-            "Prev hunk",
+            format!("{key_prefix}-jump-prev"),
+            if compact { "Prev" } else { "Prev hunk" },
             hunk_jump(-1),
+            viewport_key.clone(),
             &p,
         ))
         .child(jump_button(
-            "huge-diff-jump-next",
-            "Next hunk",
+            format!("{key_prefix}-jump-next"),
+            if compact { "Next" } else { "Next hunk" },
             hunk_jump(1),
+            viewport_key.clone(),
             &p,
         ))
         .child(jump_button(
-            "huge-diff-jump-last",
+            format!("{key_prefix}-jump-last"),
             "Last",
             model.jump_to_hunk(model.hunk_count().saturating_sub(1)),
+            viewport_key.clone(),
             &p,
         ));
-    // Compact, bounded file jump strip (at most 3 buttons so the toolbar never overflows).
-    for index in 0..model.file_count().min(3) {
+    // Compact, bounded file jump strip so the toolbar never overflows the Focus column.
+    for index in 0..model.file_count().min(if compact { 2 } else { 3 }) {
         let target = model.jump_to_file(index);
         let Some(file) = model.files().get(index) else {
             continue;
         };
         let name = file.path.rsplit('/').next().unwrap_or(&file.path);
         let label = name.get(..10).unwrap_or(name).to_owned();
-        let key = format!("huge-diff-jump-file-{index}");
+        let key = format!("{key_prefix}-jump-file-{index}");
+        let scroll_target = viewport_key.clone();
         jump_index = jump_index.child(
             row()
                 .key(key)
@@ -839,17 +853,15 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                         .color(p.accent),
                 )
                 .on_press(move |s: &mut State, tx: &mut Tx| {
-                    if s.huge_diff.is_some()
-                        && let Some(row) = target
-                    {
-                        tx.scroll_to_instant("huge-diff-viewport", 0.0, row as f32 * ROW_HEIGHT);
+                    if let Some(row) = target {
+                        tx.scroll_to_instant(scroll_target.as_str(), 0.0, row as f32 * ROW_HEIGHT);
                         s.status = format!("Jump: {label} (row {row})");
                     }
                 }),
         );
     }
     let meta = row()
-        .key("huge-diff-meta")
+        .key(format!("{key_prefix}-meta"))
         .w_full()
         .h(18.0)
         .px(space::S2)
@@ -865,35 +877,50 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 model.index_bytes() / 1024,
                 stats.window_loads
             ))
-            .key("huge-diff-stats")
+            .key(format!("{key_prefix}-stats"))
             .font(type_::MONO_CAPTION)
             .color(p.text_secondary),
         );
 
+    let row_prefix = key_prefix.to_owned();
+    let key_prefix_for_rows = key_prefix.to_owned();
     let viewport = col()
-        .key("huge-diff-viewport")
+        .key(viewport_key.clone())
         .role("region")
         .label("Huge diff")
+        .focusable(true)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
         .child(
             col()
-                .key("huge-diff-rows")
+                .key(format!("{key_prefix}-rows"))
                 .w_full()
                 .growth(GrowthSpec::default())
                 .virtual_overscan(OVERSCAN_VIEWPORTS, OVERSCAN_EDGE)
                 .virtual_rows(
                     rows,
                     ROW_HEIGHT,
-                    |_s: &State, i| Cow::Owned(format!("huge-diff-line-{i}")),
-                    |s: &State, i| render_row(s, i),
+                    move |_s: &State, i| Cow::Owned(format!("{row_prefix}-line-{i}")),
+                    move |s: &State, i| {
+                        render_row_for(
+                            s,
+                            active_model(s, &key_prefix_for_rows),
+                            &key_prefix_for_rows,
+                            i,
+                        )
+                    },
                 ),
         );
+    let viewport = if key_prefix == "focus-huge-diff" {
+        crate::theme::focus_ring(viewport, &p)
+    } else {
+        viewport
+    };
 
     col()
-        .key("huge-diff-viewer")
+        .key(format!("{key_prefix}-viewer"))
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -902,9 +929,20 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .child(viewport)
 }
 
-fn render_row(s: &State, i: usize) -> El {
+fn active_model(s: &State, key_prefix: &str) -> Option<&HugeDiffModel> {
+    if key_prefix == "huge-diff" {
+        s.huge_diff.as_ref()
+    } else {
+        s.focus_pane
+            .huge_diff
+            .as_ref()
+            .or(s.huge_diff.as_ref())
+    }
+}
+
+fn render_row_for(s: &State, model: Option<&HugeDiffModel>, key_prefix: &str, i: usize) -> El {
     let p = s.theme.paint();
-    let Some(model) = &s.huge_diff else {
+    let Some(model) = model else {
         return row().h(ROW_HEIGHT);
     };
     let Some(decoded) = model.row(i) else {
@@ -938,7 +976,7 @@ fn render_row(s: &State, i: usize) -> El {
         code = code.color_spans_shared(spans);
     }
     row()
-        .key(format!("huge-diff-line-{i}"))
+        .key(format!("{key_prefix}-line-{i}"))
         .h(ROW_HEIGHT)
         .w_full()
         .px(space::S2)
@@ -949,11 +987,11 @@ fn render_row(s: &State, i: usize) -> El {
         .label(format!("Huge diff row {i}"))
         .child(
             text(gutter)
-                .key(format!("huge-diff-gutter-{i}"))
+                .key(format!("{key_prefix}-gutter-{i}"))
                 .font(type_::MONO_CAPTION)
                 .color(p.text_secondary),
         )
-        .child(code.key(format!("huge-diff-code-{i}")))
+        .child(code.key(format!("{key_prefix}-code-{i}")))
 }
 
 #[cfg(test)]

@@ -26,6 +26,8 @@ pub enum ViewId {
     History,
     Worktrees,
     Keymap,
+    /// Three-pane M7 lane board with the staged/unstaged/outgoing Focus pane (#125).
+    Focus,
 }
 
 impl ViewId {
@@ -36,6 +38,7 @@ impl ViewId {
             Self::History => "History",
             Self::Worktrees => "Worktrees",
             Self::Keymap => "Keybindings",
+            Self::Focus => "Focus",
         }
     }
 }
@@ -487,6 +490,7 @@ pub fn default_commands() -> Vec<Command> {
     commands.extend(worktree_dashboard::commands());
     commands.extend(agent_review::commands());
     commands.extend(tabs::commands());
+    commands.extend(crate::focus_pane::commands());
     commands
 }
 
@@ -513,13 +517,21 @@ pub fn set_view(s: &mut State, tx: &mut Tx, view: ViewId) {
             }
         }
         ViewId::Keymap => {}
+        ViewId::Focus => crate::focus_pane::sync_view(s),
     }
-    agent_review::sync_view(s);
+    if view != ViewId::Focus {
+        agent_review::sync_view(s);
+    }
     s.status = format!("View: {}", view.label());
 }
 
 pub fn open_changes(s: &mut State, tx: &mut Tx) {
     set_view(s, tx, ViewId::Changes);
+}
+
+/// Opens the M7 three-pane lane board and Focus diff pane (#125).
+pub fn open_focus(s: &mut State, tx: &mut Tx) {
+    set_view(s, tx, ViewId::Focus);
 }
 
 pub fn open_review(s: &mut State, tx: &mut Tx) {
@@ -861,6 +873,7 @@ fn sync_hunk_selection(s: &mut State) {
     match s.view {
         ViewId::Changes => s.changes.selected_line = s.diff_view.selected_anchor().cloned(),
         ViewId::Review => s.pre_push.selected_hunk = s.selected_hunk,
+        ViewId::Focus => s.focus_pane.selected_hunk = s.selected_hunk,
         _ => {}
     }
 }
@@ -871,7 +884,9 @@ pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
         return;
     };
     s.status_pinned = false;
-    if s.jj_view.loaded && command.id.starts_with("changes.") {
+    if s.view == ViewId::Focus && crate::focus_pane::handle_shared_command(s, id) {
+        // Focus pane handles shared diff/review/file commands against its own selection.
+    } else if s.jj_view.loaded && command.id.starts_with("changes.") {
         jj_view::handle_changes_command(s, tx, command.id);
     } else {
         (command.run)(s, tx);
@@ -1081,6 +1096,7 @@ pub fn state_from_args() -> State {
             "history" => ViewId::History,
             "worktrees" => ViewId::Worktrees,
             "keymap" => ViewId::Keymap,
+            "focus" => ViewId::Focus,
             "agent" => {
                 state.agent_review.panel_open = true;
                 ViewId::Changes
@@ -1104,7 +1120,9 @@ pub fn state_from_args() -> State {
             || arg.starts_with("--tree=")
             || arg.starts_with("--script=")
     });
-    if state.view == ViewId::Review {
+    if state.view == ViewId::Focus {
+        crate::focus_pane::sync_view(&mut state);
+    } else if state.view == ViewId::Review {
         pre_push::sync_view(&mut state);
     } else {
         changes::sync_view(&mut state);
@@ -1396,6 +1414,15 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 open_changes as fn(&mut State, &mut Tx),
             ),
             (
+                "nav-focus",
+                "F",
+                "Focus",
+                "Focus pane",
+                "Focus pane — staged, unstaged and outgoing diff (mod+5)",
+                ViewId::Focus,
+                open_focus,
+            ),
+            (
                 "nav-review",
                 "R",
                 "Rev",
@@ -1532,6 +1559,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             }
             ViewId::Review => pre_push::view(s, cx),
             ViewId::Worktrees => worktree_dashboard::view(s, cx),
+            ViewId::Focus => crate::focus_pane::view(s, cx),
         },
     };
 
