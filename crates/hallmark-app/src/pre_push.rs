@@ -408,11 +408,18 @@ fn compact_button(
             .label(label)
             .h(18.0)
             .px(space::S1)
+            .min_w(0.0)
+            .shrink()
             .center_y()
             .radius(p.radius_sm)
             .fill(p.control)
             .border(1.0, p.card_border)
-            .child(text(label).font(type_::MONO_CAPTION).color(p.text))
+            .child(
+                text(label)
+                    .font(type_::MONO_CAPTION)
+                    .color(p.text)
+                    .truncate_fade(),
+            )
             .on_press(run),
         p,
     )

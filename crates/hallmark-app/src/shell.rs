@@ -1106,6 +1106,7 @@ mod tests {
             tree["warnings"]
         );
         rt.key(key_event(Key::Escape, Mods::NONE));
+        rt.frame(1.0 / 60.0);
         assert!(!rt.state.pre_push.drawer_open);
     }
 }
