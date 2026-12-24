@@ -1,6 +1,5 @@
 [
   {"t": 0.10, "type": "key", "name": "p", "cmd": true},
-  {"t": 0.20, "type": "type", "text": "absorb"},
-  {"t": 0.40, "type": "key", "name": "Enter"},
-  {"t": 0.60, "type": "key", "name": "t", "cmd": true, "alt": true}
+  {"t": 0.20, "type": "type", "text": "focus lane board"},
+  {"t": 0.90, "type": "key", "name": "Enter"}
 ]

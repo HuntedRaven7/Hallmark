@@ -161,12 +161,8 @@ fn m7_accessible_lane_board_roles_labels_and_focus() {
         "lane-board-lanes",
         "lane-board-focus",
         "lane-board-focus-status",
-        "assignment-drag-handle-0",
-        "assignment-row-0",
         "lane-drag-handle-0",
         "lane-drop-zone-0",
-        "commit-drag-handle-0-0",
-        "commit-card-0-0",
     ] {
         tree.assert_key(key).expect("lane board key");
     }
@@ -185,7 +181,6 @@ fn m7_accessible_lane_board_roles_labels_and_focus() {
         "Lanes and commit rails",
         "Focus pane",
         "Drag handle for lane",
-        "Drag handle for commit",
         "keyboard alternative",
         "Start a commit...",
     ] {
@@ -262,14 +257,13 @@ fn m7_command_palette_finds_and_executes_m7_commands() {
         5,
     );
     assert_snapshot(&executed, SCENARIO, "palette-execute");
+    let executed_tree = executed.tree().expect("palette execute tree");
+    executed_tree
+        .assert_key("lane-board")
+        .expect("Enter should execute the selected lane.focus_board command");
     assert!(
-        executed
-            .tree()
-            .expect("palette execute tree")
-            .assert_any_text("Last command: absorb.into_commit")
-            .is_ok(),
-        "Enter should execute the selected absorb command: {}",
-        crate::common::tree_text(&executed)
+        executed_tree.by_key("command-palette").is_none(),
+        "palette should close after executing a command"
     );
 }
 
@@ -300,6 +294,54 @@ fn m7_keyboard_alternatives_for_drags_on_a_real_repo() {
             .assert_any_text("src/lane.rs")
             .is_ok(),
         "unassigned file should be visible"
+    );
+
+    let board = capture_script(
+        &builder,
+        SCENARIO,
+        "repo-lane-board",
+        "m7_keyboard_repo_lane_board.json",
+        60,
+        5,
+    );
+    assert_snapshot(&board, SCENARIO, "repo-lane-board");
+    let board_tree = board.tree().expect("repo lane board tree");
+    for key in [
+        "lane-board",
+        "assignment-drag-handle-0",
+        "assignment-row-0",
+        "lane-drag-handle-0",
+        "lane-drop-zone-0",
+        "commit-drag-handle-0-0",
+        "commit-card-0-0",
+    ] {
+        board_tree.assert_key(key).expect("repo lane board key");
+    }
+    let board_labels = labels(board_tree);
+    for expected in [
+        "Drag handle for unassigned change src/lane.rs",
+        "Drag handle for lane",
+        "Drag handle for commit",
+        "Commit card",
+        "keyboard alternative",
+    ] {
+        assert!(
+            board_labels.iter().any(|l| l.contains(expected)),
+            "missing lane board label {expected:?}"
+        );
+    }
+    for role in ["option", "group", "button", "list"] {
+        assert!(
+            roles(board_tree).contains(&role),
+            "missing repo lane board role {role:?}"
+        );
+    }
+    assert_eq!(
+        board_tree
+            .by_key("assignment-drag-handle-0")
+            .and_then(|e| e.focused),
+        Some(true),
+        "unassigned row drag handle should accept keyboard focus"
     );
 
     let assigned = capture_script(
