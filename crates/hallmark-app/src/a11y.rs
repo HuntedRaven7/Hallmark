@@ -24,12 +24,7 @@ pub fn drag_handle_label(subject: &str, keyboard_alternative: &str) -> String {
 
 /// Wraps a drag handle with a button role, descriptive label, focusability and visible focus ring.
 #[must_use]
-pub fn drag_handle(
-    el: El,
-    subject: &str,
-    keyboard_alternative: &str,
-    p: &PaintTokens,
-) -> El {
+pub fn drag_handle(el: El, subject: &str, keyboard_alternative: &str, p: &PaintTokens) -> El {
     interactive(
         el,
         "button",
@@ -61,8 +56,7 @@ mod tests {
         let chord: Chord = "mod+alt+l".parse().expect("valid chord");
         assert!(shortcut_label("Focus lane board", chord, KeyPlatform::Mac).ends_with("(⌥⌘L)"));
         assert!(
-            shortcut_label("Focus lane board", chord, KeyPlatform::Linux)
-                .ends_with("(Ctrl+Alt+L)")
+            shortcut_label("Focus lane board", chord, KeyPlatform::Linux).ends_with("(Ctrl+Alt+L)")
         );
     }
 }

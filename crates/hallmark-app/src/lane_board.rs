@@ -22,7 +22,6 @@ use crate::changes;
 use crate::command::Command;
 use crate::session::{self, SessionLane};
 use crate::shell::RailPanel;
-use crate::theme::PaintTokens;
 use rune::tok::{space, type_};
 use rune::{
     Chord, ChordKey, ChordMod, Cx, DragPayload, El, GrowthSpec, ScrollSpec, Tx, col, row, text,
@@ -368,14 +367,14 @@ pub fn commands() -> Vec<Command> {
             title: "Next operation in timeline",
             category: "Timeline",
             chord: mod_alt_key(ChordKey::Char('i')),
-            run: |s, tx| move_timeline(s, tx, 1),
+            run: |s, _tx| move_timeline(s, 1),
         },
         Command {
             id: "timeline.previous",
             title: "Previous operation in timeline",
             category: "Timeline",
             chord: mod_alt_key(ChordKey::Char('m')),
-            run: |s, tx| move_timeline(s, tx, -1),
+            run: |s, _tx| move_timeline(s, -1),
         },
         Command {
             id: "timeline.preview",
@@ -468,7 +467,10 @@ fn select_lane_delta(s: &mut State, delta: isize) {
         s.set_status("No active session for lane navigation");
         return;
     };
-    let len = s.sessions.find(&id).map_or(0, |session| session.lanes.len());
+    let len = s
+        .sessions
+        .find(&id)
+        .map_or(0, |session| session.lanes.len());
     if len == 0 {
         s.set_status("No lanes in active session");
         return;
@@ -501,12 +503,19 @@ fn new_lane(s: &mut State, _tx: &mut Tx) {
         s.set_status("Create a session tab before adding a lane");
         return;
     };
-    let seq = s.sessions.find(&id).map_or(1, |session| session.lanes.len() + 1);
+    let seq = s
+        .sessions
+        .find(&id)
+        .map_or(1, |session| session.lanes.len() + 1);
     let lane = SessionLane::new(format!("lane-{seq}"), format!("Lane {seq}"));
     match s.sessions.add_lane(&id, lane.clone()) {
         Ok(index) => {
             let _ = s.sessions.select_lane(&id, index);
-            s.set_status(format!("Created lane {} at position {}", lane.title, index + 1));
+            s.set_status(format!(
+                "Created lane {} at position {}",
+                lane.title,
+                index + 1
+            ));
         }
         Err(err) => s.set_status(err.to_string()),
     }
@@ -568,7 +577,9 @@ fn start_commit(s: &mut State, _tx: &mut Tx) {
 
 fn push_lane(s: &mut State, _tx: &mut Tx) {
     let lane = active_lane(s).unwrap_or_else(|| "main".to_owned());
-    s.set_status(format!("Push lane {lane}: pre-push review and verification required"));
+    s.set_status(format!(
+        "Push lane {lane}: pre-push review and verification required"
+    ));
 }
 
 fn select_card_delta(s: &mut State, delta: isize) {
@@ -581,7 +592,10 @@ fn select_card_delta(s: &mut State, delta: isize) {
     let next = (current + delta).rem_euclid(len as isize) as usize;
     s.lane_board.selected_card = next;
     let commit = &s.reorder.commits[next];
-    s.set_status(format!("Commit card: {} {}", commit.short_id, commit.subject));
+    s.set_status(format!(
+        "Commit card: {} {}",
+        commit.short_id, commit.subject
+    ));
 }
 
 fn next_card(s: &mut State, _tx: &mut Tx) {
@@ -622,7 +636,9 @@ fn previous_unassigned(s: &mut State, _tx: &mut Tx) {
 fn assign_to_lane(s: &mut State, tx: &mut Tx) {
     let lane = active_lane(s).unwrap_or_else(|| "focused lane".to_owned());
     let Some(path) = s.changes.selected_entry().map(|entry| entry.path.clone()) else {
-        s.set_status(format!("Assign to lane {lane}: no unassigned change selected"));
+        s.set_status(format!(
+            "Assign to lane {lane}: no unassigned change selected"
+        ));
         return;
     };
     changes::stage_file(s, tx);
@@ -724,7 +740,7 @@ fn enter_edit_mode(s: &mut State, _tx: &mut Tx) {
         .commits
         .get(s.lane_board.selected_card)
         .map(|commit| commit.short_id.clone())
-        .or_else(active_lane)
+        .or_else(|| active_lane(s))
         .unwrap_or_else(|| "working copy".to_owned());
     s.lane_board.edit_mode_commit = Some(commit.clone());
     s.lane_board.last_keyboard_alternative = Some("edit_mode.enter".to_owned());
@@ -738,12 +754,14 @@ fn leave_edit_mode(s: &mut State, save: bool) {
         s.set_status("Not in edit mode");
         return;
     };
-    s.lane_board.last_keyboard_alternative = Some(if save {
-        "edit_mode.save"
-    } else {
-        "edit_mode.cancel"
-    }
-    .to_owned());
+    s.lane_board.last_keyboard_alternative = Some(
+        if save {
+            "edit_mode.save"
+        } else {
+            "edit_mode.cancel"
+        }
+        .to_owned(),
+    );
     s.set_status(if save {
         format!("Saved and exited edit mode for {commit}")
     } else {
@@ -761,8 +779,9 @@ fn cancel_edit_mode(s: &mut State, _tx: &mut Tx) {
 
 fn move_timeline(s: &mut State, delta: isize) {
     let entries = timeline_entries(s);
-    let next = (s.lane_board.timeline_selected as isize + delta).rem_euclid(entries.len() as isize);
-    s.lane_board.timeline_selected = next as usize;
+    let next = (s.lane_board.timeline_selected as isize + delta).rem_euclid(entries.len() as isize)
+        as usize;
+    s.lane_board.timeline_selected = next;
     s.set_status(format!("Timeline {}: {}", next + 1, entries[next]));
 }
 
@@ -803,16 +822,21 @@ fn swap_split(s: &mut State, _tx: &mut Tx) {
         return;
     }
     s.lane_board.split_focus = 1 - s.lane_board.split_focus;
-    s.set_status(format!("Swapped split panes; focus {}", s.lane_board.split_focus + 1));
+    s.set_status(format!(
+        "Swapped split panes; focus {}",
+        s.lane_board.split_focus + 1
+    ));
 }
 
 fn focus_split(s: &mut State, _tx: &mut Tx, delta: isize) {
     if s.lane_board.split.is_none() {
         s.lane_board.split = Some(SplitAxis::Horizontal);
     }
-    s.lane_board.split_focus = (s.lane_board.split_focus as isize + delta)
-        .rem_euclid(2) as usize;
-    s.set_status(format!("Focused split pane {}", s.lane_board.split_focus + 1));
+    s.lane_board.split_focus = (s.lane_board.split_focus as isize + delta).rem_euclid(2) as usize;
+    s.set_status(format!(
+        "Focused split pane {}",
+        s.lane_board.split_focus + 1
+    ));
 }
 
 fn toggle_split_sync(s: &mut State, _tx: &mut Tx) {
@@ -840,7 +864,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                 .lanes
                 .iter()
                 .enumerate()
-                .map(|(i, lane)| (lane.id.clone(), lane.title.clone()))
+                .map(|(_, lane)| (lane.id.clone(), lane.title.clone()))
                 .chain(if session.lanes.is_empty() {
                     Some((String::new(), "main".to_owned()))
                 } else {
@@ -1090,7 +1114,11 @@ fn render_unassigned_row(s: &State, i: usize) -> El {
                 },
             )
             .checked(selected)
-            .child(text(entry.status_label()).font(type_::MONO_CAPTION).color(p.accent))
+            .child(
+                text(entry.status_label())
+                    .font(type_::MONO_CAPTION)
+                    .color(p.accent),
+            )
             .child(
                 text(entry.path.as_str())
                     .font(type_::MONO_CAPTION)
@@ -1110,7 +1138,8 @@ fn render_unassigned_row(s: &State, i: usize) -> El {
         "option",
         format!(
             "Unassigned {} {}; keyboard alternative: mod+alt+enter to assign to lane",
-            entry.status_label(), entry.path
+            entry.status_label(),
+            entry.path
         ),
         &p,
     );
@@ -1217,9 +1246,12 @@ fn render_lane(s: &State, i: usize) -> El {
                                 ));
                             }
                         })
-                        .on_press(move |st: &mut State, _tx: &mut Tx| {
-                            st.lane_board.selected_card = 0;
-                            st.set_status(format!("Start commit in lane {title}"));
+                        .on_press({
+                            let press_title = title.clone();
+                            move |st: &mut State, _tx: &mut Tx| {
+                                st.lane_board.selected_card = 0;
+                                st.set_status(format!("Start commit in lane {press_title}"));
+                            }
                         }),
                     "button",
                     format!(
@@ -1387,12 +1419,38 @@ mod tests {
             assert!(!command.chord.has(ChordMod::Ctrl));
             assert!(!command.chord.has(ChordMod::Super));
         }
-        assert_eq!(registry.get("tabs.move_left").unwrap().chord.to_string(), "alt+shift+left");
-        assert_eq!(registry.get("lane.focus_board").unwrap().chord.to_string(), "mod+alt+l");
-        assert_eq!(registry.get("assignment.to_lane").unwrap().chord.to_string(), "mod+alt+enter");
-        assert_eq!(registry.get("absorb.into_commit").unwrap().chord.to_string(), "alt+shift+e");
-        assert_eq!(registry.get("edit_mode.enter").unwrap().chord.to_string(), "alt+shift+q");
-        assert_eq!(registry.get("split.vertical").unwrap().chord.to_string(), "mod+alt+shift+v");
+        assert_eq!(
+            registry.get("tabs.move_left").unwrap().chord.to_string(),
+            "alt+shift+left"
+        );
+        assert_eq!(
+            registry.get("lane.focus_board").unwrap().chord.to_string(),
+            "mod+alt+l"
+        );
+        assert_eq!(
+            registry
+                .get("assignment.to_lane")
+                .unwrap()
+                .chord
+                .to_string(),
+            "mod+alt+enter"
+        );
+        assert_eq!(
+            registry
+                .get("absorb.into_commit")
+                .unwrap()
+                .chord
+                .to_string(),
+            "alt+shift+e"
+        );
+        assert_eq!(
+            registry.get("edit_mode.enter").unwrap().chord.to_string(),
+            "alt+shift+q"
+        );
+        assert_eq!(
+            registry.get("split.vertical").unwrap().chord.to_string(),
+            "mod+alt+shift+v"
+        );
     }
 
     #[test]
@@ -1472,18 +1530,22 @@ mod tests {
             bytes: 42,
             too_large: false,
         });
-        s.reorder.commits.push(hallmark_git::rebase_ops::CommitInfo {
-            oid: "abc1234".to_owned(),
-            short_id: "abc1234".to_owned(),
-            subject: "Implement lane board".to_owned(),
-            parents: Vec::new(),
-            refs: Vec::new(),
-            published: false,
-        });
+        s.reorder
+            .commits
+            .push(hallmark_git::rebase_ops::CommitInfo {
+                oid: "abc1234".to_owned(),
+                short_id: "abc1234".to_owned(),
+                subject: "Implement lane board".to_owned(),
+                parents: Vec::new(),
+                refs: Vec::new(),
+                published: false,
+            });
         let mut rt = crate::headless_runtime(s);
         let elements = rt.elements();
         let roles: Vec<&str> = elements.iter().map(|e| e.role).collect();
-        for role in ["region", "listbox", "option", "group", "button", "list", "status"] {
+        for role in [
+            "region", "listbox", "option", "group", "button", "list", "status",
+        ] {
             assert!(roles.contains(&role), "missing role {role:?} in {roles:?}");
         }
         let labels: Vec<&str> = elements.iter().filter_map(|e| e.label.as_deref()).collect();
@@ -1509,6 +1571,9 @@ mod tests {
             .find(|e| e.key.as_deref() == Some("lane-drag-handle-0"))
             .expect("lane drag handle is still mounted");
         assert!(focused.focused, "lane drag handle accepted focus");
-        assert!(focused.focus_visible, "focused handle must show a focus ring");
+        assert!(
+            focused.focus_visible,
+            "focused handle must show a focus ring"
+        );
     }
 }

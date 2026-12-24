@@ -1953,11 +1953,17 @@ fn keymap_view(s: &State, p: &PaintTokens) -> El {
         );
     for (i, (gesture, chord)) in [
         ("Session tab reorder", "alt+shift+left / right"),
-        ("Lane switch / reorder", "alt+left / right, mod+alt+left / right"),
+        (
+            "Lane switch / reorder",
+            "alt+left / right, mod+alt+left / right",
+        ),
         ("Assign selection to lane", "mod+alt+enter"),
         ("Unassign selection", "mod+alt+shift+u"),
         ("Absorb into commit", "alt+shift+e"),
-        ("Commit reorder / squash", "alt+shift+up / down, alt+shift+s"),
+        (
+            "Commit reorder / squash",
+            "alt+shift+up / down, alt+shift+s",
+        ),
     ]
     .iter()
     .enumerate()
@@ -2021,7 +2027,11 @@ fn keymap_view(s: &State, p: &PaintTokens) -> El {
                     .border(1.0, p.separator)
                     .child(text(command.title).font(type_::BODY).color(p.text))
                     .child(el().grow(1.0))
-                    .child(text(chord.clone()).font(type_::MONO_CAPTION).color(p.accent))
+                    .child(
+                        text(chord.clone())
+                            .font(type_::MONO_CAPTION)
+                            .color(p.accent),
+                    )
                     .on_press(move |st: &mut State, tx: &mut Tx| run(st, tx)),
                 "button",
                 format!("{} ({}); {}", command.title, chord, command.id),

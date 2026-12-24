@@ -167,7 +167,9 @@ fn m7_accessible_lane_board_roles_labels_and_focus() {
     ] {
         tree.assert_key(key).expect("lane board key");
     }
-    for role in ["region", "listbox", "option", "group", "button", "list", "status"] {
+    for role in [
+        "region", "listbox", "option", "group", "button", "list", "status",
+    ] {
         assert!(
             roles(&tree).contains(&role),
             "missing lane board accessibility role {role:?}"
@@ -307,8 +309,7 @@ fn m7_keyboard_alternatives_for_drags_on_a_real_repo() {
     assert_snapshot(&assigned, SCENARIO, "assign");
     let tree = assigned.tree().expect("assign tree");
     assert!(
-        tree.assert_any_text("Assigned src/lane.rs to lane")
-            .is_ok(),
+        tree.assert_any_text("Assigned src/lane.rs to lane").is_ok(),
         "mod+alt+enter should assign the selected file to the focused lane: {}",
         crate::common::tree_text(&assigned)
     );
@@ -363,14 +364,7 @@ fn m7_keyboard_alternatives_for_drags_on_a_real_repo() {
         "alt+shift+q then mod+alt+shift+s should enter and leave edit mode"
     );
 
-    let split = capture_script(
-        &builder,
-        SCENARIO,
-        "split",
-        "m7_keyboard_split.json",
-        60,
-        5,
-    );
+    let split = capture_script(&builder, SCENARIO, "split", "m7_keyboard_split.json", 60, 5);
     assert_snapshot(&split, SCENARIO, "split");
     assert!(
         split
