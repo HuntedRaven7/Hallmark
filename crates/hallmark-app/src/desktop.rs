@@ -453,7 +453,7 @@ pub fn commands() -> Vec<Command> {
             id: "desktop.mixed_theme",
             title: "Use Yaru Mixed theme",
             category: "Desktop",
-            chord: Chord::new(ChordKey::Char('v'))
+            chord: Chord::new(ChordKey::Char('h'))
                 .with(ChordMod::Alt)
                 .with(ChordMod::Shift),
             run: mixed_theme,

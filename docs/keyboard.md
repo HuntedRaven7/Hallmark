@@ -183,13 +183,82 @@ Commands are grouped by category in registration order.
 | Switch to tab 8 | `mod+alt+8` | `⌥⌘8` | `Ctrl+Alt+8` | `tabs.switch_8` |
 | Switch to tab 9 | `mod+alt+9` | `⌥⌘9` | `Ctrl+Alt+9` | `tabs.switch_9` |
 
+## Lane
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Focus lane board | `mod+alt+l` | `⌥⌘L` | `Ctrl+Alt+L` | `lane.focus_board` |
+| Next lane | `alt+right` | `⌥→` | `Alt+→` | `lane.next` |
+| Previous lane | `alt+left` | `⌥←` | `Alt+←` | `lane.previous` |
+| Create lane in active session | `mod+shift+n` | `⇧⌘N` | `Ctrl+Shift+N` | `lane.new` |
+| Move lane left | `mod+alt+left` | `⌥⌘←` | `Ctrl+Alt+←` | `lane.move_left` |
+| Move lane right | `mod+alt+right` | `⌥⌘→` | `Ctrl+Alt+→` | `lane.move_right` |
+| Apply lane to workspace | `mod+alt+a` | `⌥⌘A` | `Ctrl+Alt+A` | `lane.apply` |
+| Unapply lane from workspace | `mod+alt+e` | `⌥⌘E` | `Ctrl+Alt+E` | `lane.unapply` |
+| Start commit in focused lane | `mod+alt+c` | `⌥⌘C` | `Ctrl+Alt+C` | `lane.start_commit` |
+| Push focused lane | `mod+alt+g` | `⌥⌘G` | `Ctrl+Alt+G` | `lane.push` |
+| Next commit card in lane | `mod+alt+down` | `⌥⌘↓` | `Ctrl+Alt+↓` | `lane.next_card` |
+| Previous commit card in lane | `mod+alt+up` | `⌥⌘↑` | `Ctrl+Alt+↑` | `lane.previous_card` |
+
+## Assignment
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Focus Unassigned column | `mod+shift+1` | `⇧⌘1` | `Ctrl+Shift+1` | `assignment.focus_unassigned` |
+| Focus Lanes column | `mod+shift+2` | `⇧⌘2` | `Ctrl+Shift+2` | `assignment.focus_lanes` |
+| Focus diff pane | `mod+shift+3` | `⇧⌘3` | `Ctrl+Shift+3` | `assignment.focus_diff` |
+| Next unassigned change | `mod+alt+j` | `⌥⌘J` | `Ctrl+Alt+J` | `assignment.next` |
+| Previous unassigned change | `mod+alt+k` | `⌥⌘K` | `Ctrl+Alt+K` | `assignment.previous` |
+| Assign selection to focused lane | `mod+alt+enter` | `⌥⌘↩` | `Ctrl+Alt+Enter` | `assignment.to_lane` |
+| Assign selection to new lane | `mod+alt+shift+n` | `⌥⇧⌘N` | `Ctrl+Alt+Shift+N` | `assignment.to_new_lane` |
+| Unassign selection from lane | `mod+alt+shift+u` | `⌥⇧⌘U` | `Ctrl+Alt+Shift+U` | `assignment.unassign` |
+
+## Absorb
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Absorb selection into commit | `alt+shift+e` | `⌥⇧E` | `Alt+Shift+E` | `absorb.into_commit` |
+| Next absorb target commit | `mod+alt+shift+down` | `⌥⇧⌘↓` | `Ctrl+Alt+Shift+↓` | `absorb.next_target` |
+| Previous absorb target commit | `mod+alt+shift+up` | `⌥⇧⌘↑` | `Ctrl+Alt+Shift+↑` | `absorb.previous_target` |
+| Confirm absorb preview | `mod+alt+shift+enter` | `⌥⇧⌘↩` | `Ctrl+Alt+Shift+Enter` | `absorb.confirm` |
+| Cancel absorb preview | `mod+alt+shift+x` | `⌥⇧⌘X` | `Ctrl+Alt+Shift+X` | `absorb.cancel` |
+
+## Edit mode
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Enter edit mode for selected commit | `alt+shift+q` | `⌥⇧Q` | `Alt+Shift+Q` | `edit_mode.enter` |
+| Save and exit edit mode | `mod+alt+shift+s` | `⌥⇧⌘S` | `Ctrl+Alt+Shift+S` | `edit_mode.save` |
+| Cancel edit mode | `alt+shift+u` | `⌥⇧U` | `Alt+Shift+U` | `edit_mode.cancel` |
+
+## Timeline
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Next operation in timeline | `mod+alt+i` | `⌥⌘I` | `Ctrl+Alt+I` | `timeline.next` |
+| Previous operation in timeline | `mod+alt+m` | `⌥⌘M` | `Ctrl+Alt+M` | `timeline.previous` |
+| Preview selected operation snapshot | `mod+alt+q` | `⌥⌘Q` | `Ctrl+Alt+Q` | `timeline.preview` |
+| Undo selected operation | `mod+alt+z` | `⌥⌘Z` | `Ctrl+Alt+Z` | `timeline.undo` |
+
+## Split
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Split view horizontally | `mod+alt+shift+h` | `⌥⇧⌘H` | `Ctrl+Alt+Shift+H` | `split.horizontal` |
+| Split view vertically | `mod+alt+shift+v` | `⌥⇧⌘V` | `Ctrl+Alt+Shift+V` | `split.vertical` |
+| Close split pane | `mod+alt+shift+c` | `⌥⇧⌘C` | `Ctrl+Alt+Shift+C` | `split.close` |
+| Swap split panes | `mod+alt+shift+w` | `⌥⇧⌘W` | `Ctrl+Alt+Shift+W` | `split.swap` |
+| Focus next split pane | `alt+shift+g` | `⌥⇧G` | `Alt+Shift+G` | `split.focus_next` |
+| Focus previous split pane | `alt+shift+v` | `⌥⇧V` | `Alt+Shift+V` | `split.focus_previous` |
+| Toggle synchronized hunk navigation | `mod+alt+shift+y` | `⌥⇧⌘Y` | `Ctrl+Alt+Shift+Y` | `split.sync_navigation` |
+
 ## Desktop
 
 | Command | Settings chord | macOS | Linux / Windows | Command ID |
 | --- | --- | --- | --- | --- |
 | Open repository… | `mod+o` | `⌘O` | `Ctrl+O` | `desktop.open_repository` |
 | Follow system theme | `mod+alt+y` | `⌥⌘Y` | `Ctrl+Alt+Y` | `desktop.follow_system` |
-| Use Yaru Mixed theme | `alt+shift+v` | `⌥⇧V` | `Alt+Shift+V` | `desktop.mixed_theme` |
+| Use Yaru Mixed theme | `alt+shift+h` | `⌥⇧H` | `Alt+Shift+H` | `desktop.mixed_theme` |
 
 ## Theme
 

@@ -65,7 +65,7 @@ CSS or GTK widget code.
 
 Switch modes with **Cycle theme mode** (`mod+shift+t`, command `theme.cycle_mode`) in the command
 palette; the cycle order is `Light → Dark → Mixed → High Contrast → System`. **Use Yaru Mixed theme**
-(`alt+shift+v`, `desktop.mixed_theme`) selects the darker Aubergine headerbar with lighter content
+(`alt+shift+h`, `desktop.mixed_theme`) selects the darker Aubergine headerbar with lighter content
 directly, and **Follow system theme** (`mod+alt+y`, `desktop.follow_system`) returns to `System`.
 Both also appear in the Settings rail panel. Whenever a startup theme override or a custom-theme
 error is active, the status bar shows `Theme: <mode> · <accent>`.

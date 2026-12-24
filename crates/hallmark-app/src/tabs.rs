@@ -1032,6 +1032,13 @@ pub fn seed_demo_sessions(s: &mut State, count: usize) {
             1_700_000_000 + i as i64,
         );
         session.id = SessionId::new(format!("demo-{i:02}"));
+        // Two lanes per demo session so headless E2E can exercise keyboard lane navigation.
+        for lane in 0..2 {
+            session.lanes.push(crate::session::SessionLane::new(
+                format!("demo-lane-{i:02}-{lane}"),
+                format!("Lane {i:02}.{lane}"),
+            ));
+        }
         if kind == SessionKind::JjChange {
             session.vcs = hallmark_core::VcsKind::Jj;
         }
@@ -1448,7 +1455,7 @@ fn render_tab(s: &State, i: usize) -> El {
     let state = s.tabs.states.get(&id).cloned().unwrap_or_default();
     let badges = badge_summary(&session, &state);
     let label = format!(
-        "{} tab {}{} {}",
+        "{} tab {}{} {}; drag handle; keyboard alternative: alt+shift+left / alt+shift+right to reorder",
         session.title,
         if session.pinned { "pinned " } else { "" },
         badges.accessible_summary(),
@@ -1585,7 +1592,7 @@ fn render_tab(s: &State, i: usize) -> El {
                 row()
                     .key(format!("session-tab-close-{}", id.as_str()))
                     .role("button")
-                    .label(format!("Close {} session tab", session.title))
+                    .label(format!("Close {} session tab (mod+w)", session.title))
                     .h(20.0)
                     .w(18.0)
                     .center()

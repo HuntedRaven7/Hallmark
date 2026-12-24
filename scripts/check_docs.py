@@ -31,6 +31,7 @@ COMMAND_SOURCE_ORDER = [
     "crates/hallmark-app/src/worktree_dashboard.rs",
     "crates/hallmark-app/src/agent_review.rs",
     "crates/hallmark-app/src/tabs.rs",
+    "crates/hallmark-app/src/lane_board.rs",
     "crates/hallmark-app/src/desktop.rs",
     "crates/hallmark-app/src/theme.rs",
 ]
@@ -102,6 +103,7 @@ HELPER_MODS = {
     "Chord::new": [],
     "shift_alt_key": ["Alt", "Shift"],
     "alt_shift_key": ["Alt", "Shift"],
+    "mod_alt_shift_key": ["Primary", "Alt", "Shift"],
 }
 
 

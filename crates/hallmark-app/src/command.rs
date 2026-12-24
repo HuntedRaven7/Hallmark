@@ -527,4 +527,65 @@ mod tests {
         assert_eq!(registry.get("palette.open").unwrap().category, "Shell");
         assert_eq!(registry.get("view.history").unwrap().category, "View");
     }
+
+    #[test]
+    fn m7_keymap_covers_every_workspace_category_without_chord_conflicts() {
+        let registry = CommandRegistry::new(default_commands()).expect("built-in commands");
+        for platform in [KeyPlatform::Linux, KeyPlatform::Mac, KeyPlatform::Windows] {
+            assert!(
+                registry.conflicts(platform).is_empty(),
+                "{platform:?}: {:?}",
+                registry.conflicts(platform)
+            );
+        }
+        // Every `mod` chord in the built-in map uses ChordMod::Primary (⌘ on macOS, Ctrl
+        // elsewhere); a platform-specific alias would break cross-platform conflict detection.
+        let canonical: Vec<String> = registry
+            .commands()
+            .iter()
+            .map(|command| command.chord.to_string())
+            .collect();
+        assert_eq!(
+            canonical.iter().filter(|c| c.starts_with("mod+")).count(),
+            canonical
+                .iter()
+                .filter(|c| c.starts_with("mod+"))
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            "duplicate canonical mod chord"
+        );
+        for category in [
+            "Session",
+            "Lane",
+            "Assignment",
+            "Absorb",
+            "Edit mode",
+            "Timeline",
+            "Split",
+        ] {
+            assert!(
+                registry
+                    .commands()
+                    .iter()
+                    .any(|command| command.category == category),
+                "missing M7 category {category}"
+            );
+        }
+        for (query, id) in [
+            ("switch tab", "tabs.switch_1"),
+            ("focus board", "lane.focus_board"),
+            ("assign to lane", "assignment.to_lane"),
+            ("absorb into commit", "absorb.into_commit"),
+            ("edit mode", "edit_mode.enter"),
+            ("next operation in timeline", "timeline.next"),
+            ("split view vertically", "split.vertical"),
+        ] {
+            let hits = registry.search(query, KeyPlatform::Linux);
+            assert!(
+                hits.iter().any(|hit| hit.command.id == id),
+                "fuzzy search {query:?} missed {id}: {:?}",
+                hits.iter().map(|h| h.command.id).collect::<Vec<_>>()
+            );
+        }
+    }
 }

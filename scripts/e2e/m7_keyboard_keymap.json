@@ -1,0 +1,4 @@
+[
+  {"t": 0.10, "type": "key", "name": "k", "cmd": true},
+  {"t": 0.25, "focus_key": "keymap-row-palette.open"}
+]
