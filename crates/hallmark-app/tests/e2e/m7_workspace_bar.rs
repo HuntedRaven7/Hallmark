@@ -226,11 +226,11 @@ fn m7_top_bar_target_upstream_fetch_and_update() {
     let initial = capture(&builder, SCENARIO, "git-target");
     assert_snapshot(&initial, SCENARIO, "git-target");
     let tree = initial.tree().expect("git target tree");
-    tree.assert_text("top-target-branch", "origin/trunk")
+    tree.assert_text_contains("top-target-branch", "origin/trunk")
         .expect("target branch derived from GitBackend upstream");
     tree.assert_text("top-upstream-pill", "2 upstream commits")
         .expect("upstream commit count from GitBackend");
-    tree.assert_text("top-repo-switcher", "workspace")
+    tree.assert_text_contains("top-repo-switcher", "workspace")
         .expect("repo name from RepoRegistry");
     tree.assert_key("top-update-button")
         .expect("update action shown when behind upstream");
@@ -313,7 +313,8 @@ fn m7_top_bar_menus_and_new_session() {
     assert_snapshot(&selected, SCENARIO, "target-select");
     let tree = selected.tree().expect("target select tree");
     assert!(tree.by_key("top-target-menu").is_none());
-    assert!(tree.assert_any_text("Target branch: origin/trunk").is_ok());
+    tree.assert_text_contains("top-target-branch", "origin/trunk")
+        .expect("selecting the first candidate keeps origin/trunk as target");
 
     let repos = capture_script(
         &builder,

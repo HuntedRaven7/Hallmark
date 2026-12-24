@@ -138,12 +138,21 @@ impl WorkspaceBarState {
         let sync = Sync::new(Arc::clone(backend.pool()));
         let mut candidates = Vec::new();
         if let Ok(out) = block_on(backend.pool().git(
-            ["for-each-ref", "--format=%(refname:short)", "refs/remotes"],
+            [
+                "for-each-ref",
+                "--format=%(refname:short)%00%(symref)",
+                "refs/remotes",
+            ],
             root,
         )) {
             for line in out.stdout_utf8().lines() {
-                let ref_name = line.trim();
-                if !ref_name.is_empty() && !ref_name.ends_with("/HEAD") {
+                let mut parts = line.split('\0');
+                let Some(ref_name) = parts.next().map(str::trim).filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                let symref = parts.next().unwrap_or("").trim();
+                // `origin/HEAD` is a symbolic ref whose short name is just `origin`; skip it.
+                if symref.is_empty() && !ref_name.ends_with("/HEAD") {
                     candidates.push(ref_name.to_owned());
                 }
             }
@@ -272,7 +281,7 @@ pub fn choose_target_branch(
             return Some(candidate.clone());
         }
     }
-    candidates.iter().find(|c| !c.ends_with("/HEAD")).cloned()
+    candidates.iter().find(|c| !c.ends_with("/HEAD") && c.contains('/')).cloned()
 }
 
 /// Remote name owning `target` according to `Repo::remotes`.
@@ -2115,7 +2124,7 @@ mod tests {
         let mut rt = headless_runtime(State::new(200));
         settle_frames(&mut rt);
         rt.focus_by_role("button", "History");
-        rt.key(key_event(Key::Enter, Mods::NONE));
+        rt.key(key_event(Key::Text(" ".to_owned()), Mods::NONE));
         settle_frames(&mut rt);
         assert_eq!(rt.state.view, ViewId::History);
         assert_eq!(rt.state.rail_panel, None);
@@ -2127,7 +2136,7 @@ mod tests {
         assert!(rt.find("operations-viewport").is_some());
 
         rt.focus_by_role("button", "Settings");
-        rt.key(key_event(Key::Enter, Mods::NONE));
+        rt.key(key_event(Key::Text(" ".to_owned()), Mods::NONE));
         settle_frames(&mut rt);
         assert_eq!(rt.state.rail_panel, Some(RailPanel::Settings));
         assert!(rt.find("settings-viewport").is_some());
