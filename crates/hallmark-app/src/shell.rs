@@ -552,7 +552,7 @@ pub fn toggle_target_menu(s: &mut State, tx: &mut Tx) {
     s.workspace_bar.repo_menu = false;
     s.workspace_bar.target_menu = !s.workspace_bar.target_menu;
     if s.workspace_bar.target_menu {
-        if let (Some(backend), Some(repo)) = active_git_repo(s) {
+        if let Some((backend, repo)) = active_git_repo(s) {
             s.workspace_bar.refresh_candidates(&backend, &repo);
             s.workspace_bar.refresh_upstream(&backend, &repo);
         }
@@ -575,7 +575,7 @@ pub fn select_target(s: &mut State, tx: &mut Tx, index: usize) {
     };
     s.workspace_bar.target_branch = Some(candidate.clone());
     s.workspace_bar.target_menu = false;
-    if let (Some(backend), Some(repo)) = active_git_repo(s) {
+    if let Some((backend, repo)) = active_git_repo(s) {
         s.workspace_bar.refresh_upstream(&backend, &repo);
     }
     tx.return_focus("top-target-branch", true);
@@ -662,6 +662,11 @@ pub fn toggle_repo_menu(s: &mut State, tx: &mut Tx) {
     }
 }
 
+/// Creates a new branch lane session from the top workspace bar.
+pub fn new_branch_session(s: &mut State, tx: &mut Tx) {
+    execute(s, tx, "tabs.new_branch_lane");
+}
+
 /// Switches the active repository via `RepoRegistry::switch` and reloads its state.
 pub fn select_repo(s: &mut State, _tx: &mut Tx, index: usize) {
     let Some(entry) = s.workspace_bar.repo_entries.get(index).cloned() else {
@@ -719,7 +724,7 @@ pub fn close_workspace_menus(s: &mut State, tx: &mut Tx) -> bool {
 
 /// Returns the active `GitBackend` and its registered `Repo` when a Git repository is open.
 fn active_git_repo(s: &State) -> Option<(GitBackend, Repo)> {
-    let backend = s.backend.as_ref()?.as_ref().clone();
+    let backend = <GitBackend as Clone>::clone(s.backend.as_ref()?);
     let id = backend.registry().active().or_else(|| s.repo_id.clone())?;
     let repo = backend.registry().get(&id)?;
     Some((backend, repo))
@@ -1169,8 +1174,8 @@ fn rail_button(
 fn bar_button(
     key: &'static str,
     role: &'static str,
-    label: String,
-    help: String,
+    label: impl Into<String>,
+    help: impl Into<String>,
     text_label: impl Into<String>,
     run: fn(&mut State, &mut Tx),
     p: &PaintTokens,
@@ -1179,8 +1184,8 @@ fn bar_button(
     let button = row()
         .key(key)
         .role(role)
-        .label(label)
-        .help(help)
+        .label(label.into())
+        .help(help.into())
         .h(28.0)
         .px(space::S2)
         .gap(space::S2)
@@ -1307,7 +1312,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             "New branch / session",
             "Create a new branch lane session (mod+alt+n)",
             "+ Session",
-            tabs::new_branch_lane,
+            new_branch_session,
             &p,
             false,
         ));
@@ -1714,7 +1719,8 @@ fn operations_view(s: &State, p: &PaintTokens) -> El {
         bar_button(
             "operations-undo-discard",
             "button",
-            "Undo last discard (alt+z)",
+            "Undo last discard (alt+z)".to_owned(),
+            "Undo last discard".to_owned(),
             "Undo last discard",
             crate::changes::undo_discard,
             p,
@@ -1760,32 +1766,14 @@ fn settings_view(s: &State, p: &PaintTokens) -> El {
                 .font(type_::BODY)
                 .color(p.text_secondary),
         );
-    for (key, label, command) in [
-        (
-            "settings-cycle-mode",
-            "Cycle theme mode",
-            "theme.cycle_mode",
-        ),
-        (
-            "settings-next-accent",
-            "Select next accent",
-            "theme.select_accent",
-        ),
-        ("settings-reset-theme", "Reset theme", "theme.reset"),
-        ("settings-keybindings", "Show keybindings", "view.keymap"),
+    for (key, label, run) in [
+        ("settings-cycle-mode", "Cycle theme mode", settings_cycle_mode as fn(&mut State, &mut Tx)),
+        ("settings-next-accent", "Select next accent", settings_select_accent),
+        ("settings-reset-theme", "Reset theme", settings_reset),
+        ("settings-keybindings", "Show keybindings", open_keymap),
     ] {
         rows = rows.child(
-            bar_button(
-                key,
-                "button",
-                label.to_owned(),
-                label.to_owned(),
-                label.to_owned(),
-                move |st: &mut State, tx: &mut Tx| execute(st, tx, command),
-                p,
-                false,
-            )
-            .w(240.0),
+            bar_button(key, "button", label, label, label, run, p, false).w(240.0),
         );
     }
     col()
@@ -1799,6 +1787,18 @@ fn settings_view(s: &State, p: &PaintTokens) -> El {
         .gap(space::S1)
         .scroll(ScrollSpec::default())
         .child(rows)
+}
+
+fn settings_cycle_mode(s: &mut State, tx: &mut Tx) {
+    execute(s, tx, "theme.cycle_mode");
+}
+
+fn settings_select_accent(s: &mut State, tx: &mut Tx) {
+    execute(s, tx, "theme.select_accent");
+}
+
+fn settings_reset(s: &mut State, tx: &mut Tx) {
+    execute(s, tx, "theme.reset");
 }
 
 fn keymap_view(s: &State, p: &PaintTokens) -> El {
