@@ -176,10 +176,8 @@ impl FocusPaneState {
             FocusColumn::Unassigned => {
                 let rows = unassigned_rows(s);
                 rows.iter()
-                    .find_map(|row| match row {
-                        ChangeListRow::File(i) => Some(format!("focus-file-{i}")),
-                        ChangeListRow::Section(_, _) => None,
-                    })
+                    .position(|row| matches!(row, ChangeListRow::File(_)))
+                    .map(|i| format!("unassigned-row-{i}"))
                     .unwrap_or_else(|| "unassigned-column".to_owned())
             }
             FocusColumn::Lanes => format!("focus-lane-select-{}", self.selected_lane),

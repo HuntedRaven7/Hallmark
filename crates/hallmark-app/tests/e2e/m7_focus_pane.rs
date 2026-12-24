@@ -163,9 +163,8 @@ fn m7_focus_pane_board_sources_annotations_and_keyboard() {
     let tree = commit.tree().expect("tree");
     tree.assert_text("focus-source-outgoing", "Outgoing")
         .expect("outgoing source selected");
-    tree.assert_any_text("[F]").expect("risk flag in gutter");
-    tree.assert_any_text("[C]")
-        .expect("agent finding in gutter");
+    tree.assert_any_text("[C/F]")
+        .expect("risk flag and agent finding in gutter");
     assert_png_diff(
         &initial.png().expect("initial").path,
         &commit.png().expect("commit").path,
@@ -197,10 +196,8 @@ fn m7_focus_pane_board_sources_annotations_and_keyboard() {
             && tree.keys().iter().any(|k| k.starts_with("diff-right-")),
         "side-by-side cells expected"
     );
-    tree.assert_any_text("[F]")
-        .expect("risk flag in side-by-side gutter");
-    tree.assert_any_text("[C]")
-        .expect("agent finding in side-by-side gutter");
+    tree.assert_any_text("[C/F]")
+        .expect("risk flag and agent finding in side-by-side gutter");
 
     // Keyboard focus moves cleanly between the three columns with alt+right / alt+left.
     let nav = script_capture(
@@ -223,7 +220,7 @@ fn m7_focus_pane_board_sources_annotations_and_keyboard() {
     let file_select = script_capture(
         builder,
         "file-select",
-        InputScript::new().tap(0.10, "focus-file-0"),
+        InputScript::new().tap(0.10, "unassigned-row-1"),
         40,
     );
     assert_capture(&file_select);
