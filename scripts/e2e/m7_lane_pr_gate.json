@@ -1,0 +1,5 @@
+[
+  {"t": 0.10, "type": "shortcut", "chord": "mod+alt+3"},
+  {"t": 0.20, "type": "shortcut", "chord": "mod+alt+shift+r"},
+  {"t": 0.30, "type": "shortcut", "chord": "mod+alt+shift+p"}
+]

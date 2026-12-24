@@ -16,6 +16,7 @@ mod m5_ux;
 mod m6_agent;
 mod m7_focus_pane;
 mod m7_keyboard_a11y;
+mod m7_lane_cards;
 mod m7_persist;
 mod m7_prepush;
 mod m7_tabs;

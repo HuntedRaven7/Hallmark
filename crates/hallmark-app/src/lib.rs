@@ -13,6 +13,7 @@ pub mod agent_review;
 pub mod badge_cues;
 pub mod changes;
 pub mod command;
+pub mod commit;
 pub mod contrast;
 pub mod diff_view;
 pub mod focus_pane;
@@ -123,6 +124,8 @@ pub struct State {
     pub focus_pane: focus_pane::FocusPaneState,
     /// Keyboard navigation state and alternatives to drags on the M7 lane board (#133).
     pub lane_board: lane_board::LaneBoardState,
+    /// Commit message editor for lane staged drop zones (#118).
+    pub commit_editor: commit::CommitEditorState,
 }
 
 impl Default for State {
@@ -213,6 +216,7 @@ impl State {
             rail_panel: None,
             focus_pane: focus_pane::FocusPaneState::default(),
             lane_board: lane_board::LaneBoardState::default(),
+            commit_editor: commit::CommitEditorState::default(),
         }
     }
 

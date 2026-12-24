@@ -911,7 +911,7 @@ pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
 pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // History filter inputs mutate `TextEdit` directly; recompute only when their text changed.
     s.history.sync_filters();
-    if s.palette.is_some() && tx.text_focused() && is_text_editing_key(ev) {
+    if tx.text_focused() && is_text_editing_key(ev) {
         return false;
     }
     if ev.key == Key::Escape {
@@ -1104,6 +1104,10 @@ pub fn state_from_args() -> State {
             "focus" => ViewId::Focus,
             "agent" => {
                 state.agent_review.panel_open = true;
+                ViewId::Changes
+            }
+            "lane-board" | "lane_board" => {
+                state.rail_panel = Some(RailPanel::LaneBoard);
                 ViewId::Changes
             }
             "operations" => {
@@ -1624,7 +1628,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     root = root.child(body).child(status);
 
-    if let Some(palette) = &s.palette {
+    if s.commit_editor.open {
+        root = root.child(crate::commit::view(s, cx));
+    } else if let Some(palette) = &s.palette {
         root = root.child(palette_overlay(s, palette, &p));
     } else if s.pre_push.drawer_open && s.view != ViewId::Review {
         root = root.child(pre_push_drawer(s, cx, &p));

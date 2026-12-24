@@ -197,8 +197,19 @@ Commands are grouped by category in registration order.
 | Unapply lane from workspace | `mod+alt+e` | `⌥⌘E` | `Ctrl+Alt+E` | `lane.unapply` |
 | Start commit in focused lane | `mod+alt+c` | `⌥⌘C` | `Ctrl+Alt+C` | `lane.start_commit` |
 | Push focused lane | `mod+alt+g` | `⌥⌘G` | `Ctrl+Alt+G` | `lane.push` |
+| Create PR for focused lane | `mod+alt+shift+p` | `⌥⇧⌘P` | `Ctrl+Alt+Shift+P` | `lane.create_pr` |
+| View PR for focused lane | `mod+alt+shift+r` | `⌥⇧⌘R` | `Ctrl+Alt+Shift+R` | `lane.view_pr` |
+| Toggle commit rail order | `mod+alt+shift+o` | `⌥⇧⌘O` | `Ctrl+Alt+Shift+O` | `lane.toggle_order` |
+| Toggle changed files on selected commit | `mod+alt+shift+f` | `⌥⇧⌘F` | `Ctrl+Alt+Shift+F` | `lane.toggle_files` |
 | Next commit card in lane | `mod+alt+down` | `⌥⌘↓` | `Ctrl+Alt+↓` | `lane.next_card` |
 | Previous commit card in lane | `mod+alt+up` | `⌥⌘↑` | `Ctrl+Alt+↑` | `lane.previous_card` |
+
+## Commit
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Commit staged lane changes | `mod+alt+shift+t` | `⌥⇧⌘T` | `Ctrl+Alt+Shift+T` | `commit.submit` |
+| Cancel commit editor | `mod+alt+shift+escape` | `⌥⇧⌘⎋` | `Ctrl+Alt+Shift+Esc` | `commit.cancel` |
 
 ## Assignment
 
