@@ -143,8 +143,6 @@ fn m7_prepush_tab_badges_drawer_and_blocked_push() {
         "review-hunk-marks",
         "review-flags",
         "review-risk-status",
-        "review-next-flag",
-        "review-suppress-flag",
         "review-push-button",
         "diff-viewport",
     ] {

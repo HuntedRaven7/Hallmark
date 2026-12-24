@@ -395,36 +395,6 @@ fn verify_status_label(status: VerificationStatus) -> &'static str {
     }
 }
 
-fn compact_button(
-    key: &'static str,
-    label: &'static str,
-    run: fn(&mut State, &mut Tx),
-    p: &crate::theme::PaintTokens,
-) -> El {
-    theme::focus_ring(
-        row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .h(18.0)
-            .px(space::S1)
-            .min_w(0.0)
-            .shrink()
-            .center_y()
-            .radius(p.radius_sm)
-            .fill(p.control)
-            .border(1.0, p.card_border)
-            .child(
-                text(label)
-                    .font(type_::MONO_CAPTION)
-                    .color(p.text)
-                    .truncate_fade(),
-            )
-            .on_press(run),
-        p,
-    )
-}
-
 fn truncate(text: &str, max_chars: usize) -> String {
     if text.chars().count() <= max_chars {
         return text.to_owned();
@@ -973,7 +943,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             56,
         )
     };
-    let mut status_strip = row()
+    let status_strip = row()
         .key("review-flags")
         .role("status")
         .label("Risk flags and push gate")
@@ -994,33 +964,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     p.risk_medium
                 })
                 .truncate_fade(),
+        )
+        .child(el().grow(1.0).min_w(0.0))
+        .child(
+            text(decision_summary)
+                .key("review-push-status")
+                .font(type_::MONO_CAPTION)
+                .color(if decision.kind == PushDecisionKind::Blocked {
+                    p.danger
+                } else {
+                    p.text_secondary
+                })
+                .truncate_fade(),
         );
-    if !flags.is_empty() {
-        status_strip = status_strip
-            .child(compact_button(
-                "review-next-flag",
-                "Next flag",
-                next_risk,
-                &p,
-            ))
-            .child(compact_button(
-                "review-suppress-flag",
-                "Suppress",
-                suppress_flag,
-                &p,
-            ));
-    }
-    let status_strip = status_strip.child(el().grow(1.0).min_w(0.0)).child(
-        text(decision_summary)
-            .key("review-push-status")
-            .font(type_::MONO_CAPTION)
-            .color(if decision.kind == PushDecisionKind::Blocked {
-                p.danger
-            } else {
-                p.text_secondary
-            })
-            .truncate_fade(),
-    );
 
     let diff_pane = diff_view::view(s, cx);
     col()
