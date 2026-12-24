@@ -1247,7 +1247,11 @@ fn render_row(s: &State, i: usize) -> El {
                         "Hunk unreviewed"
                     })
                     .font(type_::MONO_CAPTION)
-                    .color(if reviewed { p.success } else { p.text_secondary }),
+                    .color(if reviewed {
+                        p.success
+                    } else {
+                        p.text_secondary
+                    }),
             )
             .child(
                 text(header.as_str())
