@@ -778,6 +778,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .role("main")
         .label("Main pane")
         .grow(1.0)
+        .min_w(0.0)
         .min_h(0.0)
         .fill(p.bg)
         .child(main_header)

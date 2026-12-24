@@ -934,6 +934,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(suppressed) = review.suppression_summary() {
         flag_summary.push_str(" · ");
         flag_summary.push_str(&suppressed);
+        flag_summary = truncate(&flag_summary, 56);
     }
     let decision_summary = if decision.reasons.is_empty() {
         "Ready to push".to_owned()
