@@ -14,7 +14,7 @@ use std::path::Path;
 use hallmark_app::agent_review::AgentReviewState;
 use hallmark_app::badge_cues::{
     BadgeJump, SKIP_NO_CI_LOGS, SKIP_NO_REVIEW_THREADS, ci_badge, ci_badge_from_report,
-    findings_badge, findings_badge_from_agent, review_badges, review_badge_from_inbox,
+    findings_badge, findings_badge_from_agent, review_badge_from_inbox, review_badges,
     since_last_review_badge, since_last_review_from_range, since_last_review_from_store,
 };
 use hallmark_app::session::{Session, SessionId, SessionKind, TabState};
@@ -22,9 +22,7 @@ use hallmark_app::tabs::{badge_summary, jump_to_badge};
 use hallmark_core::{CapabilitySet, CommitId, ForgeCapabilities, RepoId, ReviewState};
 use hallmark_forge::github::checks::ChecksReport;
 use hallmark_forge::github::inbox::{InboxItem, InboxReason};
-use hallmark_forge::github::since_last_review::{
-    LastReviewEntry, ReviewAnchorStore, ReviewRange,
-};
+use hallmark_forge::github::since_last_review::{LastReviewEntry, ReviewAnchorStore, ReviewRange};
 use hallmark_review::annotations::AgentReviewMetadata;
 use rune::Tx;
 use serde::Deserialize;
@@ -39,8 +37,8 @@ struct ContractFixture {
 }
 
 fn fixture() -> ContractFixture {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/session_badges/contract.json");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/session_badges/contract.json");
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("parse {}: {e}", path.display()))
 }
@@ -144,7 +142,10 @@ fn since_last_review_and_agent_findings_use_recorded_anchors_and_open_findings()
             f.last_review_entry.recorded_at,
         )
         .expect("record anchor");
-    assert_eq!(store.get("acme/widget", 7, "alice"), Some(&f.last_review_entry));
+    assert_eq!(
+        store.get("acme/widget", 7, "alice"),
+        Some(&f.last_review_entry)
+    );
 
     let from_store = since_last_review_from_store(
         &store,
@@ -251,9 +252,11 @@ fn session_tab_badge_summary_and_clicks_from_recorded_fixtures() {
     }
     assert_eq!(summary.badges.iter().filter(|b| b.key == "ci").count(), 0);
     assert!(summary.accessible_summary().contains("2m30s"));
-    assert!(summary
-        .accessible_summary()
-        .contains("since my last review"));
+    assert!(
+        summary
+            .accessible_summary()
+            .contains("since my last review")
+    );
 
     let mut app = hallmark_app::State::new(20);
     let mut tx = Tx::default();

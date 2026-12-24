@@ -15,11 +15,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::State;
-pub use crate::badge_cues::{BadgeTone, TabBadge};
 use crate::badge_cues::{
     AgentFindingsData, BadgeJump, CiBadgeData, ReviewBadgeData, SinceLastReviewData, ci_badge,
     findings_badge, review_badges, since_last_review_badge,
 };
+pub use crate::badge_cues::{BadgeTone, TabBadge};
 use crate::command::Command;
 use crate::session::{self, Session, SessionId, SessionKind, SessionRegistry};
 use crate::shell::ViewId;
@@ -244,16 +244,6 @@ pub fn tab_order_version(registry: &SessionRegistry) -> String {
 pub fn badge_summary(session: &Session, state: &TabState) -> TabBadges {
     let b = &session.badges;
     let mut badges = Vec::new();
-    let mut push = |key: &'static str, text: String, tone: BadgeTone, label: String| {
-        badges.push(TabBadge {
-            key,
-            text,
-            tone,
-            label,
-            jump: None,
-            skip_reason: None,
-        });
-    };
 
     // Review-critical badges first: they carry jump targets and capability skip reasons.
     if let Some(ci) = &state.ci
@@ -274,6 +264,17 @@ pub fn badge_summary(session: &Session, state: &TabState) -> TabBadges {
     {
         badges.push(badge);
     }
+
+    let mut push = |key: &'static str, text: String, tone: BadgeTone, label: String| {
+        badges.push(TabBadge {
+            key,
+            text,
+            tone,
+            label,
+            jump: None,
+            skip_reason: None,
+        });
+    };
 
     let changed = state.changed_count.max(usize::from(b.dirty_worktree));
     if changed > 0 {
@@ -452,7 +453,8 @@ pub fn jump_to_badge(s: &mut State, tx: &mut Tx, session_id: &SessionId, badge: 
             }
             s.set_status(format!(
                 "Review thread {thread_id}{}",
-                path.as_ref().map_or_else(String::new, |p| format!(" at {p}{line_text}"))
+                path.as_ref()
+                    .map_or_else(String::new, |p| format!(" at {p}{line_text}"))
             ));
         }
         BadgeJump::AgentFinding {
@@ -469,7 +471,11 @@ pub fn jump_to_badge(s: &mut State, tx: &mut Tx, session_id: &SessionId, badge: 
             tx.focus("agent-findings", true);
             s.set_status(format!(
                 "Agent finding {finding_id} at {}:{hunk_index}",
-                if path.is_empty() { "diff" } else { path.as_str() }
+                if path.is_empty() {
+                    "diff"
+                } else {
+                    path.as_str()
+                }
             ));
         }
         BadgeJump::SinceLastReview {
@@ -521,6 +527,7 @@ fn select_diff_location(
             matched = Some((i, anchor.clone()));
         }
     }
+    let found = matched.is_some();
     if let Some((row_index, anchor)) = matched {
         s.diff_view.select_anchor(anchor);
         tx.scroll_to_y(
@@ -529,7 +536,7 @@ fn select_diff_location(
         );
     }
     tx.focus("diff-viewport", true);
-    matched.is_some()
+    found
 }
 
 fn section_label(section: crate::changes::ChangeSection) -> &'static str {
@@ -1410,9 +1417,7 @@ fn render_tab(s: &State, i: usize) -> El {
             .font(type_::MONO_CAPTION)
             .color(badge.tone.color(&p));
         if high_contrast {
-            badge_el = badge_el
-                .px(2.0)
-                .border(1.0, p.border_strong);
+            badge_el = badge_el.px(2.0).border(1.0, p.border_strong);
         }
         inner = inner.child(theme::focus_ring(
             badge_el.on_press(move |st: &mut State, tx: &mut Tx| {
@@ -1987,10 +1992,12 @@ mod tests {
         use crate::badge_cues::{SKIP_NO_CI_LOGS, SKIP_NO_REVIEW_THREADS};
 
         let s = state_with(6);
-        let pr = s.sessions.find(&SessionId::new("demo-01")).expect("pr session");
+        let pr = s
+            .sessions
+            .find(&SessionId::new("demo-01"))
+            .expect("pr session");
         let badges = badge_summary(pr, &s.tabs.states[&pr.id]);
-        let by_key: BTreeMap<&str, &TabBadge> =
-            badges.badges.iter().map(|b| (b.key, b)).collect();
+        let by_key: BTreeMap<&str, &TabBadge> = badges.badges.iter().map(|b| (b.key, b)).collect();
         let ci = by_key["ci_report"];
         assert_eq!(ci.text, "[X]2m30s");
         assert!(ci.label.contains("2 required blocking"));
@@ -2015,7 +2022,11 @@ mod tests {
             })
         );
         assert_eq!(by_key["since_last_review"].text, "[R]+3");
-        assert!(by_key["since_last_review"].label.contains("since my last review"));
+        assert!(
+            by_key["since_last_review"]
+                .label
+                .contains("since my last review")
+        );
 
         let agent = s
             .sessions
@@ -2075,9 +2086,11 @@ mod tests {
             })
         );
         assert!(gitea_badges.accessible_summary().contains(SKIP_NO_CI_LOGS));
-        assert!(gitea_badges
-            .accessible_summary()
-            .contains(SKIP_NO_REVIEW_THREADS));
+        assert!(
+            gitea_badges
+                .accessible_summary()
+                .contains(SKIP_NO_REVIEW_THREADS)
+        );
     }
 
     #[test]

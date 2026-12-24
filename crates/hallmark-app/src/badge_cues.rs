@@ -334,7 +334,10 @@ pub fn review_badge_from_inbox(item: &InboxItem, caps: CapabilitySet) -> ReviewB
         .iter()
         .filter(|r| r.state == ReviewState::ChangesRequested)
         .count()
-        + usize::from(item.reasons.contains(&InboxReason::AuthoredChangesRequested));
+        + usize::from(
+            item.reasons
+                .contains(&InboxReason::AuthoredChangesRequested),
+        );
     let approvals_needed = if review_requested {
         1.max(
             item.pr
@@ -407,39 +410,38 @@ fn review_jump(data: &ReviewBadgeData) -> (Option<BadgeJump>, Option<&'static st
 #[must_use]
 pub fn review_badges(data: &ReviewBadgeData) -> Vec<TabBadge> {
     let mut out = Vec::new();
-    let (cue, tone, decision, tag) = if data.changes_requested > 0
-        || data.state == ReviewState::ChangesRequested
-    {
-        (
-            approval_cue(ApprovalState::ChangesRequested),
-            BadgeTone::Danger,
-            "changes requested",
-            "CHG",
-        )
-    } else if data.review_requested || data.reasons.contains(&InboxReason::ReviewRequested) {
-        (
-            approval_cue(ApprovalState::Pending),
-            BadgeTone::Accent,
-            "review requested",
-            "REV",
-        )
-    } else if data.state == ReviewState::Approved || data.approvals > 0 {
-        (
-            approval_cue(ApprovalState::Approved),
-            BadgeTone::Success,
-            "approved",
-            "APP",
-        )
-    } else if data.state == ReviewState::Draft {
-        (
-            approval_cue(ApprovalState::Draft),
-            BadgeTone::Neutral,
-            "draft",
-            "DRF",
-        )
-    } else {
-        return out;
-    };
+    let (cue, tone, decision, tag) =
+        if data.changes_requested > 0 || data.state == ReviewState::ChangesRequested {
+            (
+                approval_cue(ApprovalState::ChangesRequested),
+                BadgeTone::Danger,
+                "changes requested",
+                "CHG",
+            )
+        } else if data.review_requested || data.reasons.contains(&InboxReason::ReviewRequested) {
+            (
+                approval_cue(ApprovalState::Pending),
+                BadgeTone::Accent,
+                "review requested",
+                "REV",
+            )
+        } else if data.state == ReviewState::Approved || data.approvals > 0 {
+            (
+                approval_cue(ApprovalState::Approved),
+                BadgeTone::Success,
+                "approved",
+                "APP",
+            )
+        } else if data.state == ReviewState::Draft {
+            (
+                approval_cue(ApprovalState::Draft),
+                BadgeTone::Neutral,
+                "draft",
+                "DRF",
+            )
+        } else {
+            return out;
+        };
     let (jump, skip_reason) = review_jump(data);
     let mut label = format!("PR review: {decision}; priority {}", data.priority);
     if !data.summary.is_empty() {
@@ -459,7 +461,11 @@ pub fn review_badges(data: &ReviewBadgeData) -> Vec<TabBadge> {
     if data.approvals_needed > 0 {
         out.push(TabBadge {
             key: "approvals_needed",
-            text: format!("{}A{}", approval_cue(ApprovalState::Pending).shape, data.approvals_needed),
+            text: format!(
+                "{}A{}",
+                approval_cue(ApprovalState::Pending).shape,
+                data.approvals_needed
+            ),
             tone: BadgeTone::Warn,
             label: format!(
                 "{} approval(s) needed{}{}",
@@ -649,12 +655,15 @@ pub fn findings_badge(data: &AgentFindingsData) -> Option<TabBadge> {
         return None;
     }
     let cue = findings_cue(data.open);
-    let jump = data.first_finding_id.as_ref().map(|id| BadgeJump::AgentFinding {
-        finding_id: id.clone(),
-        path: data.first_path.clone().unwrap_or_default(),
-        hunk_index: data.first_hunk,
-        line: data.first_line,
-    });
+    let jump = data
+        .first_finding_id
+        .as_ref()
+        .map(|id| BadgeJump::AgentFinding {
+            finding_id: id.clone(),
+            path: data.first_path.clone().unwrap_or_default(),
+            hunk_index: data.first_hunk,
+            line: data.first_line,
+        });
     Some(TabBadge {
         key: "agent_findings",
         text: format!("{}F{}", cue.shape, data.open),

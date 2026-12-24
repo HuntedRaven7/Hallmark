@@ -229,7 +229,9 @@ fn m7_session_badges_cues_jumps_and_capability_skips() {
         "Gitea capability should report CI log skip reason"
     );
     assert!(
-        labels.iter().any(|l| l.contains("review thread unavailable")),
+        labels
+            .iter()
+            .any(|l| l.contains("review thread unavailable")),
         "Gitea capability should report review thread skip reason"
     );
 
