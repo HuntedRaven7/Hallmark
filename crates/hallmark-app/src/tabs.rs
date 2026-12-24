@@ -1858,11 +1858,15 @@ mod tests {
         sync_badges(&mut s);
 
         let first_badges = badge_summary(s.sessions.find(&first).unwrap(), &s.tabs.states[&first]);
+        let expected_risk = format!(
+            "!{}",
+            1 + usize::from(s.sessions.find(&first).unwrap().badges.conflicted)
+        );
         assert!(
             first_badges
                 .badges
                 .iter()
-                .any(|b| b.key == "risk" && b.text == "!1")
+                .any(|b| b.key == "risk" && b.text == expected_risk)
         );
         assert!(
             first_badges

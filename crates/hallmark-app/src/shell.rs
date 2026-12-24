@@ -1082,6 +1082,7 @@ mod tests {
     #[test]
     fn drawer_mounts_review_view_and_closes_on_escape() {
         let mut s = State::new(0);
+        s.pre_push.loaded = true;
         s.pre_push.drawer_open = true;
         let mut rt = headless_runtime(s);
         let tree: serde_json::Value =
