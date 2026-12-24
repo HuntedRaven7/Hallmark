@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use hallmark_core::{Remote, Repo, RepoId};
 use hallmark_git::{GitBackend, PullStrategy, Sync, process::block_on};
-use rune::tok::{self, space, type_};
+use rune::tok::{space, type_};
 use rune::{
-    App, AppSpec, Chord, ChordKey, ChordMod, Color, Cx, El, Env, GrowthSpec, Key, KeyEvent,
+    App, AppSpec, Chord, ChordKey, ChordMod, Cx, El, Env, GrowthSpec, Key, KeyEvent,
     KeyPlatform, Mods, ScrollSpec, Tx, col, el, row, text, text_input,
 };
 
@@ -15,6 +15,7 @@ use crate::State;
 use crate::agent_review;
 use crate::changes;
 use crate::command::{Command, CommandId, CommandRegistry, SearchHit};
+use crate::theme::{self, PaintTokens};
 use crate::{diff_view, history, huge_diff, jj_view, pre_push, reorder, tabs, worktree_dashboard};
 
 /// The active view in the main pane.
@@ -941,6 +942,7 @@ pub fn app_spec() -> AppSpec<State> {
     AppSpec {
         setup: Some(|s, waker| s.set_waker(waker)),
         poll: Some(poll),
+        families: (theme::FONT_SANS_CSS, theme::FONT_MONO_CSS),
         ..AppSpec::new("Hallmark", (900.0, 640.0), State::default, view)
     }
 }
@@ -1101,12 +1103,6 @@ pub fn headless_runtime(state: State) -> rune::Runtime<State> {
     rt
 }
 
-fn focus_ring(el: El, color: Color) -> El {
-    el.focusable(true)
-        .focus_ring(2.0, 2.0, color)
-        .focus_ring_always()
-}
-
 /// Icon-style button in the left navigation rail with tooltip and accessible label (#114).
 ///
 /// Rune activates focused `.on_press` controls with Enter or Space, so Tab + Enter/Space is the
@@ -1120,8 +1116,7 @@ fn rail_button(
     help: &'static str,
     active: bool,
     run: fn(&mut State, &mut Tx),
-    t: &tok::Theme,
-    accent: Color,
+    p: &PaintTokens,
 ) -> El {
     let button = col()
         .key(key)
@@ -1133,32 +1128,34 @@ fn rail_button(
         .w_full()
         .center()
         .gap(1.0)
-        .radius(tok::radius::SM)
+        .radius(p.radius_sm)
         .fill(if active {
-            accent.alpha(0.24)
+            p.accent_selection_bg
         } else {
-            Color::TRANSPARENT
+            rune::Color::TRANSPARENT
         })
         .border(
             1.0,
             if active {
-                accent.alpha(0.65)
+                p.accent_selection_border
             } else {
-                t.separator
+                p.separator
             },
         )
         .child(
             text(glyph)
                 .font(type_::TITLE)
-                .color(if active { t.text } else { t.text_secondary }),
+                .color(if active { p.text } else { p.text_secondary }),
         )
         .child(
             text(caption)
                 .font(type_::MONO_CAPTION)
-                .color(if active { t.text } else { t.text_secondary }),
+                .color(if active { p.text } else { p.text_secondary }),
         )
+        .hover_fill(p.control_hover)
+        .press_fill(p.control_press)
         .on_press(run);
-    focus_ring(button, accent).on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
+    theme::focus_ring(button, p).on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
         if on {
             s.status = format!("Focus: {label}");
         }
@@ -1174,8 +1171,7 @@ fn bar_button(
     help: String,
     text_label: impl Into<String>,
     run: fn(&mut State, &mut Tx),
-    t: &tok::Theme,
-    accent: Color,
+    p: &PaintTokens,
     emphasized: bool,
 ) -> El {
     let button = row()
@@ -1187,35 +1183,36 @@ fn bar_button(
         .px(space::S2)
         .gap(space::S2)
         .center_y()
-        .radius(tok::radius::SM)
+        .radius(p.radius_sm)
         .fill(if emphasized {
-            accent.alpha(0.24)
+            p.accent_selection_bg
         } else {
-            t.control_off
+            p.control
         })
         .border(
             1.0,
             if emphasized {
-                accent.alpha(0.65)
+                p.accent_selection_border
             } else {
-                t.card_border
+                p.card_border
             },
         )
         .child(
             text(text_label.into())
                 .font(type_::LABEL)
-                .color(if emphasized { t.text } else { t.text_secondary }),
+                .color(if emphasized { p.text } else { p.text_secondary }),
         )
+        .hover_fill(p.control_hover)
+        .press_fill(p.control_press)
         .on_press(run);
-    focus_ring(button, accent)
+    theme::focus_ring(button, p)
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
+    let p = s.theme.paint();
     let count = s.lines.len();
 
-    let palette_button = focus_ring(
+    let palette_button = theme::focus_ring(
         row()
             .key("header-palette-button")
             .role("button")
@@ -1225,13 +1222,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .px(space::S2)
             .gap(space::S2)
             .center_y()
-            .radius(tok::radius::SM)
-            .fill(t.control_off)
-            .border(1.0, t.card_border)
-            .child(text("Commands").font(type_::LABEL).color(t.text))
-            .child(text("⌘P").font(type_::MONO_CAPTION).color(t.text_secondary))
+            .radius(p.radius_sm)
+            .fill(p.control)
+            .border(1.0, p.card_border)
+            .child(text("Commands").font(type_::LABEL).color(p.text))
+            .child(text("⌘P").font(type_::MONO_CAPTION).color(p.text_secondary))
             .on_press(command_palette),
-        accent,
+        p,
     )
     .on_focus_change(|st: &mut State, on: bool, _: &mut Tx| {
         if on {
@@ -1251,8 +1248,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         ),
         target_label.clone(),
         toggle_target_menu,
-        &t,
-        accent,
+        p,
         bar.target_menu,
     );
     let upstream_button = bar_button(
@@ -1265,8 +1261,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         ),
         upstream_label.clone(),
         fetch_upstream,
-        &t,
-        accent,
+        p,
         bar.upstream_commits > 0,
     );
     let mut workspace_controls = row()
@@ -1289,8 +1284,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             ),
             "Update",
             update_upstream,
-            &t,
-            accent,
+            p,
             false,
         ));
     }
@@ -1302,8 +1296,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             "Switch between registered repositories (mod+alt+r)",
             bar.repo_name.clone(),
             toggle_repo_menu,
-            &t,
-            accent,
+            p,
             bar.repo_menu,
         ))
         .child(bar_button(
@@ -1313,8 +1306,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             "Create a new branch lane session (mod+alt+n)",
             "+ Session",
             tabs::new_branch_lane,
-            &t,
-            accent,
+            p,
             false,
         ));
 
@@ -1327,20 +1319,20 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.card_border)
+        .fill(p.header_bg)
+        .border(1.0, p.card_border)
         .child(palette_button)
         .child(
             text(s.title.as_str())
                 .key("diff-title")
                 .font(type_::TITLE)
-                .color(t.text),
+                .color(p.header_text),
         )
         .child(
             text(format!("{count} lines"))
                 .key("diff-line-count")
                 .font(type_::LABEL)
-                .color(t.text_secondary),
+                .color(p.header_text_secondary),
         )
         .child(el().grow(1.0))
         .child(workspace_controls);
@@ -1356,13 +1348,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .h_full()
             .padding(space::S1)
             .gap(space::S1)
-            .fill(t.card)
-            .border(1.0, t.card_border)
+            .fill(p.sidebar_bg)
+            .border(1.0, p.border)
             .child(
                 text("H")
                     .key("nav-rail-mark")
                     .font(type_::SECTION)
-                    .color(t.text_secondary)
+                    .color(p.text_secondary)
                     .help("Hallmark navigation rail"),
             );
         let active_view = s.rail_panel.is_none();
@@ -1421,8 +1413,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 help,
                 active_view && s.view == view_id,
                 run,
-                &t,
-                accent,
+                p,
             ));
         }
         sidebar = sidebar
@@ -1434,8 +1425,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 "Agent sessions and findings (mod+alt+v)",
                 s.rail_panel == Some(RailPanel::AgentSessions),
                 open_agent_sessions,
-                &t,
-                accent,
+                p,
             ))
             .child(rail_button(
                 "nav-operations",
@@ -1445,8 +1435,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 "Operations timeline and undo history (mod+alt+t)",
                 s.rail_panel == Some(RailPanel::Operations),
                 open_operations,
-                &t,
-                accent,
+                p,
             ))
             .child(rail_button(
                 "nav-settings",
@@ -1456,8 +1445,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 "Theme and workspace settings (mod+alt+s)",
                 s.rail_panel == Some(RailPanel::Settings),
                 open_settings,
-                &t,
-                accent,
+                p,
             ));
         body = body.child(sidebar);
     }
@@ -1472,20 +1460,20 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(space::S3)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.header_bg)
+        .border(1.0, p.separator)
         .child(
             text(pane_title)
                 .key("view-title")
                 .font(type_::TITLE)
-                .color(t.text),
+                .color(p.header_text),
         )
         .child(el().grow(1.0))
         .child(
             text(s.status.as_str())
                 .key("view-status")
                 .font(type_::LABEL)
-                .color(t.text_secondary),
+                .color(p.header_text_secondary),
         );
 
     let main_body = match s.rail_panel {
@@ -1495,10 +1483,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .min_h(0.0)
             .child(changes::view(s, cx).grow(1.0).min_w(0.0))
             .child(agent_review::view(s, cx)),
-        Some(RailPanel::Operations) => operations_view(s, &t, accent),
-        Some(RailPanel::Settings) => settings_view(s, &t, accent),
+        Some(RailPanel::Operations) => operations_view(s, p),
+        Some(RailPanel::Settings) => settings_view(s, p),
         None => match s.view {
-            ViewId::Keymap => keymap_view(s, &t, accent),
+            ViewId::Keymap => keymap_view(s, p),
             ViewId::History => history::view(s, cx),
             ViewId::Changes if s.jj_view.loaded => jj_view::view(s, cx),
             ViewId::Changes if s.huge_diff.is_some() => huge_diff::view(s, cx),
@@ -1525,7 +1513,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .label("Main pane")
         .grow(1.0)
         .min_h(0.0)
-        .fill(t.bg)
+        .fill(p.bg)
         .child(main_header)
         .child(main_body);
     body = body.child(main);
@@ -1539,20 +1527,20 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(space::S3)
         .gap(space::S3)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.card_border)
+        .fill(p.header_bg)
+        .border(1.0, p.card_border)
         .child(
             text(format!("{} commands", s.registry.commands().len()))
                 .key("status-command-count")
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.header_text_secondary),
         )
         .child(el().grow(1.0))
         .child(
             text(s.status.as_str())
                 .key("status-message")
                 .font(type_::MONO_CAPTION)
-                .color(t.text),
+                .color(p.header_text),
         );
 
     let mut root = col()
@@ -1561,28 +1549,28 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .label("Hallmark")
         .w_full()
         .h_full()
-        .fill(t.bg)
+        .fill(p.bg)
         .child(tabs::view(s, cx))
         .child(header);
 
     if s.workspace_bar.target_menu {
-        root = root.child(target_menu(s, &t, accent));
+        root = root.child(target_menu(s, p));
     } else if s.workspace_bar.repo_menu {
-        root = root.child(repo_menu(s, &t, accent));
+        root = root.child(repo_menu(s, p));
     }
     root = root.child(body).child(status);
 
     if let Some(palette) = &s.palette {
-        root = root.child(palette_overlay(s, palette, &t, accent));
-    } else if let Some(overlay) = tabs::overlay(s, &t, accent) {
+        root = root.child(palette_overlay(s, palette, p));
+    } else if let Some(overlay) = tabs::overlay(s, p) {
         root = root.child(overlay);
-    } else if let Some(overlay) = reorder::overlay(s, &t, accent) {
+    } else if let Some(overlay) = reorder::overlay(s, p) {
         root = root.child(overlay);
     }
     root
 }
 
-fn target_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
+fn target_menu(s: &State, p: &PaintTokens) -> El {
     let mut rows = col()
         .key("top-target-options")
         .w_full()
@@ -1599,23 +1587,23 @@ fn target_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
             .w_full()
             .px(space::S2)
             .items_center()
-            .radius(tok::radius::SM)
+            .radius(p.radius_sm)
             .fill(if active {
-                accent.alpha(0.24)
+                p.accent_selection_bg
             } else {
-                Color::TRANSPARENT
+                rune::Color::TRANSPARENT
             })
             .border(
                 1.0,
                 if active {
-                    accent.alpha(0.65)
+                    p.accent_selection_border
                 } else {
-                    t.separator
+                    p.separator
                 },
             )
-            .child(text(candidate.as_str()).font(type_::LABEL).color(t.text))
+            .child(text(candidate.as_str()).font(type_::LABEL).color(p.text))
             .on_press(move |st: &mut State, tx: &mut Tx| select_target(st, tx, i));
-        rows = rows.child(focus_ring(option, accent));
+        rows = rows.child(theme::focus_ring(option, p));
     }
     col()
         .key("top-target-menu")
@@ -1625,14 +1613,14 @@ fn target_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
         .h(184.0)
         .padding(space::S2)
         .gap(space::S1)
-        .radius(tok::radius::SM)
-        .fill(t.card)
-        .border(1.0, t.card_border)
+        .radius(p.radius_sm)
+        .fill(p.card)
+        .border(1.0, p.card_border)
         .scroll(ScrollSpec::default())
         .child(rows)
 }
 
-fn repo_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
+fn repo_menu(s: &State, p: &PaintTokens) -> El {
     let mut rows = col()
         .key("top-repo-options")
         .w_full()
@@ -1650,23 +1638,23 @@ fn repo_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
             .px(space::S2)
             .gap(space::S2)
             .items_center()
-            .radius(tok::radius::SM)
+            .radius(p.radius_sm)
             .fill(if active {
-                accent.alpha(0.24)
+                p.accent_selection_bg
             } else {
-                Color::TRANSPARENT
+                rune::Color::TRANSPARENT
             })
             .border(
                 1.0,
                 if active {
-                    accent.alpha(0.65)
+                    p.accent_selection_border
                 } else {
-                    t.separator
+                    p.separator
                 },
             )
-            .child(text(entry.name.as_str()).font(type_::LABEL).color(t.text))
+            .child(text(entry.name.as_str()).font(type_::LABEL).color(p.text))
             .on_press(move |st: &mut State, tx: &mut Tx| select_repo(st, tx, i));
-        rows = rows.child(focus_ring(option, accent));
+        rows = rows.child(theme::focus_ring(option, p));
     }
     col()
         .key("top-repo-menu")
@@ -1676,15 +1664,15 @@ fn repo_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
         .h(184.0)
         .padding(space::S2)
         .gap(space::S1)
-        .radius(tok::radius::SM)
-        .fill(t.card)
-        .border(1.0, t.card_border)
+        .radius(p.radius_sm)
+        .fill(p.card)
+        .border(1.0, p.card_border)
         .scroll(ScrollSpec::default())
         .child(rows)
 }
 
 /// Operations timeline panel: plain-language summary of operations tracked by `State`.
-fn operations_view(s: &State, t: &tok::Theme, accent: Color) -> El {
+fn operations_view(s: &State, p: &PaintTokens) -> El {
     let bar = &s.workspace_bar;
     let entries = [
         format!("Target branch: {} ({})", bar.target_label(), bar.upstream_label()),
@@ -1709,10 +1697,10 @@ fn operations_view(s: &State, t: &tok::Theme, accent: Color) -> El {
                 .px(space::S2)
                 .gap(space::S2)
                 .items_center()
-                .radius(tok::radius::SM)
-                .fill(t.card)
-                .border(1.0, t.separator)
-                .child(text(entry.as_str()).font(type_::BODY).color(t.text)),
+                .radius(p.radius_sm)
+                .fill(p.card)
+                .border(1.0, p.separator)
+                .child(text(entry.as_str()).font(type_::BODY).color(p.text)),
         );
     }
     rows = rows.child(
@@ -1722,8 +1710,7 @@ fn operations_view(s: &State, t: &tok::Theme, accent: Color) -> El {
             "Undo last discard (alt+z)",
             "Undo last discard",
             crate::changes::undo_discard,
-            t,
-            accent,
+            p,
             false,
         )
         .w(220.0),
@@ -1742,7 +1729,7 @@ fn operations_view(s: &State, t: &tok::Theme, accent: Color) -> El {
 }
 
 /// Settings panel: theme controls, keybindings link and workspace/session store information.
-fn settings_view(s: &State, t: &tok::Theme, accent: Color) -> El {
+fn settings_view(s: &State, p: &PaintTokens) -> El {
     let mut rows = col()
         .key("settings-rows")
         .w_full()
@@ -1752,19 +1739,19 @@ fn settings_view(s: &State, t: &tok::Theme, accent: Color) -> El {
             text(s.theme.status_message())
                 .key("settings-theme-status")
                 .font(type_::SECTION)
-                .color(t.text),
+                .color(p.text),
         )
         .child(
             text(format!("Session store: {:?}", s.session_store_status))
                 .key("settings-session-store")
                 .font(type_::BODY)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         )
         .child(
             text(format!("Target branch: {}", s.workspace_bar.target_label()))
                 .key("settings-target-branch")
                 .font(type_::BODY)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         );
     for (key, label, command) in [
         (
@@ -1788,8 +1775,7 @@ fn settings_view(s: &State, t: &tok::Theme, accent: Color) -> El {
                 label.to_owned(),
                 label.to_owned(),
                 move |st: &mut State, tx: &mut Tx| execute(st, tx, command),
-                t,
-                accent,
+                p,
                 false,
             )
             .w(240.0),
@@ -1808,7 +1794,7 @@ fn settings_view(s: &State, t: &tok::Theme, accent: Color) -> El {
         .child(rows)
 }
 
-fn keymap_view(s: &State, t: &tok::Theme, accent: Color) -> El {
+fn keymap_view(s: &State, p: &PaintTokens) -> El {
     let platform = KeyPlatform::current();
     let conflicts = s.registry.conflicts(platform);
     let mut view = col()
@@ -1829,9 +1815,9 @@ fn keymap_view(s: &State, t: &tok::Theme, accent: Color) -> El {
             .key("keymap-conflicts")
             .font(type_::SECTION)
             .color(if conflicts.is_empty() {
-                t.text_secondary
+                p.text_secondary
             } else {
-                tok::accent(0, true)
+                p.danger
             }),
         );
     for conflict in &conflicts {
@@ -1842,7 +1828,7 @@ fn keymap_view(s: &State, t: &tok::Theme, accent: Color) -> El {
             ))
             .key("keymap-conflict-row")
             .font(type_::MONO_CAPTION)
-            .color(tok::accent(0, true)),
+            .color(p.danger),
         );
     }
     for command in s.registry.commands() {
@@ -1858,19 +1844,19 @@ fn keymap_view(s: &State, t: &tok::Theme, accent: Color) -> El {
                 .px(space::S2)
                 .gap(space::S2)
                 .items_center()
-                .fill(t.card)
-                .border(1.0, t.separator)
-                .child(text(command.title).font(type_::BODY).color(t.text))
+                .fill(p.card)
+                .border(1.0, p.separator)
+                .child(text(command.title).font(type_::BODY).color(p.text))
                 .child(el().grow(1.0))
-                .child(text(chord).font(type_::MONO_CAPTION).color(accent)),
+                .child(text(chord).font(type_::MONO_CAPTION).color(p.accent)),
         );
     }
     view
 }
 
-fn palette_overlay(s: &State, p: &PaletteState, t: &tok::Theme, accent: Color) -> El {
+fn palette_overlay(s: &State, palette: &PaletteState, p: &PaintTokens) -> El {
     let hits = palette_hits(s);
-    let selected = p.selected.min(hits.len().saturating_sub(1));
+    let selected = palette.selected.min(hits.len().saturating_sub(1));
     let mut results = col()
         .key("palette-results")
         .role("listbox")
@@ -1888,7 +1874,7 @@ fn palette_overlay(s: &State, p: &PaletteState, t: &tok::Theme, accent: Color) -
             text("No matching commands")
                 .key("palette-empty")
                 .font(type_::BODY)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         );
     }
     for (i, &id) in hits.iter().enumerate() {
@@ -1911,46 +1897,46 @@ fn palette_overlay(s: &State, p: &PaletteState, t: &tok::Theme, accent: Color) -
             .px(space::S2)
             .gap(space::S2)
             .items_center()
-            .radius(tok::radius::SM)
+            .radius(p.radius_sm)
             .fill(if is_selected {
-                accent.alpha(0.24)
+                p.accent_selection_bg
             } else {
-                Color::TRANSPARENT
+                rune::Color::TRANSPARENT
             })
             .border(
                 1.0,
                 if is_selected {
-                    accent.alpha(0.7)
+                    p.accent_selection_border
                 } else {
-                    t.separator
+                    p.separator
                 },
             )
-            .child(text(command.title).font(type_::BODY).color(t.text))
+            .child(text(command.title).font(type_::BODY).color(p.text))
             .child(el().grow(1.0))
             .child(
                 text(chord)
                     .font(type_::MONO_CAPTION)
-                    .color(t.text_secondary),
+                    .color(p.text_secondary),
             )
             .on_press(move |st: &mut State, tx: &mut Tx| {
                 close_palette(st, tx);
                 execute(st, tx, id);
             });
-        list = list.child(focus_ring(option, accent));
+        list = list.child(theme::focus_ring(option, p));
     }
     results = results.child(list);
 
-    let search = text_input(&p.query, type_::BODY.lh(28.0))
+    let search = text_input(&palette.query, type_::BODY.lh(28.0))
         .key("palette-search")
         .label("Search commands")
-        .placeholder("Search commands…", t.text_secondary)
+        .placeholder("Search commands…", p.text_secondary)
         .single_line()
         .w_full()
         .px(space::S2)
-        .radius(tok::radius::SM)
-        .fill(t.bg)
-        .border(1.0, t.card_border)
-        .color(t.text)
+        .radius(p.radius_sm)
+        .fill(p.input_bg)
+        .border(1.0, p.card_border)
+        .color(p.text)
         .on_edit(|s: &mut State| &mut s.palette.as_mut().expect("palette").query);
 
     let dialog = col()
@@ -1961,21 +1947,21 @@ fn palette_overlay(s: &State, p: &PaletteState, t: &tok::Theme, accent: Color) -
         .w(520.0)
         .padding(space::S3)
         .gap(space::S2)
-        .radius(tok::radius::LG)
-        .fill(t.card)
-        .border(1.0, t.card_border)
+        .radius(p.radius_lg)
+        .fill(p.overlay_bg)
+        .border(1.0, p.card_border)
         .child(search)
         .child(results)
         .child(
             text("↑↓ select · Enter run · Tab focus · Esc close")
                 .key("palette-hint")
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         );
 
     el().key("palette-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(Color::BLACK.alpha(0.45))
+        .fill(p.scrim)
         .center()
         .child(dialog)
 }
