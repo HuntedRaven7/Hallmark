@@ -2107,7 +2107,11 @@ mod tests {
             rt.find_by_role(role, label)
                 .unwrap_or_else(|e| panic!("missing {role} {label:?}: {e}"));
         }
-        let tree = rt.accessibility_json().to_string();
+        let helps: Vec<&str> = rt
+            .elements()
+            .iter()
+            .filter_map(|e| e.help.as_deref())
+            .collect();
         for help in [
             "Workspace — Changes and staging (mod+1)",
             "Operations timeline and undo history (mod+alt+t)",
@@ -2115,7 +2119,10 @@ mod tests {
             "Fetch from",
             "Create a new branch lane session",
         ] {
-            assert!(tree.contains(help), "element tree missing tooltip {help:?}");
+            assert!(
+                helps.iter().any(|h| h.contains(help)),
+                "missing tooltip {help:?}; tooltips: {helps:?}"
+            );
         }
     }
 

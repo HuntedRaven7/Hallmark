@@ -185,12 +185,17 @@ fn scripted_keyboard_navigation_moves_visible_focus() {
     // Tab clamps at the last stop; Shift+Tab steps back to the previous rail button.
     send_key(&mut rt, Key::Tab, Mods::SHIFT);
     assert_eq!(rt.presented_focus_key(), Some("nav-operations"));
-    // Focus ring is visible on the focused rail button.
+    // Focus ring is visible on the focused rail button, and tooltips are attached to rail controls.
     let tree = rt.accessibility_json().to_string();
     assert!(tree.contains("nav-settings"), "tree: {tree}");
+    let helps: Vec<&str> = rt
+        .elements()
+        .iter()
+        .filter_map(|e| e.help.as_deref())
+        .collect();
     assert!(
-        tree.contains("Operations timeline and undo history (mod+alt+t)"),
-        "rail tooltip missing: {tree}"
+        helps.contains(&"Operations timeline and undo history (mod+alt+t)"),
+        "rail tooltip missing: {helps:?}"
     );
 }
 
