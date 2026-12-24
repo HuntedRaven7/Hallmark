@@ -32,6 +32,7 @@ COMMAND_SOURCE_ORDER = [
     "crates/hallmark-app/src/agent_review.rs",
     "crates/hallmark-app/src/tabs.rs",
     "crates/hallmark-app/src/lane_board.rs",
+    "crates/hallmark-app/src/focus_pane.rs",
     "crates/hallmark-app/src/theme.rs",
 ]
 KEYBOARD_TEST = "crates/hallmark-app/tests/keyboard_reference.rs"

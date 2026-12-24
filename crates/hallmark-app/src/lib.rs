@@ -15,6 +15,7 @@ pub mod changes;
 pub mod command;
 pub mod contrast;
 pub mod diff_view;
+pub mod focus_pane;
 pub mod history;
 pub mod huge_diff;
 pub mod jj_view;
@@ -118,6 +119,8 @@ pub struct State {
     pub workspace_bar: shell::WorkspaceBarState,
     /// Auxiliary rail panel (Agent sessions / Operations Timeline / Settings / Lane board) (#114).
     pub rail_panel: Option<shell::RailPanel>,
+    /// M7 Focus pane and lane board selection state (#125).
+    pub focus_pane: focus_pane::FocusPaneState,
     /// Keyboard navigation state and alternatives to drags on the M7 lane board (#133).
     pub lane_board: lane_board::LaneBoardState,
 }
@@ -208,6 +211,7 @@ impl State {
             headless: false,
             workspace_bar: shell::WorkspaceBarState::default(),
             rail_panel: None,
+            focus_pane: focus_pane::FocusPaneState::default(),
             lane_board: lane_board::LaneBoardState::default(),
         }
     }
@@ -398,6 +402,9 @@ impl State {
                 }
                 agent_review::sync_view(self);
                 tabs::sync_badges(self);
+                if self.view == ViewId::Focus {
+                    focus_pane::sync_view(self);
+                }
                 let message = self
                     .pending_status
                     .take()

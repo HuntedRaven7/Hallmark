@@ -11,7 +11,7 @@
 //! `.growth(GrowthSpec::default()) + .virtual_rows(..)` (see `docs/adr/0001-rune-platform.md`).
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use hallmark_core::{
@@ -246,6 +246,8 @@ pub struct DiffViewerState {
     pub options: DiffOptions,
     pub annotations: Vec<Annotation>,
     pub moves: Vec<FileMove>,
+    /// `(path, hunk_index)` pairs marked reviewed in the Focus pane (#125).
+    pub reviewed: BTreeSet<(String, usize)>,
     rows: Vec<DiffRow>,
     hunks: Vec<HunkAnchor>,
     selected_anchor: Option<LineAnchor>,
@@ -269,6 +271,7 @@ impl DiffViewerState {
             options: DiffOptions::default(),
             annotations: Vec::new(),
             moves,
+            reviewed: BTreeSet::new(),
             rows: Vec::new(),
             hunks: Vec::new(),
             selected_anchor: None,
@@ -421,6 +424,17 @@ impl DiffViewerState {
     /// Attaches a review comment or risk flag to a hunk/line anchor.
     pub fn annotate(&mut self, annotation: Annotation) {
         self.annotations.push(annotation);
+    }
+
+    /// Sets per-hunk "reviewed" marks shown as a non-color gutter cue in the Focus pane (#125).
+    pub fn set_reviewed_hunks(&mut self, reviewed: &BTreeSet<(String, usize)>) {
+        self.reviewed = reviewed.clone();
+    }
+
+    /// Whether `(path, hunk_index)` has been marked reviewed.
+    #[must_use]
+    pub fn is_hunk_reviewed(&self, path: &str, hunk_index: usize) -> bool {
+        self.reviewed.contains(&(path.to_owned(), hunk_index))
     }
 
     /// All annotations attached to `anchor`'s target.
@@ -1104,6 +1118,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         } else {
             "Side-by-side diff"
         })
+        .focusable(true)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -1120,6 +1135,13 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                     |s: &State, i| render_row(s, i),
                 ),
         );
+    // The Focus pane is a keyboard column of its own (#125); show the focus ring only there so
+    // existing Changes/Review captures stay visually unchanged.
+    let viewport = if s.view == crate::shell::ViewId::Focus {
+        crate::theme::focus_ring(viewport, &p)
+    } else {
+        viewport
+    };
     col()
         .key("diff-viewer")
         .w_full()
@@ -1208,12 +1230,29 @@ fn render_row(s: &State, i: usize) -> El {
         }
         DiffRow::HunkHeader { hunk, header, .. } => {
             let active = hunk.hunk_index == s.diff_view.selected_hunk();
+            let reviewed = s.diff_view.is_hunk_reviewed(&hunk.path, hunk.hunk_index);
             base.fill(if active {
                 p.diff_hunk_header_bg
             } else {
                 p.control
             })
             .border(1.0, p.separator)
+            .child(
+                text(if reviewed { "[✓]" } else { "   " })
+                    .key(format!("diff-reviewed-{i}"))
+                    .role("label")
+                    .label(if reviewed {
+                        "Hunk reviewed"
+                    } else {
+                        "Hunk unreviewed"
+                    })
+                    .font(type_::MONO_CAPTION)
+                    .color(if reviewed {
+                        p.success
+                    } else {
+                        p.text_secondary
+                    }),
+            )
             .child(
                 text(header.as_str())
                     .font(type_::MONO_CAPTION)
@@ -1261,7 +1300,7 @@ fn render_row(s: &State, i: usize) -> El {
                     .font(type_::MONO_CAPTION)
                     .color(p.text_secondary),
             )
-            .child(text_el.key(format!("diff-code-{i}")))
+            .child(text_el.truncate_fade().key(format!("diff-code-{i}")))
         }
         DiffRow::SideBySide { left, right, .. } => {
             let cell = |cell: Option<&DiffCell>, key: String| -> El {
@@ -1303,12 +1342,13 @@ fn render_row(s: &State, i: usize) -> El {
                         .child(
                             row()
                                 .gap(space::S2)
+                                .min_w(0.0)
                                 .child(
                                     text(gutter)
                                         .font(type_::MONO_CAPTION)
                                         .color(p.text_secondary),
                                 )
-                                .child(text_el),
+                                .child(text_el.truncate_fade()),
                         );
                 }
                 c
