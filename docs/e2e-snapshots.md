@@ -27,7 +27,10 @@ Determinism comes from:
   empty global git config and no inherited `GIT_*` overrides.
 - `crates/hallmark-app/tests/e2e/common.rs`: sanitized app environment (`RUNE_CREDENTIALS=memory`,
   `TZ=UTC`, `NO_COLOR=1`, fixed author/committer identity and date, empty `GIT_CONFIG_GLOBAL`),
-  fixed viewport `900x640` with Rune's default scale 2 (`1800x1280` PNG) and dark theme.
+  fixed viewport `900x640` with Rune's default scale 2 (`1800x1280` PNG) and Rune's dark system
+  appearance (`--theme dark`). Theme scenarios additionally set `HALLMARK_THEME` and
+  `HALLMARK_SYSTEM_DARK` explicitly so Yaru Light, Dark, Mixed, System and High Contrast
+  (including both High Contrast polarities) are deterministic on every OS.
 - Recorded forge fixtures with example-only tokens served by local wiremock servers and an
   in-memory credential store — no real credentials, network calls or keyring access.
 
@@ -54,10 +57,31 @@ HALLMARK_UPDATE_SNAPSHOTS=1 \
 `hallmark_test::headless::assert_png_eq` copies the actual PNG over the baseline whenever
 `HALLMARK_UPDATE_SNAPSHOTS` is `1`, `true`, `yes` or `on`. Inspect `git status` and `git diff`
 before committing. The workflow `.github/workflows/e2e.yml` also has a `snapshot-baselines`
-job that regenerates Linux baselines with `HALLMARK_UPDATE_SNAPSHOTS=1` and uploads them as an
-artifact, which is useful when reviewing a PR without a local Linux display stack.
+job across the Linux, macOS and Windows runners that regenerates that OS's baselines with
+`HALLMARK_UPDATE_SNAPSHOTS=1` and uploads them as an artifact, which is useful when reviewing a PR
+without local access to every platform.
 
 Never commit a baseline generated on a different OS into another OS's directory.
+
+## M7 theme scenarios and contrast gate
+
+`crates/hallmark-app/tests/e2e/m7_theme.rs` drives the real `hallmark-app` binary (including
+command-palette replays of `theme.cycle_mode`, `theme.select_accent` and `theme.reset`) and checks:
+
+- **PNG baselines** under `crates/hallmark-app/tests/e2e/snapshots/m7-theme/<os>/` for Yaru Light,
+  Dark, Mixed, High Contrast (both polarities), `System` light/dark resolution, accent switches,
+  custom JSON/TOML theme files, corrupt config recovery and valid/invalid custom-theme handling.
+- **Element-tree tokens** via keyed `status-message` assertions (`Theme: <mode> · <accent>`,
+  `(custom theme ignored)`), `diff-gutter-*` sign glyphs and `///` / `\\\` High Contrast hatching,
+  plus `.hallmark/theme.json` persistence assertions on disk.
+- **System preference overrides** (`HALLMARK_SYSTEM_DARK`, `HALLMARK_COLOR_SCHEME`) and ephemeral
+  startup overrides (`HALLMARK_THEME=<mode>[:<accent>]`).
+
+Regenerate the theme baselines for your OS with `HALLMARK_UPDATE_SNAPSHOTS=1` as shown above, or
+download the `e2e-baselines-<os>` artifacts from `snapshot-baselines`. In addition,
+`.github/workflows/contrast.yml` runs the `contrast::tests` unit gate (WCAG AA ≥4.5:1 text,
+≥3:1 UI boundaries and Yaru High Contrast ≥5.5:1 over every `ThemeTokens` pair, syntax and
+word-diff palette) together with headless High Contrast PNG/tree checks.
 
 ## Reviewing snapshot diffs in PRs
 
@@ -96,3 +120,7 @@ pipes).
   `cargo test -p hallmark-app --test e2e --locked -- --nocapture` with `HALLMARK_E2E_OUT` set.
 - `python3 scripts/e2e/check_snapshots.py "$HALLMARK_E2E_OUT"` and artifact upload of all
   generated PNG/tree/script captures for review.
+- A `snapshot-baselines` job on all three OSes that regenerates per-OS PNG baselines with
+  `HALLMARK_UPDATE_SNAPSHOTS=1` and uploads `e2e-baselines-<os>` for review.
+- `.github/workflows/contrast.yml` additionally enforces the automated contrast gate and
+  High Contrast headless snapshots on every PR and push to `main`.
