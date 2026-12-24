@@ -70,10 +70,17 @@ exec "$HERE/usr/bin/hallmark-app" "$@"
 """
 
 
+APP_ID = "io.github.HuntedRaven7.Hallmark"
+
+
 def stage_icons(share_icons: Path, usr: Path, ts: int) -> None:
     icons = common.ROOT / "packaging" / "icons"
     for size in common.ICON_SIZES:
-        common.copy_file(icons / f"hallmark-{size}.png", share_icons / f"{size}x{size}/apps/hallmark.png", ts)
+        common.copy_file(
+            icons / f"hallmark-{size}.png",
+            share_icons / f"{size}x{size}/apps/{APP_ID}.png",
+            ts,
+        )
     common.stage_symbolic_icons(usr / "share" / "hallmark" / "icons" / "symbolic", ts)
 
 
@@ -120,7 +127,7 @@ def stage_appdir(root: Path, version: str, ts: int) -> Path:
     common.copy_file(common.ROOT / "packaging" / "hallmark.desktop", usr / "share" / "applications" / "hallmark.desktop", ts)
     stage_icons(usr / "share" / "icons" / "hicolor", usr, ts)
     icon256 = common.ROOT / "packaging" / "icons" / "hallmark-256.png"
-    common.copy_file(icon256, appdir / "hallmark.png", ts)
+    common.copy_file(icon256, appdir / f"{APP_ID}.png", ts)
     common.copy_file(icon256, appdir / ".DirIcon", ts)
     doc = usr / "share" / "doc" / "hallmark"
     common.stage_licenses(doc, ts)

@@ -37,7 +37,13 @@ def theme_token_fields() -> set[str]:
     source = (ROOT / "crates" / "hallmark-app" / "src" / "theme.rs").read_text(encoding="utf-8")
     start = source.index("theme_tokens![")
     end = source.index("];", start)
-    return set(re.findall(r"^\s*\((\w+),\s*(?:ThemeColor|f32|FontStack),", source[start:end], re.MULTILINE))
+    return set(
+        re.findall(
+            r"^\s*\((\w+),\s*(?:ThemeColor|f32|FontStack)(?:,\s*[A-Za-z0-9_]+)?\)",
+            source[start:end],
+            re.MULTILINE,
+        )
+    )
 
 
 def check_symbolic_icons(problems: list[str]) -> int:
@@ -197,12 +203,19 @@ def main() -> int:
         problems.append("desktop entry Exec must invoke hallmark-app")
     if not [c for c in keys.get("Categories", "").split(";") if c]:
         problems.append("desktop entry has no main category")
+    if keys.get("Icon") != app_id:
+        problems.append(f"desktop entry Icon {keys.get('Icon')!r} does not match app id {app_id!r}")
+    if keys.get("StartupWMClass") != "Hallmark":
+        problems.append("desktop entry StartupWMClass must match the Hallmark window class")
 
     # AppStream metainfo.
     meta = ET.parse(METAINFO).getroot()
     meta_id = meta.findtext("id")
     if meta_id != app_id:
         problems.append(f"metainfo id {meta_id!r} does not match manifest id {app_id!r}")
+    icon = meta.find("icon")
+    if icon is None or icon.attrib.get("type") != "stock" or icon.text != app_id:
+        problems.append("metainfo stock icon does not match the desktop entry icon")
     launchable = meta.find("launchable")
     if launchable is None or launchable.text != f"{app_id}.desktop":
         problems.append("metainfo launchable desktop-id does not match Flatpak id")
