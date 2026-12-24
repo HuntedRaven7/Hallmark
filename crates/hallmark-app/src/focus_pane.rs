@@ -511,20 +511,6 @@ pub fn commands() -> Vec<Command> {
             run: crate::shell::open_focus,
         },
         Command {
-            id: "focus.column_next",
-            title: "Focus next workspace column",
-            category: "Focus",
-            chord: alt_key(ChordKey::Right),
-            run: column_next,
-        },
-        Command {
-            id: "focus.column_previous",
-            title: "Focus previous workspace column",
-            category: "Focus",
-            chord: alt_key(ChordKey::Left),
-            run: column_previous,
-        },
-        Command {
             id: "focus.source_staged",
             title: "Show staged diff in focus",
             category: "Focus",
@@ -565,11 +551,17 @@ pub fn commands() -> Vec<Command> {
 /// Routes shared diff/review commands to the Focus pane when it is active.
 ///
 /// Returns `true` when `id` was handled here.
-pub fn handle_shared_command(s: &mut State, id: &str) -> bool {
+pub fn handle_shared_command(s: &mut State, tx: &mut Tx, id: &str) -> bool {
     if s.view != ViewId::Focus {
         return false;
     }
     match id {
+        // Reuse the #133 lane keyboard map for moving focus between the three columns.
+        "lane.next" => focus_column(s, tx, s.focus_pane.column.next()),
+        "lane.previous" => focus_column(s, tx, s.focus_pane.column.previous()),
+        "assignment.focus_unassigned" => focus_column(s, tx, FocusColumn::Unassigned),
+        "assignment.focus_lanes" => focus_column(s, tx, FocusColumn::Lanes),
+        "assignment.focus_diff" => focus_column(s, tx, FocusColumn::Focus),
         "diff.next_hunk" => move_hunk(s, 1),
         "diff.previous_hunk" => move_hunk(s, -1),
         "review.mark_reviewed" => mark_reviewed(s),
@@ -627,14 +619,6 @@ pub fn handle_shared_command(s: &mut State, id: &str) -> bool {
         _ => return false,
     }
     true
-}
-
-fn column_next(s: &mut State, tx: &mut Tx) {
-    focus_column(s, tx, s.focus_pane.column.next());
-}
-
-fn column_previous(s: &mut State, tx: &mut Tx) {
-    focus_column(s, tx, s.focus_pane.column.previous());
 }
 
 fn source_staged(s: &mut State, _: &mut Tx) {
