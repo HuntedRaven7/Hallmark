@@ -1177,6 +1177,7 @@ mod tests {
             rename_from: None,
             additions: 1,
             deletions: 1,
+            hunks: 1,
             lines: 2,
             bytes: 32,
             too_large: false,

@@ -250,6 +250,26 @@ Hallmark describes undoable operations in plain language (for example, "Undo: di
 to reflog entries (`Operation`), and jj operations map to its operation-log DAG with
 restore-to support.
 
+## Unassigned changes column (M7 workspace)
+
+The first column of the lane board (`mod+alt+l`) lists every working-tree change not yet assigned
+to a lane: added, modified, deleted, renamed, untracked, conflicted, binary and copied files (#117).
+Each card shows a status word, path, `+`/`−` line counts, hunk count, risk flag badges from
+`RiskEngine` and notices for binary, conflicted, large or huge files.
+
+- Drag a file, hunk or individual line card onto a lane's **Start a commit...** zone to assign it,
+  or onto a commit card in a lane's rail to preview absorbing it into that commit
+  (`mod+alt+shift+enter` confirms, `mod+alt+shift+x` cancels).
+- Keyboard equivalents are `alt+s` (stage file), `alt+h` (stage hunk), `alt+l` (stage line),
+  `mod+alt+enter` (assign to focused lane), and the **Assignment** commands in the command palette
+  (`mod+p`). Expand a file card's **hunks** button to select individual hunks and lines.
+- **New branch / Start session** (`mod+alt+shift+b`, also a button in the column) prompts for a
+  branch/session name, then creates a new branch-lane session from the selected unassigned changes
+  and confirms the result in plain language.
+- Binary files show a text-diff-unavailable notice; large files offer **Load** (`alt+o`), and
+  files at or above 100,000 diff lines offer **Stream** (`mod+alt+shift+o`) to opt in to the
+  bounded streaming huge-diff viewer.
+
 ## Focus pane (M7 workspace)
 
 The **Focus** view (`mod+5`, or the Focus button in the navigation rail) is the third column of

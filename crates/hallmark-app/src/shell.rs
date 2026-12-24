@@ -911,7 +911,10 @@ pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
 pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // History filter inputs mutate `TextEdit` directly; recompute only when their text changed.
     s.history.sync_filters();
-    if s.palette.is_some() && tx.text_focused() && is_text_editing_key(ev) {
+    if (s.palette.is_some() || s.lane_board.new_session_prompt.is_some())
+        && tx.text_focused()
+        && is_text_editing_key(ev)
+    {
         return false;
     }
     if ev.key == Key::Escape {

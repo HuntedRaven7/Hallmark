@@ -44,7 +44,7 @@ pub const DEFAULT_LARGE_FILE_LINES: usize = 2_000;
 pub const DEFAULT_LARGE_FILE_BYTES: usize = 128 * 1024;
 
 /// Which side of the index a file entry belongs to.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ChangeSection {
     Staged,
     #[default]
@@ -80,6 +80,8 @@ pub struct ChangeEntry {
     pub rename_from: Option<String>,
     pub additions: u64,
     pub deletions: u64,
+    /// Number of diff hunks for this file, surfaced on unassigned cards (#117).
+    pub hunks: usize,
     pub lines: usize,
     pub bytes: usize,
     pub too_large: bool,
@@ -134,6 +136,8 @@ pub struct ChangesState {
     pub status: Status,
     pub staged_diff: Diff,
     pub unstaged_diff: Diff,
+    /// Risk flags from `RiskEngine` on the working-tree diff, for unassigned cards (#117).
+    pub risk_report: RiskReport,
     /// Flat list of section headers and file entries, in render order.
     pub display_rows: Vec<ChangeListRow>,
     pub entries: Vec<ChangeEntry>,
@@ -171,6 +175,7 @@ impl ChangesState {
             status: Status::default(),
             staged_diff: Diff::default(),
             unstaged_diff: Diff::default(),
+            risk_report: RiskReport::default(),
             display_rows: Vec::new(),
             entries: Vec::new(),
             selected: 0,
@@ -192,6 +197,7 @@ impl ChangesState {
         self.status = snapshot.status.clone();
         self.staged_diff = snapshot.staged_diff.clone();
         self.unstaged_diff = snapshot.unstaged_diff.clone();
+        self.risk_report = snapshot.working_risk_report.clone();
         self.refresh_entries();
         if self
             .pending_discard
@@ -283,9 +289,11 @@ impl ChangesState {
         let file = diff.file(&item.path);
         let mut additions = 0;
         let mut deletions = 0;
+        let mut hunks = 0;
         let mut lines = 0;
         let mut bytes = 0;
         if let Some(file) = file {
+            hunks = file.hunks.len();
             for hunk in &file.hunks {
                 additions += hunk.additions();
                 deletions += hunk.deletions();
@@ -308,6 +316,7 @@ impl ChangesState {
             rename_from: None,
             additions,
             deletions,
+            hunks,
             lines,
             bytes,
             too_large,
@@ -325,6 +334,25 @@ impl ChangesState {
             .iter()
             .filter(|entry| entry.section == section)
             .collect()
+    }
+
+    /// Active `RiskEngine` flags anchored to `path` (#117).
+    #[must_use]
+    pub fn risk_flags_for_path(&self, path: &str) -> Vec<&hallmark_review::risk::RiskFlag> {
+        self.risk_report
+            .active()
+            .filter(|flag| flag.anchors.iter().any(|anchor| anchor.path == path))
+            .collect()
+    }
+
+    /// Diff file for `path` in `section`, used to construct hunk/line cards (#117).
+    #[must_use]
+    pub fn file_diff(&self, path: &str, section: ChangeSection) -> Option<&FileDiff> {
+        let diff = match section {
+            ChangeSection::Staged => &self.staged_diff,
+            ChangeSection::Unstaged => &self.unstaged_diff,
+        };
+        diff.file(path)
     }
 
     pub fn select_index(&mut self, index: usize) {
@@ -465,6 +493,8 @@ pub struct RepoSnapshot {
     pub outgoing_commits: Vec<CommitSummary>,
     pub outgoing_diff: Diff,
     pub risk_report: RiskReport,
+    /// `RiskEngine` flags computed on the combined staged + unstaged working-tree diff (#117).
+    pub working_risk_report: RiskReport,
     pub repo_state: RepoState,
     pub verify_config: Option<VerifyConfig>,
     pub verify_store: VerificationStore,
@@ -571,7 +601,12 @@ async fn load_snapshot_async(
             .published_refs
             .insert(format!("refs/remotes/{upstream}"), out.stdout_trimmed());
     }
-    let risk_report = RiskEngine::default().analyze(&outgoing_diff, &repo_state, risk_config);
+    let engine = RiskEngine::default();
+    let risk_report = engine.analyze(&outgoing_diff, &repo_state, risk_config);
+    let mut working_diff = staged_diff.clone();
+    working_diff.files.extend(unstaged_diff.files.iter().cloned());
+    working_diff.truncated |= unstaged_diff.truncated;
+    let working_risk_report = engine.analyze(&working_diff, &repo_state, risk_config);
 
     let verify_config = pre_push::load_verify_config(&root);
     let mut verify_store = VerificationStore::default();
@@ -590,6 +625,7 @@ async fn load_snapshot_async(
         outgoing_commits,
         outgoing_diff,
         risk_report,
+        working_risk_report,
         repo_state,
         verify_config,
         verify_store,
