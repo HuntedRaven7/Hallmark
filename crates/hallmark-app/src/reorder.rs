@@ -16,12 +16,13 @@ use hallmark_git::{
     CherryPickOutcome, CherryPickPreview, CommitInfo, EmptyCommitPolicy, PublishedApproval,
     RewriteOutcome, RewritePreview,
 };
-use rune::tok::{self, space, type_};
-use rune::{Chord, ChordKey, ChordMod, Color, DragPayload, El, Tx, col, el, row, text};
+use rune::tok::{space, type_};
+use rune::{Chord, ChordKey, ChordMod, DragPayload, El, Tx, col, el, row, text};
 
 use crate::State;
 use crate::command::Command;
 use crate::shell::{ViewId, set_view};
+use crate::theme::{self, PaintTokens};
 
 /// What happens when a commit row is dropped onto another commit row.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -732,7 +733,7 @@ pub fn drag_payload_for(s: &State, index: usize) -> Option<DragPayload> {
 
 /// Cherry-pick target strip rendered above the history rows (one line of wiring in `history.rs`).
 #[must_use]
-pub fn cherry_targets_view(s: &State, t: &tok::Theme, accent: Color) -> El {
+pub fn cherry_targets_view(s: &State, p: &PaintTokens) -> El {
     let mut strip = row()
         .key("cherry-targets")
         .role("toolbar")
@@ -742,19 +743,19 @@ pub fn cherry_targets_view(s: &State, t: &tok::Theme, accent: Color) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.header_bg)
+        .border(1.0, p.separator)
         .child(
             text("Drop commit on branch to cherry-pick:")
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         );
     if s.reorder.branches.is_empty() {
         strip = strip.child(
             text("no branches")
                 .key("cherry-target-empty")
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         );
     }
     for (i, branch) in s.reorder.branches.iter().enumerate() {
@@ -767,17 +768,24 @@ pub fn cherry_targets_view(s: &State, t: &tok::Theme, accent: Color) -> El {
             .h(20.0)
             .px(space::S2)
             .center_y()
-            .radius(tok::radius::SM)
+            .radius(p.radius_sm)
             .fill(if i == s.reorder.target_branch {
-                accent.alpha(0.22)
+                p.accent_selection_bg
             } else {
-                t.control_off
+                p.control
             })
-            .border(1.0, t.card_border)
+            .border(
+                1.0,
+                if i == s.reorder.target_branch {
+                    p.accent_selection_border
+                } else {
+                    p.card_border
+                },
+            )
             .child(
                 text(branch.as_str())
                     .font(type_::MONO_CAPTION)
-                    .color(t.text),
+                    .color(p.text),
             )
             .accepts_payload(|_: &State, p: &DragPayload| p.is::<CommitDrag>())
             .on_payload_drop_as(move |st: &mut State, drag: &CommitDrag, _point, tx| {
@@ -788,7 +796,7 @@ pub fn cherry_targets_view(s: &State, t: &tok::Theme, accent: Color) -> El {
                 st.reorder.target_branch = i;
                 st.set_status(format!("Cherry-pick target: {branch_for_press}"));
             });
-        strip = strip.child(target);
+        strip = strip.child(theme::focus_ring(target, p));
     }
     strip.child(el().grow(1.0)).child(
         text(format!(
@@ -798,13 +806,13 @@ pub fn cherry_targets_view(s: &State, t: &tok::Theme, accent: Color) -> El {
         ))
         .key("cherry-selection-count")
         .font(type_::MONO_CAPTION)
-        .color(t.text_secondary),
+        .color(p.text_secondary),
     )
 }
 
 /// Modal preview / conflict resolver overlay, rendered by the shell when active.
 #[must_use]
-pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
+pub fn overlay(s: &State, p: &PaintTokens) -> Option<El> {
     let has_conflicts = !s.reorder.conflicts.is_empty();
     let preview = s.reorder.rewrite_preview.as_ref();
     let cherry = s.reorder.cherry_preview.as_ref();
@@ -819,16 +827,16 @@ pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
                 text(preview.description.as_str())
                     .key("reorder-preview-title")
                     .font(type_::SECTION)
-                    .color(t.text),
+                    .color(p.text),
             )
             .child(
                 text(preview.explanation.as_str())
                     .key("reorder-preview-explanation")
                     .font(type_::MONO_CAPTION)
                     .color(if preview.requires_confirmation {
-                        tok::accent(0, true)
+                        p.danger
                     } else {
-                        t.text_secondary
+                        p.text_secondary
                     }),
             );
         let mut steps = col().key("reorder-preview-todo").w_full().gap(2.0);
@@ -837,7 +845,7 @@ pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
                 text(line.as_str())
                     .key(format!("reorder-todo-{i}"))
                     .font(type_::MONO_CAPTION)
-                    .color(t.text),
+                    .color(p.text),
             );
         }
         body = body.child(
@@ -853,7 +861,7 @@ pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
                 text(cherry.description.as_str())
                     .key("cherry-preview-title")
                     .font(type_::SECTION)
-                    .color(t.text),
+                    .color(p.text),
             )
             .child(
                 text(format!(
@@ -863,7 +871,7 @@ pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
                 ))
                 .key("cherry-preview-order")
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
             );
     }
     if has_conflicts {
@@ -871,7 +879,7 @@ pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
             text("Conflicts — choose a side to resolve and continue:")
                 .key("reorder-conflicts-title")
                 .font(type_::SECTION)
-                .color(tok::accent(0, true)),
+                .color(p.danger),
         );
         for (i, conflict) in s.reorder.conflicts.iter().enumerate() {
             body = body.child(
@@ -885,7 +893,7 @@ pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
                     .child(
                         text(conflict.path.as_str())
                             .font(type_::MONO_CAPTION)
-                            .color(t.text),
+                            .color(p.text),
                     )
                     .child(el().grow(1.0))
                     .child(conflict_button(
@@ -893,24 +901,21 @@ pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
                         "Use ours",
                         &conflict.path,
                         ConflictResolution::Ours,
-                        t,
-                        accent,
+                        p,
                     ))
                     .child(conflict_button(
                         format!("reorder-conflict-theirs-{i}"),
                         "Use theirs",
                         &conflict.path,
                         ConflictResolution::Theirs,
-                        t,
-                        accent,
+                        p,
                     ))
                     .child(conflict_button(
                         format!("reorder-conflict-both-{i}"),
                         "Use both",
                         &conflict.path,
                         ConflictResolution::Both,
-                        t,
-                        accent,
+                        p,
                     )),
             );
         }
@@ -928,36 +933,48 @@ pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
     let can_apply = (preview.is_some() || cherry.is_some())
         && !has_conflicts
         && !preview.is_some_and(|p| p.requires_confirmation && !s.reorder.published_confirmed);
-    let confirm = row()
-        .key("reorder-confirm")
-        .role("button")
-        .label(confirm_label)
-        .h(28.0)
-        .px(space::S3)
-        .center_y()
-        .radius(tok::radius::SM)
-        .fill(if can_apply {
-            accent.alpha(0.24)
-        } else {
-            t.control_off
-        })
-        .border(1.0, t.card_border)
-        .child(text(confirm_label).font(type_::LABEL).color(t.text))
-        .on_press(apply_preview)
-        .focusable(true);
-    let cancel = row()
-        .key("reorder-cancel")
-        .role("button")
-        .label("Cancel / abort")
-        .h(28.0)
-        .px(space::S3)
-        .center_y()
-        .radius(tok::radius::SM)
-        .fill(t.control_off)
-        .border(1.0, t.card_border)
-        .child(text("Cancel / abort").font(type_::LABEL).color(t.text))
-        .on_press(abort_or_cancel)
-        .focusable(true);
+    let confirm = theme::focus_ring(
+        row()
+            .key("reorder-confirm")
+            .role("button")
+            .label(confirm_label)
+            .h(28.0)
+            .px(space::S3)
+            .center_y()
+            .radius(p.radius_sm)
+            .fill(if can_apply {
+                p.accent_bg
+            } else {
+                p.control
+            })
+            .border(1.0, p.card_border)
+            .child(
+                text(confirm_label)
+                    .font(type_::LABEL)
+                    .color(if can_apply {
+                        p.text_on_accent
+                    } else {
+                        p.text
+                    }),
+            )
+            .on_press(apply_preview),
+        p,
+    );
+    let cancel = theme::focus_ring(
+        row()
+            .key("reorder-cancel")
+            .role("button")
+            .label("Cancel / abort")
+            .h(28.0)
+            .px(space::S3)
+            .center_y()
+            .radius(p.radius_sm)
+            .fill(p.control)
+            .border(1.0, p.card_border)
+            .child(text("Cancel / abort").font(type_::LABEL).color(p.text))
+            .on_press(abort_or_cancel),
+        p,
+    );
 
     let dialog = col()
         .key("reorder-overlay")
@@ -967,14 +984,14 @@ pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
         .h(380.0)
         .padding(space::S3)
         .gap(space::S2)
-        .radius(tok::radius::LG)
-        .fill(t.card)
-        .border(1.0, t.card_border)
+        .radius(p.radius_lg)
+        .fill(p.overlay_bg)
+        .border(1.0, p.card_border)
         .child(
             text("History rewrite preview")
                 .key("reorder-overlay-title")
                 .font(type_::TITLE)
-                .color(t.text),
+                .color(p.text),
         )
         .child(body)
         .child(row().gap(space::S2).child(confirm).child(cancel));
@@ -982,7 +999,7 @@ pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
     Some(
         el().key("reorder-scrim")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .fill(Color::BLACK.alpha(0.45))
+            .fill(p.scrim)
             .center()
             .child(dialog),
     )
@@ -993,28 +1010,29 @@ fn conflict_button(
     label: &'static str,
     path: &str,
     resolution: ConflictResolution,
-    t: &tok::Theme,
-    accent: Color,
+    p: &PaintTokens,
 ) -> El {
     let path = path.to_owned();
-    row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .h(22.0)
-        .px(space::S2)
-        .center_y()
-        .radius(tok::radius::SM)
-        .fill(t.control_off)
-        .border(1.0, accent.alpha(0.5))
-        .child(text(label).font(type_::MONO_CAPTION).color(t.text))
-        .on_press(move |st: &mut State, _: &mut Tx| {
-            st.dispatch_reorder(ReorderAction::ResolveConflict {
-                path: path.clone(),
-                resolution: resolution.clone(),
-            });
-        })
-        .focusable(true)
+    theme::focus_ring(
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .h(22.0)
+            .px(space::S2)
+            .center_y()
+            .radius(p.radius_sm)
+            .fill(p.control)
+            .border(1.0, p.accent_selection_border)
+            .child(text(label).font(type_::MONO_CAPTION).color(p.text))
+            .on_press(move |st: &mut State, _: &mut Tx| {
+                st.dispatch_reorder(ReorderAction::ResolveConflict {
+                    path: path.clone(),
+                    resolution: resolution.clone(),
+                });
+            }),
+        p,
+    )
 }
 
 #[cfg(test)]

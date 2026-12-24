@@ -223,3 +223,57 @@ fn m7_theme_per_repo_override_and_corrupt_config_recovery() {
         "expected high contrast status"
     );
 }
+
+/// Headless light/dark PNG + element-tree snapshots for every M7 workspace surface.
+///
+/// Captures run on Linux, macOS and Windows in CI; `assert_snapshot` checks PNG dimensions and
+/// layout warnings, and compares against committed per-OS baselines when present.
+#[test]
+fn m7_theme_yaru_light_and_dark_snapshots() {
+    let dir = config_dir();
+    let global = dir.join(".hallmark/theme.json");
+    write_config(
+        &global,
+        r#"{"version":1,"mode":"light","accent":"ubuntu_orange"}"#,
+    );
+    let base = app()
+        .env("HALLMARK_CONFIG_DIR", &dir)
+        .arg("--hallmark-tabs", "3");
+
+    for view in ["changes", "review", "history", "worktrees", "keymap"] {
+        let light_builder = base
+            .clone()
+            .env("HALLMARK_VIEW", view)
+            .env("HALLMARK_THEME", "light");
+        let dark_builder = base
+            .clone()
+            .env("HALLMARK_VIEW", view)
+            .env("HALLMARK_THEME", "dark");
+        let light_name = format!("light-{view}");
+        let dark_name = format!("dark-{view}");
+
+        let light = capture(&light_builder, "m7-theme-yaru", &light_name);
+        assert_snapshot(&light, "m7-theme-yaru", &light_name);
+        assert!(
+            status_text(&light).contains("Theme: Yaru Light"),
+            "expected Yaru Light status on {view}, got {:?}",
+            status_text(&light)
+        );
+
+        let dark = capture(&dark_builder, "m7-theme-yaru", &dark_name);
+        assert_snapshot(&dark, "m7-theme-yaru", &dark_name);
+        assert!(
+            status_text(&dark).contains("Theme: Yaru Dark"),
+            "expected Yaru Dark status on {view}, got {:?}",
+            status_text(&dark)
+        );
+
+        assert_ne!(
+            light.png().expect("light PNG").bytes,
+            dark.png().expect("dark PNG").bytes,
+            "Yaru Light and Yaru Dark must visibly differ on {view}"
+        );
+    }
+
+    let _ = fs::remove_dir_all(dir);
+}

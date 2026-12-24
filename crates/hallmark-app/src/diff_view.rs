@@ -17,7 +17,7 @@ use std::rc::Rc;
 use hallmark_core::{
     Diff, DiffLine as CoreDiffLine, FileDiff, FileStatus, Hunk, LineKind, LineRange,
 };
-use rune::tok::{self, space, type_};
+use rune::tok::{space, type_};
 use rune::{
     Chord, ChordKey, ChordMod, Color, ColorSpan, Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, row,
     text,
@@ -26,6 +26,7 @@ use rune::{
 use crate::State;
 use crate::command::Command;
 use crate::syntax::{self, SyntaxTheme};
+use crate::theme::PaintTokens;
 use crate::word_diff::word_changes;
 
 /// Row height in logical points, matching Rune's `virtual_rows` row height.
@@ -226,6 +227,14 @@ impl DiffRow {
             | Self::HunkHeader { anchor, .. }
             | Self::Unified { anchor, .. }
             | Self::SideBySide { anchor, .. } => anchor,
+        }
+    }
+
+    /// Unified-diff sign of the row, when it is a changed line.
+    pub fn row_sign(&self) -> Option<char> {
+        match self {
+            Self::Unified { sign, .. } => Some(*sign),
+            _ => None,
         }
     }
 }
@@ -890,8 +899,7 @@ fn toggle_button(
     label: &'static str,
     active: bool,
     run: fn(&mut State, &mut Tx),
-    t: &tok::Theme,
-    accent: Color,
+    p: &PaintTokens,
 ) -> El {
     let button = row()
         .key(key)
@@ -902,24 +910,26 @@ fn toggle_button(
         .px(space::S2)
         .gap(space::S2)
         .center_y()
-        .radius(tok::radius::SM)
+        .radius(p.radius_sm)
         .fill(if active {
-            accent.alpha(0.24)
+            p.accent_selection_bg
         } else {
             Color::TRANSPARENT
         })
+        .hover_fill(p.control_hover)
+        .press_fill(p.control_press)
         .border(
             1.0,
             if active {
-                accent.alpha(0.65)
+                p.accent_selection_border
             } else {
-                t.separator
+                p.separator
             },
         )
         .child(text(label).font(type_::MONO_CAPTION).color(if active {
-            t.text
+            p.text
         } else {
-            t.text_secondary
+            p.text_secondary
         }))
         .on_press(run);
     // Tab order is owned by the shell's navigation buttons and command palette (see
@@ -1020,10 +1030,9 @@ pub fn commands() -> Vec<Command> {
 
 /// Renders the shared diff viewer into the shell's main pane.
 pub fn view(s: &State, _: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
+    let p = s.theme.paint();
     let opts = &s.diff_view.options;
-    let control = |key, label, active, run| toggle_button(key, label, active, run, &t, accent);
+    let control = |key, label, active, run| toggle_button(key, label, active, run, &p);
     let controls = row()
         .key("diff-controls")
         .role("toolbar")
@@ -1033,8 +1042,8 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.header_bg)
+        .border(1.0, p.separator)
         .child(control(
             "diff-mode-toggle",
             opts.mode.label(),
@@ -1074,8 +1083,8 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .h(18.0)
         .px(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.card)
+        .border(1.0, p.separator)
         .child(
             text(format!(
                 "{} annotations · {} moves",
@@ -1084,7 +1093,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             ))
             .key("diff-annotation-count")
             .font(type_::MONO_CAPTION)
-            .color(t.text_secondary),
+            .color(p.text_secondary),
         );
 
     let viewport = col()
@@ -1122,12 +1131,12 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
 }
 
 fn render_row(s: &State, i: usize) -> El {
-    let t = tok::theme(true);
     let tokens = s.theme.tokens();
+    let p = s.theme.paint();
+    let active_syntax = crate::contrast::syntax_theme_for_state(&s.theme);
+    let remap =
+        |spans: &Rc<[ColorSpan]>| syntax::remap_spans(spans, &s.diff_view.theme, &active_syntax);
     let high_contrast = tokens.is_high_contrast();
-    let accent = tok::accent(2, true);
-    let red = tok::accent(0, true);
-    let green = tok::accent(3, true);
     let opts = &s.diff_view.options;
     let Some(diff_row) = s.diff_view.row(i) else {
         return row().h(ROW_HEIGHT);
@@ -1138,12 +1147,17 @@ fn render_row(s: &State, i: usize) -> El {
         .diff_view
         .selected_anchor()
         .is_some_and(|a| a.same_target(&anchor));
+    let line_fill = match diff_row.row_sign() {
+        Some('+') => p.diff_add_bg,
+        Some('-') => p.diff_remove_bg,
+        _ => Color::TRANSPARENT,
+    };
     let fill = if selected {
-        accent.alpha(0.22)
+        p.accent_selection_bg
     } else if marker.is_some() {
-        tok::accent(4, true).alpha(0.14)
+        p.accent_subtle
     } else {
-        Color::TRANSPARENT
+        line_fill
     };
     let base = row()
         .h(ROW_HEIGHT)
@@ -1152,6 +1166,14 @@ fn render_row(s: &State, i: usize) -> El {
         .gap(space::S2)
         .items_center()
         .fill(fill)
+        .border(
+            1.0,
+            if selected {
+                p.accent_selection_border
+            } else {
+                Color::TRANSPARENT
+            },
+        )
         .role("row")
         .label(format!("Diff row {i}"))
         .on_press(move |st: &mut State, _: &mut Tx| st.diff_view.select_anchor(anchor.clone()));
@@ -1165,36 +1187,41 @@ fn render_row(s: &State, i: usize) -> El {
             deletions,
             ..
         } => {
-            let mut r = base.fill(t.card).border(1.0, t.separator).child(
+            let mut r = base.fill(p.card).border(1.0, p.card_border).child(
                 text(format!("{status}: {path}"))
                     .font(type_::LABEL)
-                    .color(t.text),
+                    .color(p.text),
             );
             if let Some(badge) = badge {
                 r = r.child(
                     text(badge.as_str())
                         .key(format!("diff-move-{i}"))
                         .font(type_::MONO_CAPTION)
-                        .color(accent),
+                        .color(p.accent),
                 );
             }
             r.child(el().grow(1.0)).child(
                 text(format!("+{additions} -{deletions}"))
                     .font(type_::MONO_CAPTION)
-                    .color(green),
+                    .color(p.diff_add_text),
             )
         }
         DiffRow::HunkHeader { hunk, header, .. } => {
             let active = hunk.hunk_index == s.diff_view.selected_hunk();
             base.fill(if active {
-                accent.alpha(0.18)
+                p.diff_hunk_header_bg
             } else {
-                t.control_off
+                p.control
             })
+            .border(1.0, p.separator)
             .child(
                 text(header.as_str())
                     .font(type_::MONO_CAPTION)
-                    .color(if active { t.text } else { t.text_secondary }),
+                    .color(if active {
+                        p.diff_hunk_header_text
+                    } else {
+                        p.text_secondary
+                    }),
             )
         }
         DiffRow::Unified {
@@ -1207,9 +1234,9 @@ fn render_row(s: &State, i: usize) -> El {
             anchor: _,
         } => {
             let color = match sign {
-                '+' => green,
-                '-' => red,
-                _ => t.text_secondary,
+                '+' => p.diff_add_text,
+                '-' => p.diff_remove_text,
+                _ => p.diff_context_text,
             };
             // Non-color cues: explicit sign glyph and High Contrast hatching in the gutter
             // (#140), plus opaque fill + outline ring for changed words.
@@ -1219,7 +1246,7 @@ fn render_row(s: &State, i: usize) -> El {
                 .font(type_::MONO_CAPTION)
                 .color(color);
             if opts.syntax_highlighting {
-                text_el = text_el.color_spans_shared(spans.clone());
+                text_el = text_el.color_spans_shared(remap(spans));
             }
             for &(start, end) in highlights {
                 if let Some(highlight) =
@@ -1232,7 +1259,7 @@ fn render_row(s: &State, i: usize) -> El {
                 text(gutter)
                     .key(format!("diff-gutter-{i}"))
                     .font(type_::MONO_CAPTION)
-                    .color(t.text_secondary),
+                    .color(p.text_secondary),
             )
             .child(text_el.key(format!("diff-code-{i}")))
         }
@@ -1241,9 +1268,9 @@ fn render_row(s: &State, i: usize) -> El {
                 let mut c = col().key(key).w(0.5).grow(1.0).min_h(0.0).px(space::S1);
                 if let Some(cell) = cell {
                     let color = match cell.sign {
-                        '+' => green,
-                        '-' => red,
-                        _ => t.text_secondary,
+                        '+' => p.diff_add_text,
+                        '-' => p.diff_remove_text,
+                        _ => p.diff_context_text,
                     };
                     let gutter = crate::contrast::diff_gutter(
                         cell.sign,
@@ -1256,7 +1283,7 @@ fn render_row(s: &State, i: usize) -> El {
                         .font(type_::MONO_CAPTION)
                         .color(color);
                     if opts.syntax_highlighting {
-                        text_el = text_el.color_spans_shared(cell.spans.clone());
+                        text_el = text_el.color_spans_shared(remap(&cell.spans));
                     }
                     for &(start, end) in &cell.highlights {
                         if let Some(highlight) = crate::contrast::word_highlight(
@@ -1267,16 +1294,22 @@ fn render_row(s: &State, i: usize) -> El {
                             text_el = text_el.text_highlight(highlight);
                         }
                     }
-                    c = c.child(
-                        row()
-                            .gap(space::S2)
-                            .child(
-                                text(gutter)
-                                    .font(type_::MONO_CAPTION)
-                                    .color(t.text_secondary),
-                            )
-                            .child(text_el),
-                    );
+                    c = c
+                        .fill(match cell.sign {
+                            '+' => p.diff_add_bg,
+                            '-' => p.diff_remove_bg,
+                            _ => Color::TRANSPARENT,
+                        })
+                        .child(
+                            row()
+                                .gap(space::S2)
+                                .child(
+                                    text(gutter)
+                                        .font(type_::MONO_CAPTION)
+                                        .color(p.text_secondary),
+                                )
+                                .child(text_el),
+                        );
                 }
                 c
             };
@@ -1284,11 +1317,11 @@ fn render_row(s: &State, i: usize) -> El {
                 el().w(46.0).child(
                     text(marker.unwrap_or(" "))
                         .font(type_::MONO_CAPTION)
-                        .color(tok::accent(4, true)),
+                        .color(p.warning),
                 ),
             )
             .child(cell(left.as_deref(), format!("diff-left-{i}")))
-            .child(el().w(1.0).fill(t.separator))
+            .child(el().w(1.0).fill(p.separator))
             .child(cell(right.as_deref(), format!("diff-right-{i}")))
         }
     }

@@ -18,8 +18,9 @@ use crate::State;
 use crate::command::Command;
 use crate::session::{self, Session, SessionId, SessionKind, SessionRegistry};
 use crate::shell::ViewId;
+use crate::theme::{self, PaintTokens};
 use hallmark_core::RepoId;
-use rune::tok::{self, space, type_};
+use rune::tok::{space, type_};
 use rune::{
     Chord, ChordKey, ChordMod, Color, Cx, DragPayload, El, GrowthSpec, PayloadHoverPhase,
     ScrollPos, ScrollSpec, Tx, col, el, row, text,
@@ -163,13 +164,13 @@ pub enum BadgeTone {
 }
 
 impl BadgeTone {
-    fn color(self, t: &tok::Theme, accent: Color) -> Color {
+    fn color(self, p: &PaintTokens) -> Color {
         match self {
-            Self::Neutral => t.text_secondary,
-            Self::Accent => accent,
-            Self::Success => tok::accent(3, true),
-            Self::Warn => tok::accent(4, true),
-            Self::Danger => tok::accent(0, true),
+            Self::Neutral => p.text_secondary,
+            Self::Accent => p.accent,
+            Self::Success => p.success,
+            Self::Warn => p.warning,
+            Self::Danger => p.danger,
         }
     }
 }
@@ -1002,16 +1003,9 @@ activate_handlers!(
     activate_9 => 8,
 );
 
-fn focus_ring(el: El, accent: Color) -> El {
-    el.focusable(true)
-        .focus_ring(2.0, 2.0, accent)
-        .focus_ring_always()
-}
-
 /// Renders the top session tab strip, including `+` and overflow buttons.
 pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
+    let p = s.theme.paint();
     let count = s.sessions.len();
 
     let mut strip = row()
@@ -1024,8 +1018,8 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.card_border)
+        .fill(p.header_bg)
+        .border(1.0, p.card_border)
         .child(
             row()
                 .key("session-tabs-viewport")
@@ -1064,11 +1058,11 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             text("No open sessions")
                 .key("tabs-empty")
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.header_text_secondary),
         );
     }
     if count > OVERFLOW_VISIBLE_LIMIT {
-        strip = strip.child(focus_ring(
+        strip = strip.child(theme::focus_ring(
             row()
                 .key("tabs-overflow-button")
                 .role("button")
@@ -1077,19 +1071,19 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                 .px(space::S2)
                 .gap(space::S1)
                 .center_y()
-                .radius(tok::radius::SM)
-                .fill(t.control_off)
-                .border(1.0, t.card_border)
+                .radius(p.radius_sm)
+                .fill(p.control)
+                .border(1.0, p.card_border)
                 .child(
                     text(format!("+{count}"))
                         .font(type_::MONO_CAPTION)
-                        .color(accent),
+                        .color(p.header_accent),
                 )
                 .on_press(open_overflow_menu),
-            accent,
+            &p,
         ));
     }
-    strip.child(focus_ring(
+    strip.child(theme::focus_ring(
         row()
             .key("tabs-new-button")
             .role("button")
@@ -1097,18 +1091,17 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             .h(24.0)
             .w(28.0)
             .center()
-            .radius(tok::radius::SM)
-            .fill(t.control_off)
-            .border(1.0, t.card_border)
-            .child(text("+").font(type_::TITLE).color(t.text))
+            .radius(p.radius_sm)
+            .fill(p.control)
+            .border(1.0, p.card_border)
+            .child(text("+").font(type_::TITLE).color(p.header_text))
             .on_press(open_new_menu),
-        accent,
+        &p,
     ))
 }
 
 fn render_tab(s: &State, i: usize) -> El {
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
+    let p = s.theme.paint();
     let Some(session) = s.sessions.sessions().get(i).cloned() else {
         return row().w(TAB_WIDTH).h(TAB_HEIGHT);
     };
@@ -1135,35 +1128,46 @@ fn render_tab(s: &State, i: usize) -> El {
         .px(space::S2)
         .gap(space::S2)
         .center_y()
-        .radius(tok::radius::SM)
+        .radius(p.radius_sm)
         .fill(if active {
-            accent.alpha(0.24)
+            p.accent_selection_bg
         } else if hovered {
-            tok::accent(3, true).alpha(0.35)
+            p.success_bg
         } else {
             Color::TRANSPARENT
         })
+        .hover_fill(p.card_hover)
+        .press_fill(p.card_active)
+        .hover_border(p.accent_hover)
         .border(
             1.0,
             if active {
-                accent.alpha(0.7)
+                p.accent_selection_border
             } else if hovered {
-                tok::accent(3, true)
+                p.success
             } else {
-                t.separator
+                p.separator
             },
         )
         .child(
             text(badges.kind_icon)
                 .key(format!("session-tab-kind-{}", id.as_str()))
                 .font(type_::MONO_CAPTION)
-                .color(if active { accent } else { t.text_secondary }),
+                .color(if active {
+                    p.header_accent
+                } else {
+                    p.header_text_secondary
+                }),
         )
         .child(
             text(session.title.as_str())
                 .key(format!("session-tab-title-{}", id.as_str()))
                 .font(type_::LABEL)
-                .color(t.text)
+                .color(if active {
+                    p.text_selected
+                } else {
+                    p.header_text
+                })
                 .truncate_fade(),
         )
         .child(el().grow(1.0).min_w(0.0))
@@ -1171,7 +1175,7 @@ fn render_tab(s: &State, i: usize) -> El {
             text(format!("{}:{}", badges.repo, badges.vcs))
                 .key(format!("session-tab-repo-{}", id.as_str()))
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary)
+                .color(p.header_text_secondary)
                 .truncate_fade(),
         );
 
@@ -1180,14 +1184,14 @@ fn render_tab(s: &State, i: usize) -> El {
             text(badge.text.as_str())
                 .key(format!("session-tab-badge-{}-{}", id.as_str(), badge.key))
                 .font(type_::MONO_CAPTION)
-                .color(badge.tone.color(&t, accent)),
+                .color(badge.tone.color(&p)),
         );
     }
     if badges.badges.len() > MAX_VISIBLE_BADGES {
         inner = inner.child(
             text(format!("+{}", badges.badges.len() - MAX_VISIBLE_BADGES))
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.header_text_secondary),
         );
     }
     if session.pinned {
@@ -1195,11 +1199,11 @@ fn render_tab(s: &State, i: usize) -> El {
             text("P")
                 .key(format!("session-tab-pin-{}", id.as_str()))
                 .font(type_::MONO_CAPTION)
-                .color(accent),
+                .color(p.header_accent),
         );
     }
     let press_id = id.clone();
-    let inner = focus_ring(inner, accent).on_press(move |st: &mut State, tx: &mut Tx| {
+    let inner = theme::focus_ring(inner, &p).on_press(move |st: &mut State, tx: &mut Tx| {
         activate(st, tx, &press_id);
     });
 
@@ -1223,7 +1227,7 @@ fn render_tab(s: &State, i: usize) -> El {
                 })
             })
             .drag_preview_label(drag_title)
-            .child(focus_ring(
+            .child(theme::focus_ring(
                 row()
                     .key(format!("session-tab-close-{}", id.as_str()))
                     .role("button")
@@ -1231,13 +1235,17 @@ fn render_tab(s: &State, i: usize) -> El {
                     .h(20.0)
                     .w(18.0)
                     .center()
-                    .radius(tok::radius::SM)
+                    .radius(p.radius_sm)
                     .fill(Color::TRANSPARENT)
-                    .child(text("x").font(type_::MONO_CAPTION).color(t.text_secondary))
+                    .child(
+                        text("x")
+                            .font(type_::MONO_CAPTION)
+                            .color(p.header_text_secondary),
+                    )
                     .on_press(move |st: &mut State, tx: &mut Tx| {
                         close_by_id(st, tx, &id);
                     }),
-                accent,
+                &p,
             ));
     }
 
@@ -1257,17 +1265,17 @@ fn render_tab(s: &State, i: usize) -> El {
 }
 
 /// Builds the `+` creation menu or the overflow menu, when open.
-pub fn overlay(s: &State, t: &tok::Theme, accent: Color) -> Option<El> {
+pub fn overlay(s: &State, p: &PaintTokens) -> Option<El> {
     if s.tabs.new_menu {
-        return Some(new_menu(s, t, accent));
+        return Some(new_menu(s, p));
     }
     if s.tabs.overflow_menu {
-        return Some(overflow_menu(s, t));
+        return Some(overflow_menu(s, p));
     }
     None
 }
 
-fn new_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
+fn new_menu(s: &State, p: &PaintTokens) -> El {
     let mut menu = col()
         .key("tabs-new-menu")
         .role("menu")
@@ -1276,9 +1284,9 @@ fn new_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
         .w(240.0)
         .padding(space::S2)
         .gap(2.0)
-        .radius(tok::radius::MD)
-        .fill(t.card)
-        .border(1.0, t.card_border);
+        .radius(p.radius_md)
+        .fill(p.overlay_bg)
+        .border(1.0, p.card_border);
 
     for (key, label, kind) in [
         (
@@ -1295,7 +1303,7 @@ fn new_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
             SessionKind::WorktreeTask,
         ),
     ] {
-        menu = menu.child(focus_ring(
+        menu = menu.child(theme::focus_ring(
             row()
                 .key(key)
                 .role("menuitem")
@@ -1305,17 +1313,17 @@ fn new_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
                 .px(space::S2)
                 .gap(space::S2)
                 .center_y()
-                .radius(tok::radius::SM)
+                .radius(p.radius_sm)
                 .child(
                     text(kind_icon(kind))
                         .font(type_::MONO_CAPTION)
-                        .color(accent),
+                        .color(p.accent),
                 )
-                .child(text(label).font(type_::BODY).color(t.text))
+                .child(text(label).font(type_::BODY).color(p.text))
                 .on_press(move |st: &mut State, tx: &mut Tx| {
                     create_session(st, tx, kind);
                 }),
-            accent,
+            p,
         ));
     }
     if let Some(error) = &s.tabs.duplicate_error {
@@ -1323,7 +1331,7 @@ fn new_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
             text(error.as_str())
                 .key("tabs-duplicate-error")
                 .font(type_::MONO_CAPTION)
-                .color(tok::accent(0, true)),
+                .color(p.danger),
         );
     }
 
@@ -1334,7 +1342,7 @@ fn new_menu(s: &State, t: &tok::Theme, accent: Color) -> El {
         .child(menu.pin(Some(8.0), Some(TAB_STRIP_HEIGHT + 4.0), None, None))
 }
 
-fn overflow_menu(s: &State, t: &tok::Theme) -> El {
+fn overflow_menu(s: &State, p: &PaintTokens) -> El {
     let count = s.sessions.len();
     let viewport = col()
         .key("tabs-overflow-viewport")
@@ -1369,27 +1377,26 @@ fn overflow_menu(s: &State, t: &tok::Theme) -> El {
         .w(320.0)
         .padding(space::S2)
         .gap(space::S2)
-        .radius(tok::radius::MD)
-        .fill(t.card)
-        .border(1.0, t.card_border)
+        .radius(p.radius_md)
+        .fill(p.overlay_bg)
+        .border(1.0, p.card_border)
         .child(
             text(format!("{count} session tabs"))
                 .key("tabs-overflow-count")
                 .font(type_::SECTION)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         )
         .child(viewport);
 
     el().key("tabs-overflow-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(Color::BLACK.alpha(0.30))
+        .fill(p.scrim)
         .on_press(close_menus)
         .child(menu.pin(Some(8.0), Some(TAB_STRIP_HEIGHT + 4.0), None, None))
 }
 
 fn render_overflow_row(s: &State, i: usize) -> El {
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
+    let p = s.theme.paint();
     let Some(session) = s.sessions.sessions().get(i).cloned() else {
         return row().h(OVERFLOW_ROW_HEIGHT);
     };
@@ -1397,7 +1404,7 @@ fn render_overflow_row(s: &State, i: usize) -> El {
     let active = s.sessions.active_id() == Some(&id);
     let state = s.tabs.states.get(&id).cloned().unwrap_or_default();
     let badges = badge_summary(&session, &state);
-    focus_ring(
+    theme::focus_ring(
         row()
             .key(format!("tabs-overflow-row-{}", id.as_str()))
             .role("option")
@@ -1412,33 +1419,41 @@ fn render_overflow_row(s: &State, i: usize) -> El {
             .px(space::S2)
             .gap(space::S2)
             .items_center()
-            .radius(tok::radius::SM)
+            .radius(p.radius_sm)
             .fill(if active {
-                accent.alpha(0.24)
+                p.accent_selection_bg
             } else {
                 Color::TRANSPARENT
             })
+            .border(
+                1.0,
+                if active {
+                    p.accent_selection_border
+                } else {
+                    p.separator
+                },
+            )
             .child(
                 text(badges.kind_icon)
                     .font(type_::MONO_CAPTION)
-                    .color(accent),
+                    .color(p.accent),
             )
             .child(
                 text(session.title.as_str())
                     .font(type_::LABEL)
-                    .color(t.text)
+                    .color(p.text)
                     .truncate_fade(),
             )
             .child(el().grow(1.0).min_w(0.0))
             .child(
                 text(format!("{}:{}", badges.repo, badges.vcs))
                     .font(type_::MONO_CAPTION)
-                    .color(t.text_secondary),
+                    .color(p.text_secondary),
             )
             .on_press(move |st: &mut State, tx: &mut Tx| {
                 activate(st, tx, &id);
             }),
-        accent,
+        &p,
     )
 }
 

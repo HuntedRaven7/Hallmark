@@ -10,13 +10,14 @@ use std::sync::Arc;
 
 use hallmark_git::process::block_on;
 use hallmark_git::{WorktreeRemovalApproval, WorktreeRow};
-use rune::tok::{self, space, type_};
+use rune::tok::{space, type_};
 use rune::{
     Chord, ChordKey, ChordMod, Color, Cx, El, ScrollSpec, Tx, col, el, row, text, text_input,
 };
 
 use crate::State;
 use crate::command::Command;
+use crate::theme::{self, PaintTokens};
 
 /// Off-thread worktree dashboard request.
 #[derive(Clone, Debug)]
@@ -400,33 +401,32 @@ pub fn cancel_remove(s: &mut State, _: &mut Tx) {
 /// Renders the worktree dashboard into the shell's main pane.
 #[must_use]
 pub fn view(s: &State, _: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
+    let p = s.theme.paint();
     let dash = &s.worktrees;
 
     let branch_input = text_input(&dash.new_branch, type_::MONO_CAPTION.lh(24.0))
         .key("worktree-new-branch")
         .label("New worktree branch")
-        .placeholder("branch name…", t.text_secondary)
+        .placeholder("branch name…", p.text_secondary)
         .single_line()
         .w(180.0)
         .px(space::S2)
-        .radius(tok::radius::SM)
-        .fill(t.bg)
-        .border(1.0, t.card_border)
-        .color(t.text)
+        .radius(p.radius_sm)
+        .fill(p.input_bg)
+        .border(1.0, p.card_border)
+        .color(p.text)
         .on_edit(|st: &mut State| &mut st.worktrees.new_branch);
     let path_input = text_input(&dash.new_path, type_::MONO_CAPTION.lh(24.0))
         .key("worktree-new-path")
         .label("New worktree folder")
-        .placeholder("folder name…", t.text_secondary)
+        .placeholder("folder name…", p.text_secondary)
         .single_line()
         .w(180.0)
         .px(space::S2)
-        .radius(tok::radius::SM)
-        .fill(t.bg)
-        .border(1.0, t.card_border)
-        .color(t.text)
+        .radius(p.radius_sm)
+        .fill(p.input_bg)
+        .border(1.0, p.card_border)
+        .color(p.text)
         .on_edit(|st: &mut State| &mut st.worktrees.new_path);
 
     let controls = row()
@@ -438,30 +438,28 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.header_bg)
+        .border(1.0, p.separator)
         .child(branch_input)
         .child(path_input)
         .child(action_button(
             "worktree-create-button",
             "Create",
             create,
-            &t,
-            accent,
+            &p,
         ))
         .child(action_button(
             "worktree-refresh-button",
             "Refresh",
             refresh,
-            &t,
-            accent,
+            &p,
         ))
         .child(el().grow(1.0))
         .child(
             text(format!("{} worktree(s)", dash.rows.len()))
                 .key("worktree-count")
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         );
 
     let mut list = col()
@@ -475,7 +473,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             text("No worktrees loaded — open a repository and refresh")
                 .key("worktree-empty")
                 .font(type_::BODY)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         );
     }
     for (i, row_data) in dash.rows.iter().enumerate() {
@@ -506,35 +504,41 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .px(space::S2)
                 .gap(space::S2)
                 .items_center()
-                .fill(if selected { accent.alpha(0.20) } else { t.card })
+                .fill(if selected {
+                    p.accent_selection_bg
+                } else {
+                    p.card
+                })
                 .border(
                     1.0,
                     if pending {
-                        tok::accent(0, true)
+                        p.danger
+                    } else if selected {
+                        p.accent_selection_border
                     } else {
-                        t.separator
+                        p.card_border
                     },
                 )
-                .child(text(row_data.repo.as_str()).font(type_::BODY).color(t.text))
+                .child(text(row_data.repo.as_str()).font(type_::BODY).color(p.text))
                 .child(
                     text(row_data.branch.as_str())
                         .key(format!("worktree-branch-{i}"))
                         .font(type_::MONO_CAPTION)
-                        .color(accent),
+                        .color(p.accent),
                 )
                 .child(
                     text(row_data.head.as_str())
                         .font(type_::MONO_CAPTION)
-                        .color(t.text_secondary),
+                        .color(p.text_secondary),
                 )
                 .child(
                     text(row_data.status.as_str())
                         .key(format!("worktree-status-{i}"))
                         .font(type_::MONO_CAPTION)
                         .color(if row_data.dirty {
-                            tok::accent(0, true)
+                            p.danger
                         } else {
-                            t.text_secondary
+                            p.text_secondary
                         }),
                 )
                 .child(
@@ -547,7 +551,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                     )
                     .key(format!("worktree-link-{i}"))
                     .font(type_::MONO_CAPTION)
-                    .color(accent),
+                    .color(p.secondary_accent),
                 )
                 .child(el().grow(1.0))
                 .child(small_button(
@@ -559,8 +563,8 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                             path: PathBuf::from(&path_for_switch),
                         });
                     },
-                    &t,
-                    accent,
+                    &p,
+                    p.accent_selection_border,
                 ))
                 .child(small_button(
                     &format!("worktree-remove-{i}"),
@@ -576,8 +580,8 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                             approval: WorktreeRemovalApproval::Refuse,
                         });
                     },
-                    &t,
-                    accent,
+                    &p,
+                    p.card_border,
                 ))
                 .child(if pending {
                     small_button(
@@ -590,8 +594,8 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                                 approval: WorktreeRemovalApproval::Confirmed,
                             });
                         },
-                        &t,
-                        tok::accent(0, true),
+                        &p,
+                        p.danger,
                     )
                 } else {
                     el()
@@ -620,45 +624,47 @@ fn action_button(
     key: &'static str,
     label: &'static str,
     run: fn(&mut State, &mut Tx),
-    t: &tok::Theme,
-    accent: Color,
+    p: &PaintTokens,
 ) -> El {
-    row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .h(24.0)
-        .px(space::S3)
-        .center_y()
-        .radius(tok::radius::SM)
-        .fill(t.control_off)
-        .border(1.0, t.card_border)
-        .child(text(label).font(type_::MONO_CAPTION).color(t.text))
-        .on_press(run)
-        .focusable(true)
-        .focus_ring(2.0, 2.0, accent)
+    theme::focus_ring(
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .h(24.0)
+            .px(space::S3)
+            .center_y()
+            .radius(p.radius_sm)
+            .fill(p.control)
+            .border(1.0, p.card_border)
+            .child(text(label).font(type_::MONO_CAPTION).color(p.text))
+            .on_press(run),
+        p,
+    )
 }
 
 fn small_button(
     key: &str,
     label: &'static str,
     run: impl Fn(&mut State, &mut Tx) + 'static,
-    t: &tok::Theme,
-    accent: Color,
+    p: &PaintTokens,
+    border: Color,
 ) -> El {
-    row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .h(22.0)
-        .px(space::S2)
-        .center_y()
-        .radius(tok::radius::SM)
-        .fill(t.control_off)
-        .border(1.0, accent.alpha(0.5))
-        .child(text(label).font(type_::MONO_CAPTION).color(t.text))
-        .on_press(run)
-        .focusable(true)
+    theme::focus_ring(
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .h(22.0)
+            .px(space::S2)
+            .center_y()
+            .radius(p.radius_sm)
+            .fill(p.control)
+            .border(1.0, border)
+            .child(text(label).font(type_::MONO_CAPTION).color(p.text))
+            .on_press(run),
+        p,
+    )
 }
 
 #[cfg(test)]

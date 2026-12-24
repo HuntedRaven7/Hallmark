@@ -16,7 +16,7 @@ use hallmark_review::annotations::{
     FindingVerification, GroupBy,
 };
 use hallmark_review::verify::{VerifyRequest, VerifyRunner, VerifyTarget, diff_digest};
-use rune::tok::{self, space, type_};
+use rune::tok::{space, type_};
 use rune::{Chord, ChordKey, ChordMod, Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +25,7 @@ use crate::changes;
 use crate::command::Command;
 use crate::diff_view::{self, Annotation, AnnotationKind, DiffSide, DiffViewerState, LineAnchor};
 use crate::pre_push;
+use crate::theme::PaintTokens;
 
 /// Two-step confirmation before a suggested patch touches the working tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -743,10 +744,7 @@ fn safe_relative_path(path: &str) -> bool {
 ///
 /// Provenance is explicitly read-only metadata; there is no prompt or chat input.
 pub fn view(s: &State, _: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
-    let accent = tok::accent(2, true);
-    let green = tok::accent(3, true);
-    let red = tok::accent(0, true);
+    let p = s.theme.paint();
     let agent = &s.agent_review;
 
     let button = |key: &'static str, label: &'static str, run: fn(&mut State, &mut Tx)| -> El {
@@ -757,10 +755,10 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             .h(20.0)
             .px(space::S2)
             .center_y()
-            .radius(tok::radius::SM)
-            .fill(t.control_off)
-            .border(1.0, t.card_border)
-            .child(text(label).font(type_::MONO_CAPTION).color(t.text))
+            .radius(p.radius_sm)
+            .fill(p.control)
+            .border(1.0, p.card_border)
+            .child(text(label).font(type_::MONO_CAPTION).color(p.text))
             .on_press(run)
     };
 
@@ -773,8 +771,8 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .px(space::S2)
         .gap(space::S2)
         .items_center()
-        .fill(t.card)
-        .border(1.0, t.separator)
+        .fill(p.header_bg)
+        .border(1.0, p.separator)
         .child(button("agent-toggle-panel", "Close", toggle_panel))
         .child(button(
             "agent-toggle-grouping",
@@ -787,7 +785,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             text(format!("{} finding(s)", agent.open_findings().len()))
                 .key("agent-finding-count")
                 .font(type_::MONO_CAPTION)
-                .color(accent),
+                .color(p.accent),
         );
 
     let mut body = col()
@@ -802,12 +800,12 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .growth(GrowthSpec::default())
                 .gap(space::S1)
                 .padding(space::S2)
-                .child(verification_row(agent))
-                .child(provenance_section(agent, &t, accent))
-                .child(groups_section(agent, s, &t, accent))
-                .child(findings_section(s, &t, accent, red))
-                .child(checkpoints_section(agent, &t, accent, green))
-                .child(approvals_section(agent, &t, accent, red)),
+                .child(verification_row(agent, &p))
+                .child(provenance_section(agent, &p))
+                .child(groups_section(agent, s, &p))
+                .child(findings_section(s, &p))
+                .child(checkpoints_section(agent, &p))
+                .child(approvals_section(agent, &p)),
         );
 
     if let Some(pending) = &agent.pending_suggestion {
@@ -821,13 +819,13 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .px(space::S2)
                 .gap(space::S2)
                 .items_center()
-                .fill(tok::accent(4, true).alpha(0.18))
-                .border(1.0, t.card_border)
+                .fill(p.warning_bg)
+                .border(1.0, p.card_border)
                 .child(
                     text(format!("Apply suggestion to {}?", pending.path))
                         .key("agent-confirmation-text")
                         .font(type_::MONO_CAPTION)
-                        .color(t.text)
+                        .color(p.text)
                         .truncate_fade(),
                 )
                 .child(el().grow(1.0).min_w(0.0))
@@ -842,8 +840,8 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .label("Agent review metadata")
         .w(320.0)
         .h_full()
-        .fill(t.card)
-        .border(1.0, t.card_border)
+        .fill(p.card)
+        .border(1.0, p.card_border)
         .child(controls)
         .child(body)
         .child(
@@ -853,7 +851,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .h(20.0)
                 .px(space::S2)
                 .items_center()
-                .fill(t.control_off)
+                .fill(p.control)
                 .child(
                     text(if agent.status.is_empty() {
                         "Read-only agent metadata"
@@ -861,13 +859,13 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                         agent.status.as_str()
                     })
                     .font(type_::MONO_CAPTION)
-                    .color(t.text_secondary)
+                    .color(p.text_secondary)
                     .truncate_fade(),
                 ),
         )
 }
 
-fn verification_row(agent: &AgentReviewState) -> El {
+fn verification_row(agent: &AgentReviewState, p: &PaintTokens) -> El {
     let label = agent.verification.as_ref().map_or_else(
         || "Verify: not run by Hallmark".to_owned(),
         |v| format!("Verify: {}", v.status_label()),
@@ -890,24 +888,24 @@ fn verification_row(agent: &AgentReviewState) -> El {
         .h(24.0)
         .px(space::S2)
         .items_center()
-        .fill(tok::theme(true).control_off)
+        .fill(p.control)
         .child(
             text(text_value.as_str())
                 .key("agent-verification-status")
                 .font(type_::MONO_CAPTION)
-                .color(tok::theme(true).text)
+                .color(p.text)
                 .truncate_fade(),
         )
 }
 
-fn section(title: &str, key: &'static str) -> El {
+fn section(title: &str, key: &'static str, p: &PaintTokens) -> El {
     text(title)
         .key(key)
         .font(type_::LABEL)
-        .color(tok::theme(true).text_secondary)
+        .color(p.text_secondary)
 }
 
-fn provenance_section(agent: &AgentReviewState, t: &tok::Theme, accent: rune::Color) -> El {
+fn provenance_section(agent: &AgentReviewState, p: &PaintTokens) -> El {
     let mut entries = Vec::new();
     for provenance in &agent.metadata.provenance {
         if provenance.is_empty() {
@@ -940,14 +938,17 @@ fn provenance_section(agent: &AgentReviewState, t: &tok::Theme, accent: rune::Co
         .role("region")
         .label("Read-only task provenance")
         .w_full()
+        .padding(space::S1)
+        .radius(p.radius_sm)
+        .fill(p.secondary_accent_bg)
         .gap(space::S1)
-        .child(section("Provenance (read-only)", "agent-provenance-title"));
+        .child(section("Provenance (read-only)", "agent-provenance-title", p));
     if entries.is_empty() {
         col = col.child(
             text("No provenance supplied")
                 .key("agent-provenance-empty")
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         );
     } else {
         for (i, entry) in entries.iter().enumerate() {
@@ -956,9 +957,9 @@ fn provenance_section(agent: &AgentReviewState, t: &tok::Theme, accent: rune::Co
                     .key(format!("agent-provenance-row-{i}"))
                     .font(type_::MONO_CAPTION)
                     .color(if entry.starts_with("Prompt:") {
-                        accent
+                        p.accent
                     } else {
-                        t.text
+                        p.text
                     })
                     .truncate_fade(),
             );
@@ -967,7 +968,7 @@ fn provenance_section(agent: &AgentReviewState, t: &tok::Theme, accent: rune::Co
     col
 }
 
-fn groups_section(agent: &AgentReviewState, s: &State, t: &tok::Theme, accent: rune::Color) -> El {
+fn groups_section(agent: &AgentReviewState, s: &State, p: &PaintTokens) -> El {
     let groups = agent.grouped_changes(&s.diff_view);
     let mut col = col()
         .key("agent-groups")
@@ -982,13 +983,14 @@ fn groups_section(agent: &AgentReviewState, s: &State, t: &tok::Theme, accent: r
                 "File groups"
             },
             "agent-groups-title",
+            p,
         ));
     if groups.is_empty() {
         col = col.child(
             text("No changes")
                 .key("agent-groups-empty")
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         );
     }
     for (i, group) in groups.iter().enumerate() {
@@ -1012,8 +1014,8 @@ fn groups_section(agent: &AgentReviewState, s: &State, t: &tok::Theme, accent: r
                 .px(space::S2)
                 .gap(space::S2)
                 .items_center()
-                .fill(t.control_off)
-                .border(1.0, t.separator)
+                .fill(p.control)
+                .border(1.0, p.separator)
                 .child(
                     text(format!(
                         "{} · {}",
@@ -1021,14 +1023,14 @@ fn groups_section(agent: &AgentReviewState, s: &State, t: &tok::Theme, accent: r
                         group.agent.as_deref().unwrap_or("-")
                     ))
                     .font(type_::MONO_CAPTION)
-                    .color(t.text)
+                    .color(p.text)
                     .truncate_fade(),
                 )
                 .child(
                     text(status.as_str())
                         .key(format!("agent-group-status-{i}"))
                         .font(type_::MONO_CAPTION)
-                        .color(accent)
+                        .color(p.accent)
                         .truncate_fade(),
                 ),
         );
@@ -1037,7 +1039,7 @@ fn groups_section(agent: &AgentReviewState, s: &State, t: &tok::Theme, accent: r
                 text(format!("  ! {flag}"))
                     .key(format!("agent-group-flag-{i}-{flag_index}"))
                     .font(type_::MONO_CAPTION)
-                    .color(tok::accent(4, true))
+                    .color(p.risk_medium)
                     .truncate_fade(),
             );
         }
@@ -1045,7 +1047,7 @@ fn groups_section(agent: &AgentReviewState, s: &State, t: &tok::Theme, accent: r
     col
 }
 
-fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::Color) -> El {
+fn findings_section(s: &State, p: &PaintTokens) -> El {
     let agent = &s.agent_review;
     let mut col = col()
         .key("agent-findings")
@@ -1056,6 +1058,7 @@ fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::C
         .child(section(
             &format!("Findings ({})", agent.all_findings().len()),
             "agent-findings-title",
+            p,
         ));
     let findings = agent.all_findings();
     for (i, finding) in findings.iter().enumerate() {
@@ -1071,15 +1074,22 @@ fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::C
                 .px(space::S2)
                 .items_center()
                 .fill(if selected {
-                    accent.alpha(0.20)
+                    p.accent_selection_bg
                 } else {
-                    t.control_off
+                    p.control
                 })
-                .border(1.0, t.separator)
+                .border(
+                    1.0,
+                    if selected {
+                        p.accent_selection_border
+                    } else {
+                        p.separator
+                    },
+                )
                 .child(
                     text(finding.annotation_label().as_str())
                         .font(type_::MONO_CAPTION)
-                        .color(t.text)
+                        .color(p.text)
                         .truncate_fade(),
                 )
                 .on_press(move |st: &mut State, _: &mut Tx| {
@@ -1095,7 +1105,7 @@ fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::C
                 ))
                 .key(format!("agent-finding-verify-{i}"))
                 .font(type_::MONO_CAPTION)
-                .color(tok::accent(0, true))
+                .color(p.risk_high)
                 .truncate_fade(),
             );
         }
@@ -1115,13 +1125,13 @@ fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::C
                         .h(18.0)
                         .px(space::S2)
                         .center_y()
-                        .radius(tok::radius::SM)
-                        .fill(t.control_off)
-                        .border(1.0, t.card_border)
+                        .radius(p.radius_sm)
+                        .fill(p.control)
+                        .border(1.0, p.card_border)
                         .child(
                             text("Apply suggestion")
                                 .font(type_::MONO_CAPTION)
-                                .color(t.text),
+                                .color(p.text),
                         )
                         .on_press(move |st: &mut State, _: &mut Tx| {
                             request_apply(st, &id);
@@ -1137,10 +1147,10 @@ fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::C
                     .h(18.0)
                     .px(space::S2)
                     .center_y()
-                    .radius(tok::radius::SM)
-                    .fill(t.control_off)
-                    .border(1.0, t.card_border)
-                    .child(text("Dismiss").font(type_::MONO_CAPTION).color(red))
+                    .radius(p.radius_sm)
+                    .fill(p.control)
+                    .border(1.0, p.card_border)
+                    .child(text("Dismiss").font(type_::MONO_CAPTION).color(p.danger))
                     .on_press(move |st: &mut State, _: &mut Tx| {
                         dismiss_finding(st, &dismiss_id);
                     }),
@@ -1151,25 +1161,20 @@ fn findings_section(s: &State, t: &tok::Theme, accent: rune::Color, red: rune::C
     col
 }
 
-fn checkpoints_section(
-    agent: &AgentReviewState,
-    t: &tok::Theme,
-    accent: rune::Color,
-    green: rune::Color,
-) -> El {
+fn checkpoints_section(agent: &AgentReviewState, p: &PaintTokens) -> El {
     let mut col = col()
         .key("agent-checkpoints")
         .role("region")
         .label("Isolated worktree checkpoints")
         .w_full()
         .gap(space::S1)
-        .child(section("Checkpoints & rollback", "agent-checkpoints-title"));
+        .child(section("Checkpoints & rollback", "agent-checkpoints-title", p));
     if agent.checkpoints.is_empty() {
         col = col.child(
             text("No agent worktrees")
                 .key("agent-checkpoints-empty")
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         );
     }
     for (i, cp) in agent.checkpoints.iter().enumerate() {
@@ -1186,15 +1191,15 @@ fn checkpoints_section(
                 .px(space::S2)
                 .gap(space::S2)
                 .items_center()
-                .fill(t.control_off)
-                .border(1.0, t.separator)
+                .fill(p.control)
+                .border(1.0, p.separator)
                 .child(
                     text(format!("{} {} · {}", cp.agent, cp.id, verify))
                         .font(type_::MONO_CAPTION)
                         .color(if cp.verification.is_some() && verify.contains("passed") {
-                            green
+                            p.ci_success
                         } else {
-                            accent
+                            p.accent
                         })
                         .truncate_fade(),
                 )
@@ -1209,13 +1214,13 @@ fn checkpoints_section(
                 .h(18.0)
                 .px(space::S2)
                 .center_y()
-                .radius(tok::radius::SM)
-                .fill(t.control_off)
-                .border(1.0, t.card_border)
+                .radius(p.radius_sm)
+                .fill(p.control)
+                .border(1.0, p.card_border)
                 .child(
                     text(format!("Rollback {} ({} only)", cp.id, cp.agent))
                         .font(type_::MONO_CAPTION)
-                        .color(t.text),
+                        .color(p.text),
                 )
                 .on_press(move |st: &mut State, _: &mut Tx| {
                     rollback_to_checkpoint(st, &id);
@@ -1233,7 +1238,7 @@ fn checkpoints_section(
                 text(summary.as_str())
                     .key(format!("agent-compare-{task}"))
                     .font(type_::MONO_CAPTION)
-                    .color(t.text_secondary)
+                    .color(p.text_secondary)
                     .truncate_fade(),
             );
         }
@@ -1241,12 +1246,7 @@ fn checkpoints_section(
     col
 }
 
-fn approvals_section(
-    agent: &AgentReviewState,
-    t: &tok::Theme,
-    accent: rune::Color,
-    red: rune::Color,
-) -> El {
+fn approvals_section(agent: &AgentReviewState, p: &PaintTokens) -> El {
     let mut col = col()
         .key("agent-approvals")
         .role("region")
@@ -1256,13 +1256,14 @@ fn approvals_section(
         .child(section(
             &format!("Approvals ({} pending)", agent.pending_approvals().len()),
             "agent-approvals-title",
+            p,
         ));
     if agent.approvals.is_empty() {
         col = col.child(
             text("No approval requests")
                 .key("agent-approvals-empty")
                 .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
+                .color(p.text_secondary),
         );
     }
     for (i, item) in agent.approvals.iter().enumerate() {
@@ -1275,15 +1276,15 @@ fn approvals_section(
                 .px(space::S2)
                 .gap(space::S2)
                 .items_center()
-                .fill(t.control_off)
-                .border(1.0, t.separator)
+                .fill(p.control)
+                .border(1.0, p.separator)
                 .child(
                     text(format!("{} · {}", item.tool, item.status))
                         .font(type_::MONO_CAPTION)
                         .color(if item.status == "pending" {
-                            accent
+                            p.warning
                         } else {
-                            t.text_secondary
+                            p.text_secondary
                         })
                         .truncate_fade(),
                 ),
@@ -1304,10 +1305,10 @@ fn approvals_section(
                     .h(18.0)
                     .px(space::S2)
                     .center_y()
-                    .radius(tok::radius::SM)
-                    .fill(t.control_off)
-                    .border(1.0, t.card_border)
-                    .child(text("Grant").font(type_::MONO_CAPTION).color(t.text))
+                    .radius(p.radius_sm)
+                    .fill(p.control)
+                    .border(1.0, p.card_border)
+                    .child(text("Grant").font(type_::MONO_CAPTION).color(p.text))
                     .on_press(move |st: &mut State, _: &mut Tx| {
                         decide_approval(st, &grant_id, true);
                     }),
@@ -1320,10 +1321,10 @@ fn approvals_section(
                     .h(18.0)
                     .px(space::S2)
                     .center_y()
-                    .radius(tok::radius::SM)
-                    .fill(t.control_off)
-                    .border(1.0, t.card_border)
-                    .child(text("Deny").font(type_::MONO_CAPTION).color(red))
+                    .radius(p.radius_sm)
+                    .fill(p.control)
+                    .border(1.0, p.card_border)
+                    .child(text("Deny").font(type_::MONO_CAPTION).color(p.danger))
                     .on_press(move |st: &mut State, _: &mut Tx| {
                         decide_approval(st, &deny_id, false);
                     }),
