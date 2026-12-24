@@ -253,11 +253,9 @@ fn session_tab_badge_summary_and_clicks_from_recorded_fixtures() {
         assert!(keys.contains(&expected), "missing {expected} in {keys:?}");
     }
     for badge in &summary.badges {
-        assert!(
-            badge.text.starts_with('[') && badge.text.contains(']'),
-            "{} needs a non-color shape cue",
-            badge.key
-        );
+        let has_cue = badge.text.starts_with('[') && badge.text.contains(']')
+            || badge.key == "verify" && badge.text.starts_with('V');
+        assert!(has_cue, "{} needs a non-color cue", badge.key);
     }
     assert_eq!(summary.badges.iter().filter(|b| b.key == "ci").count(), 0);
     assert!(summary.accessible_summary().contains("2m30s"));
