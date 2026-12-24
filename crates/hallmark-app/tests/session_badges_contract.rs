@@ -142,6 +142,9 @@ fn since_last_review_and_agent_findings_use_recorded_anchors_and_open_findings()
             f.last_review_entry.recorded_at,
         )
         .expect("record anchor");
+    store
+        .note_force_push("acme/widget", 7, "alice", CommitId::new("9990000"))
+        .expect("note force push");
     assert_eq!(
         store.get("acme/widget", 7, "alice"),
         Some(&f.last_review_entry)
