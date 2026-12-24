@@ -93,10 +93,12 @@ fn status_text(run: &hallmark_test::headless::HeadlessRun) -> String {
 fn capture_shortcut(
     builder: &HeadlessApp,
     name: &str,
-    chord: &str,
+    key: &str,
 ) -> hallmark_test::headless::HeadlessRun {
-    let mut steps = InputScript::new();
-    steps.shortcut(0.10, chord);
+    let steps = InputScript::from_json(&format!(
+        r#"[{{"t": 0.10, "type": "key", "name": {key:?}, "cmd": true}}]"#
+    ))
+    .expect("valid shortcut script");
     let dir = artifact_root(SCENARIO).join(format!("{name}.json"));
     steps.write(&dir).expect("write shortcut script");
     let scripted = builder.clone().script_file(dir).frames(90).every(5);
@@ -236,7 +238,7 @@ fn m7_settings_mixed_and_capability_gated_file_dialog() {
     );
 
     // Headless runs have no desktop portal file chooser: the command degrades with a status.
-    let chooser = capture_shortcut(&builder, "file-dialog-gated", "mod+o");
+    let chooser = capture_shortcut(&builder, "file-dialog-gated", "o");
     assert_eq!(
         status_text(&chooser),
         "File chooser unavailable in headless mode"
