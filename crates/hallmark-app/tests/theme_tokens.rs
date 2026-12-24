@@ -9,8 +9,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use hallmark_app::theme::{
-    Accent, FontStack, HallmarkTheme, PaintTokens, ThemeMode, ThemeTokens, FONT_MONO_CSS,
-    FONT_SANS_CSS,
+    Accent, FONT_MONO_CSS, FONT_SANS_CSS, FontStack, HallmarkTheme, PaintTokens, ThemeMode,
+    ThemeTokens,
 };
 
 fn src_dir() -> PathBuf {
@@ -90,11 +90,14 @@ fn contains_ident(text: &str, ident: &str) -> bool {
     let bytes = text.as_bytes();
     let needle = ident.as_bytes();
     let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    bytes.windows(needle.len()).enumerate().any(|(start, window)| {
-        window == needle
-            && (start == 0 || !is_ident(bytes[start - 1]))
-            && (start + needle.len() == bytes.len() || !is_ident(bytes[start + needle.len()]))
-    })
+    bytes
+        .windows(needle.len())
+        .enumerate()
+        .any(|(start, window)| {
+            window == needle
+                && (start == 0 || !is_ident(bytes[start - 1]))
+                && (start + needle.len() == bytes.len() || !is_ident(bytes[start + needle.len()]))
+        })
 }
 
 #[test]

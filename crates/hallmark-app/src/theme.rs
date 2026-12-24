@@ -479,8 +479,7 @@ impl FontStack {
 /// `AppSpec::families` (which requires `&'static str`).
 pub const FONT_SANS_CSS: &str =
     "Ubuntu, Inter, \"Noto Sans\", \"Segoe UI\", \"Helvetica Neue\", \"DejaVu Sans\", sans-serif";
-pub const FONT_MONO_CSS: &str =
-    "\"Ubuntu Mono\", \"IBM Plex Mono\", \"SF Mono\", \"Cascadia Mono\", Consolas, \"DejaVu Sans Mono\", monospace";
+pub const FONT_MONO_CSS: &str = "\"Ubuntu Mono\", \"IBM Plex Mono\", \"SF Mono\", \"Cascadia Mono\", Consolas, \"DejaVu Sans Mono\", monospace";
 
 /// Conversion from a serde-safe token value to its paint-time Rune value.
 trait PaintValue {

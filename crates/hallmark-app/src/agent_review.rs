@@ -942,7 +942,11 @@ fn provenance_section(agent: &AgentReviewState, p: &PaintTokens) -> El {
         .radius(p.radius_sm)
         .fill(p.secondary_accent_bg)
         .gap(space::S1)
-        .child(section("Provenance (read-only)", "agent-provenance-title", p));
+        .child(section(
+            "Provenance (read-only)",
+            "agent-provenance-title",
+            p,
+        ));
     if entries.is_empty() {
         col = col.child(
             text("No provenance supplied")
@@ -1168,7 +1172,11 @@ fn checkpoints_section(agent: &AgentReviewState, p: &PaintTokens) -> El {
         .label("Isolated worktree checkpoints")
         .w_full()
         .gap(space::S1)
-        .child(section("Checkpoints & rollback", "agent-checkpoints-title", p));
+        .child(section(
+            "Checkpoints & rollback",
+            "agent-checkpoints-title",
+            p,
+        ));
     if agent.checkpoints.is_empty() {
         col = col.child(
             text("No agent worktrees")

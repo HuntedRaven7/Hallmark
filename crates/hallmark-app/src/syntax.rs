@@ -356,9 +356,7 @@ pub fn remap_spans(
     Rc::from(
         spans
             .iter()
-            .map(|span| {
-                ColorSpan::new(span.start, span.end, to.remap_color(from, span.color))
-            })
+            .map(|span| ColorSpan::new(span.start, span.end, to.remap_color(from, span.color)))
             .collect::<Vec<_>>(),
     )
 }

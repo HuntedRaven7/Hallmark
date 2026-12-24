@@ -833,7 +833,11 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .radius(p.radius_sm)
                 .fill(p.control)
                 .border(1.0, p.separator)
-                .child(text(label.as_str()).font(type_::MONO_CAPTION).color(p.accent))
+                .child(
+                    text(label.as_str())
+                        .font(type_::MONO_CAPTION)
+                        .color(p.accent),
+                )
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     if s.huge_diff.is_some()
                         && let Some(row) = target

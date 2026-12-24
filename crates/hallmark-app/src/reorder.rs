@@ -942,21 +942,13 @@ pub fn overlay(s: &State, p: &PaintTokens) -> Option<El> {
             .px(space::S3)
             .center_y()
             .radius(p.radius_sm)
-            .fill(if can_apply {
-                p.accent_bg
-            } else {
-                p.control
-            })
+            .fill(if can_apply { p.accent_bg } else { p.control })
             .border(1.0, p.card_border)
-            .child(
-                text(confirm_label)
-                    .font(type_::LABEL)
-                    .color(if can_apply {
-                        p.text_on_accent
-                    } else {
-                        p.text
-                    }),
-            )
+            .child(text(confirm_label).font(type_::LABEL).color(if can_apply {
+                p.text_on_accent
+            } else {
+                p.text
+            }))
             .on_press(apply_preview),
         p,
     );

@@ -827,11 +827,7 @@ fn render_file_row(s: &State, row_index: usize) -> El {
         &p,
     );
     if entry.binary {
-        r = r.child(
-            text("binary")
-                .font(type_::MONO_CAPTION)
-                .color(p.warning),
-        );
+        r = r.child(text("binary").font(type_::MONO_CAPTION).color(p.warning));
     }
     r.child(el().grow(1.0)).child(
         text(format!("+{} -{}", entry.additions, entry.deletions))

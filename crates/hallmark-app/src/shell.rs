@@ -609,15 +609,11 @@ fn nav_button(
                 p.separator
             },
         )
-        .child(
-            text(label)
-                .font(type_::LABEL)
-                .color(if active {
-                    p.header_text
-                } else {
-                    p.header_text_secondary
-                }),
-        )
+        .child(text(label).font(type_::LABEL).color(if active {
+            p.header_text
+        } else {
+            p.header_text_secondary
+        }))
         .on_press(run);
     theme::focus_ring(button, p).on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
         if on {
