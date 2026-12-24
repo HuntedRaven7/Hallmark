@@ -88,13 +88,15 @@ fn setup_repo(fixture: &GitFixture, name: &str) -> hallmark_test::git::GitRepo {
 
     // One outgoing commit that deletes a test (produces a risk flag in the outgoing diff).
     repo.delete_file("tests/legacy.rs").expect("delete test");
-    repo.commit_all("delete stale test").expect("commit outgoing");
+    repo.commit_all("delete stale test")
+        .expect("commit outgoing");
 
     // A staged edit and a separate unstaged edit so both sections have real diffs.
     repo.write_text("src/lib.rs", &base.replace("line 1\n", "line 1 staged\n"))
         .expect("edit staged");
     repo.stage("src/lib.rs").expect("stage");
-    repo.write_text("README.md", "# Focus pane\n").expect("write readme");
+    repo.write_text("README.md", "# Focus pane\n")
+        .expect("write readme");
 
     // Wildcard agent finding anchored to the added line so it renders in the gutter on every diff.
     let findings = json!({
@@ -175,9 +177,13 @@ fn m7_focus_pane_board_sources_annotations_and_keyboard() {
     tree.assert_text("focus-source-outgoing", "Outgoing")
         .expect("outgoing source selected");
     tree.assert_any_text("[F]").expect("risk flag in gutter");
-    tree.assert_any_text("[C]").expect("agent finding in gutter");
-    assert_png_diff(&initial.png().expect("initial").path, &commit.png().expect("commit").path)
-        .expect("selection changes rendered diff");
+    tree.assert_any_text("[C]")
+        .expect("agent finding in gutter");
+    assert_png_diff(
+        &initial.png().expect("initial").path,
+        &commit.png().expect("commit").path,
+    )
+    .expect("selection changes rendered diff");
 
     // Keyboard source switching, hunk review mark and side-by-side toggle via command registry.
     let reviewed = script_capture(
@@ -204,8 +210,10 @@ fn m7_focus_pane_board_sources_annotations_and_keyboard() {
             && tree.keys().iter().any(|k| k.starts_with("diff-right-")),
         "side-by-side cells expected"
     );
-    tree.assert_any_text("[F]").expect("risk flag in side-by-side gutter");
-    tree.assert_any_text("[C]").expect("agent finding in side-by-side gutter");
+    tree.assert_any_text("[F]")
+        .expect("risk flag in side-by-side gutter");
+    tree.assert_any_text("[C]")
+        .expect("agent finding in side-by-side gutter");
 
     // Keyboard focus moves cleanly between the three columns with alt+right / alt+left.
     let nav = script_capture(
@@ -268,7 +276,10 @@ fn m7_focus_pane_streams_huge_diffs_automatically() {
         .iter()
         .filter(|k| k.starts_with("focus-huge-diff-line-"))
         .count();
-    assert!(mounted > 0 && mounted <= huge_diff_limit(), "bounded window: {mounted}");
+    assert!(
+        mounted > 0 && mounted <= huge_diff_limit(),
+        "bounded window: {mounted}"
+    );
     assert!(tree.by_key("focus-huge-diff-line-119999").is_none());
 
     let scrolled = script_capture(

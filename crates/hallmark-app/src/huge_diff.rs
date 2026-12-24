@@ -929,14 +929,11 @@ pub fn view_model(s: &State, model: &HugeDiffModel, key_prefix: &str) -> El {
         .child(viewport)
 }
 
-fn active_model(s: &State, key_prefix: &str) -> Option<&HugeDiffModel> {
+fn active_model<'a>(s: &'a State, key_prefix: &str) -> Option<&'a HugeDiffModel> {
     if key_prefix == "huge-diff" {
         s.huge_diff.as_ref()
     } else {
-        s.focus_pane
-            .huge_diff
-            .as_ref()
-            .or(s.huge_diff.as_ref())
+        s.focus_pane.huge_diff.as_ref().or(s.huge_diff.as_ref())
     }
 }
 

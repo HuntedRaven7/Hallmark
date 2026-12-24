@@ -304,16 +304,17 @@ pub fn sync_view(s: &mut State) {
     let source = s.focus_pane.source;
     let selected_file = s.focus_pane.selected_file.clone();
     let lane_views = lanes(s);
-    s.focus_pane.selected_lane = s.focus_pane.selected_lane.min(lane_views.len().saturating_sub(1));
+    s.focus_pane.selected_lane = s
+        .focus_pane
+        .selected_lane
+        .min(lane_views.len().saturating_sub(1));
 
     let diff = selected_diff(s);
     let raw = unified_bytes(&diff);
     let raw_lines = raw.iter().filter(|&&b| b == b'\n').count();
     if raw_lines >= huge_diff::MIN_HUGE_DIFF_LINES {
-        let spool = std::env::temp_dir().join(format!(
-            "hallmark-focus-huge-{}.diff",
-            std::process::id()
-        ));
+        let spool =
+            std::env::temp_dir().join(format!("hallmark-focus-huge-{}.diff", std::process::id()));
         s.focus_pane.huge_diff = huge_diff::from_unified_bytes(&raw, &spool)
             .ok()
             .or_else(|| Some(huge_diff::generated(raw_lines)));
@@ -584,14 +585,20 @@ pub fn handle_shared_command(s: &mut State, id: &str) -> bool {
             if let Some(index) = s.pre_push.next_flagged_hunk() {
                 s.focus_pane.selected_hunk = index;
                 sync_view(s);
-                s.set_status(format!("Risk flag at hunk {} of {}", index + 1, hunk_count(s)));
+                s.set_status(format!(
+                    "Risk flag at hunk {} of {}",
+                    index + 1,
+                    hunk_count(s)
+                ));
             } else {
                 s.set_status("No risk flags");
             }
         }
         "changes.next_file" => {
             let rows = unassigned_rows(s).to_vec();
-            let current = rows.iter().position(|r| matches!(r, ChangeListRow::File(_)));
+            let current = rows
+                .iter()
+                .position(|r| matches!(r, ChangeListRow::File(_)));
             let next = current
                 .and_then(|start| {
                     (1..=rows.len())
@@ -605,7 +612,9 @@ pub fn handle_shared_command(s: &mut State, id: &str) -> bool {
         }
         "changes.previous_file" => {
             let rows = unassigned_rows(s).to_vec();
-            let current = rows.iter().rposition(|r| matches!(r, ChangeListRow::File(_)));
+            let current = rows
+                .iter()
+                .rposition(|r| matches!(r, ChangeListRow::File(_)));
             let prev = current
                 .and_then(|start| {
                     (1..=rows.len())
@@ -702,7 +711,11 @@ fn source_button(
             .child(
                 text(label)
                     .font(type_::MONO_CAPTION)
-                    .color(if active == source { p.text } else { p.text_secondary }),
+                    .color(if active == source {
+                        p.text
+                    } else {
+                        p.text_secondary
+                    }),
             )
             .on_press(move |st: &mut State, _: &mut Tx| select_source(st, source)),
         p,
@@ -711,8 +724,8 @@ fn source_button(
 
 fn focus_header(s: &State, p: &PaintTokens) -> El {
     let count = hunk_count(s);
-    let reviewed = selected_hunk_id(s)
-        .is_some_and(|(path, index)| s.pre_push.is_reviewed(&path, index));
+    let reviewed =
+        selected_hunk_id(s).is_some_and(|(path, index)| s.pre_push.is_reviewed(&path, index));
     let lane_views = lanes(s);
     let lane_title = lane_views
         .get(s.focus_pane.selected_lane)
@@ -720,8 +733,11 @@ fn focus_header(s: &State, p: &PaintTokens) -> El {
     let commit_title = s
         .focus_pane
         .selected_commit
-        .and_then(|index| lane_views.get(s.focus_pane.selected_lane))
-        .and_then(|lane| lane.commits.get(index))
+        .and_then(|index| {
+            lane_views
+                .get(s.focus_pane.selected_lane)
+                .and_then(|lane| lane.commits.get(index))
+        })
         .map_or_else(String::new, |c| format!(" · {} {}", c.short_id, c.title));
     let status = if s.focus_pane.streaming(s) {
         "Streaming".to_owned()
@@ -795,7 +811,11 @@ fn focus_header(s: &State, p: &PaintTokens) -> El {
             })
             .key("focus-hunk-status")
             .font(type_::MONO_CAPTION)
-            .color(if reviewed { p.success } else { p.text_secondary })
+            .color(if reviewed {
+                p.success
+            } else {
+                p.text_secondary
+            })
             .truncate_fade(),
         );
     col()
@@ -849,11 +869,7 @@ fn unassigned_column(s: &State, p: &PaintTokens) -> El {
                 .px(space::S2)
                 .items_center()
                 .fill(p.header_bg)
-                .child(
-                    text("Unassigned")
-                        .font(type_::SECTION)
-                        .color(p.header_text),
-                ),
+                .child(text("Unassigned").font(type_::SECTION).color(p.header_text)),
         )
         .child(viewport)
 }
@@ -865,13 +881,23 @@ fn render_unassigned_row(s: &State, i: usize) -> El {
     };
     match list_row {
         ChangeListRow::Section(section, _) => row()
-            .key(format!("focus-section-{}", section.key()))
+            .key(format!(
+                "focus-section-{}",
+                match section {
+                    ChangeSection::Staged => "staged",
+                    ChangeSection::Unstaged => "unstaged",
+                }
+            ))
             .h(FILE_ROW_HEIGHT)
             .w_full()
             .px(space::S2)
             .items_center()
             .fill(p.card)
-            .child(text(section.label()).font(type_::LABEL).color(p.text_secondary)),
+            .child(
+                text(section.label())
+                    .font(type_::LABEL)
+                    .color(p.text_secondary),
+            ),
         ChangeListRow::File(index) => {
             let Some(entry) = s.changes.entries.get(index) else {
                 return row().h(FILE_ROW_HEIGHT);
@@ -1068,12 +1094,7 @@ fn render_lane(s: &State, i: usize) -> El {
 
 /// Focus column: source/hunk controls plus the shared diff viewer or streaming huge diff.
 fn focus_column_view(s: &State, cx: &mut Cx<State>, p: &PaintTokens) -> El {
-    let body = if let Some(model) = s
-        .focus_pane
-        .huge_diff
-        .as_ref()
-        .or(s.huge_diff.as_ref())
-    {
+    let body = if let Some(model) = s.focus_pane.huge_diff.as_ref().or(s.huge_diff.as_ref()) {
         huge_diff::view_model(s, model, "focus-huge-diff")
     } else {
         diff_view::view(s, cx)
@@ -1234,7 +1255,8 @@ mod tests {
         });
         assert!(s.diff_view.is_hunk_reviewed(&path, index));
         assert_eq!(
-            s.diff_view.annotation_marker(s.diff_view.row(2).unwrap().anchor()),
+            s.diff_view
+                .annotation_marker(s.diff_view.row(2).unwrap().anchor()),
             Some("[C/F]")
         );
         assert!(contrast::diff_gutter('+', None, Some(1), Some("[C/F]"), false).contains("[C/F]"));

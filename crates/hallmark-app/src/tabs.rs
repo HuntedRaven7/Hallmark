@@ -602,10 +602,7 @@ fn select_diff_location(
     let viewport = s.focus_pane.viewport_key(s);
     if let Some((row_index, anchor)) = matched {
         s.diff_view.select_anchor(anchor);
-        tx.scroll_to_y(
-            viewport,
-            row_index as f32 * crate::diff_view::ROW_HEIGHT,
-        );
+        tx.scroll_to_y(viewport, row_index as f32 * crate::diff_view::ROW_HEIGHT);
     }
     tx.focus(viewport, true);
     found
