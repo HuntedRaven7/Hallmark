@@ -607,7 +607,7 @@ pub fn handle_shared_command(s: &mut State, id: &str) -> bool {
                 })
                 .unwrap_or(0);
             if let Some(row) = rows.get(next) {
-                select_unassigned_row(s, row.clone());
+                select_unassigned_row(s, *row);
             }
         }
         "changes.previous_file" => {
@@ -623,7 +623,7 @@ pub fn handle_shared_command(s: &mut State, id: &str) -> bool {
                 })
                 .unwrap_or(0);
             if let Some(row) = rows.get(prev) {
-                select_unassigned_row(s, row.clone());
+                select_unassigned_row(s, *row);
             }
         }
         _ => return false,

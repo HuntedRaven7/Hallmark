@@ -1414,15 +1414,6 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 open_changes as fn(&mut State, &mut Tx),
             ),
             (
-                "nav-focus",
-                "F",
-                "Focus",
-                "Focus pane",
-                "Focus pane — staged, unstaged and outgoing diff (mod+5)",
-                ViewId::Focus,
-                open_focus,
-            ),
-            (
                 "nav-review",
                 "R",
                 "Rev",
@@ -1499,6 +1490,16 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 "Theme and workspace settings (mod+alt+s)",
                 s.rail_panel == Some(RailPanel::Settings),
                 open_settings,
+                &p,
+            ))
+            .child(rail_button(
+                "nav-focus",
+                "F",
+                "Focus",
+                "Focus pane",
+                "Focus pane — staged, unstaged and outgoing diff (mod+5)",
+                active_view && s.view == ViewId::Focus,
+                open_focus,
                 &p,
             ));
         body = body.child(sidebar);

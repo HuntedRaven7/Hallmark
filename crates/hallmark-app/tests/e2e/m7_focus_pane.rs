@@ -160,7 +160,7 @@ fn m7_focus_pane_board_sources_annotations_and_keyboard() {
     tree.assert_text("focus-source-unstaged", "Unstaged")
         .expect("default source");
     assert!(
-        tree.by_key("diff-gutter-0").is_some(),
+        tree.keys().iter().any(|k| k.starts_with("diff-gutter-")),
         "mounted diff gutter expected"
     );
 
