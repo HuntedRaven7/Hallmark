@@ -104,7 +104,9 @@ pub fn probe_keyring(headless: bool) -> KeyringStatus {
     static PROBE: OnceLock<KeyringStatus> = OnceLock::new();
     PROBE
         .get_or_init(|| {
-            use hallmark_forge::credentials::{CredentialBackend, OsCredentialStore};
+            use hallmark_forge::credentials::{
+                CredentialBackend, CredentialStore, OsCredentialStore,
+            };
             let store = OsCredentialStore::system();
             match store.backend() {
                 CredentialBackend::SystemKeyring => KeyringStatus::SystemKeyring,
@@ -137,10 +139,16 @@ impl LinuxDesktop {
     pub fn summary(&self) -> String {
         let scheme = self.color_scheme.as_deref().unwrap_or("default");
         let theme = self.gtk_theme.as_deref().unwrap_or("unset");
-        let accent = self.accent.map_or_else(|| "default".to_owned(), |a| a.name().to_owned());
+        let accent = self
+            .accent
+            .map_or_else(|| "default".to_owned(), |a| a.name().to_owned());
         format!(
             "GTK: {theme} · {scheme} · accent {accent}{}",
-            if self.high_contrast { " · High Contrast" } else { "" }
+            if self.high_contrast {
+                " · High Contrast"
+            } else {
+                ""
+            }
         )
     }
 }
@@ -216,8 +224,9 @@ pub fn nearest_yaru_accent(rgb: (u8, u8, u8)) -> Accent {
 #[must_use]
 pub fn parse_gtk_theme(theme: &str) -> (Option<bool>, bool, Option<Accent>) {
     let lower = theme.to_ascii_lowercase();
-    let high_contrast =
-        lower.contains("highcontrast") || lower.contains("high_contrast") || lower.contains("high contrast");
+    let high_contrast = lower.contains("highcontrast")
+        || lower.contains("high_contrast")
+        || lower.contains("high contrast");
     let dark = if lower.contains("dark") {
         Some(true)
     } else if lower.contains("light") {
@@ -315,9 +324,7 @@ pub fn detect_os_theme_preference() -> (bool, Option<Accent>, bool) {
         let dark = theme::system_dark_from_env(|key| std::env::var(key).ok())
             .or(desktop.dark)
             .unwrap_or(false);
-        if desktop.accent.is_none()
-            && std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some()
-        {
+        if desktop.accent.is_none() && std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {
             // Rune reads `org.freedesktop.appearance accent-color` from the XDG Settings portal.
             let hex = rune::system_accent().accent(dark).hex();
             if let Ok(color) = hex.parse::<ThemeColor>() {
@@ -359,7 +366,11 @@ impl Default for DesktopState {
         Self {
             os,
             keyring: KeyringStatus::Unknown,
-            file_dialogs: cfg!(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+            file_dialogs: cfg!(any(
+                target_os = "linux",
+                target_os = "macos",
+                target_os = "windows"
+            )),
             portal: cfg!(target_os = "linux")
                 && std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some(),
             linux: if os == OsFamily::Linux {
@@ -394,7 +405,10 @@ impl DesktopState {
     pub fn summary(&self, native_controls: bool) -> String {
         let mut parts = vec![
             format!("Desktop: {}", self.os.label()),
-            format!("Window controls: {}", self.window_controls_label(native_controls)),
+            format!(
+                "Window controls: {}",
+                self.window_controls_label(native_controls)
+            ),
             self.keyring.label(),
             if self.file_dialogs {
                 "File chooser: native / portal".to_owned()
@@ -456,8 +470,9 @@ fn open_repository(s: &mut State, tx: &mut Tx) {
         confirm_label: Some("Open".to_owned()),
         ..FileDialogOptions::default()
     };
-    tx.open_file(options, |st: &mut State, result: FileDialogResult, _: &mut Tx| {
-        match result {
+    tx.open_file(
+        options,
+        |st: &mut State, result: FileDialogResult, _: &mut Tx| match result {
             Ok(Some(path)) => {
                 let headless = st.headless;
                 let waker = st.waker.clone();
@@ -480,8 +495,8 @@ fn open_repository(s: &mut State, tx: &mut Tx) {
             }
             Ok(None) => st.set_status("Open repository cancelled"),
             Err(err) => st.set_status(format!("File chooser unavailable: {err}")),
-        }
-    });
+        },
+    );
     s.set_status("Choose a repository folder");
 }
 
@@ -523,20 +538,41 @@ mod tests {
 
     #[test]
     fn gtk_theme_names_map_to_accent_polarity_and_high_contrast() {
-        assert_eq!(parse_gtk_theme("Yaru-purple-dark"), (Some(true), false, Some(Accent::Purple)));
-        assert_eq!(parse_gtk_theme("Yaru-blue"), (None, false, Some(Accent::Blue)));
+        assert_eq!(
+            parse_gtk_theme("Yaru-purple-dark"),
+            (Some(true), false, Some(Accent::Purple))
+        );
+        assert_eq!(
+            parse_gtk_theme("Yaru-blue"),
+            (None, false, Some(Accent::Blue))
+        );
         assert_eq!(parse_gtk_theme("Yaru-HighContrast"), (None, true, None));
-        assert_eq!(parse_gtk_theme("Yaru-HighContrast-Dark"), (Some(true), true, None));
+        assert_eq!(
+            parse_gtk_theme("Yaru-HighContrast-Dark"),
+            (Some(true), true, None)
+        );
         assert_eq!(parse_gtk_theme("Yaru"), (None, false, None));
-        assert_eq!(parse_gtk_theme("Yaru-prussian-green-light"), (Some(false), false, Some(Accent::PrussianGreen)));
-        assert_eq!(parse_gtk_theme("Yaru-wartybrown"), (None, false, Some(Accent::WartyBrown)));
+        assert_eq!(
+            parse_gtk_theme("Yaru-prussian-green-light"),
+            (Some(false), false, Some(Accent::PrussianGreen))
+        );
+        assert_eq!(
+            parse_gtk_theme("Yaru-wartybrown"),
+            (None, false, Some(Accent::WartyBrown))
+        );
     }
 
     #[test]
     fn accent_overrides_accept_yaru_names_and_hex_colors() {
         assert_eq!(parse_accent_override("blue"), Some(Accent::Blue));
-        assert_eq!(parse_accent_override("Prussian Green"), Some(Accent::PrussianGreen));
-        assert_eq!(parse_accent_override("ubuntu_orange"), Some(Accent::UbuntuOrange));
+        assert_eq!(
+            parse_accent_override("Prussian Green"),
+            Some(Accent::PrussianGreen)
+        );
+        assert_eq!(
+            parse_accent_override("ubuntu_orange"),
+            Some(Accent::UbuntuOrange)
+        );
         assert_eq!(parse_accent_override("#0073E5"), Some(Accent::Blue));
         assert_eq!(parse_accent_override("#E95420"), Some(Accent::UbuntuOrange));
         assert_eq!(parse_accent_override("not-a-color"), None);
@@ -548,11 +584,7 @@ mod tests {
         let mut env: BTreeMap<String, String> = BTreeMap::new();
         let mut settings: BTreeMap<(&'static str, &'static str), String> = BTreeMap::new();
         let lookup = |key: &str| env.get(key).cloned();
-        let gsettings = |schema: &str, key: &str| {
-            settings
-                .get(&(schema, key))
-                .cloned()
-        };
+        let gsettings = |schema: &str, key: &str| settings.get(&(schema, key)).cloned();
         settings.insert(
             ("org.gnome.desktop.interface", "color-scheme"),
             "'prefer-dark'".to_owned(),
@@ -607,7 +639,11 @@ mod tests {
         state.headless = true;
         state.desktop.file_dialogs = false;
         let mut rt = shell::headless_runtime(state);
-        shell::execute(&mut rt.state, &mut rune::Tx::default(), "desktop.open_repository");
+        shell::execute(
+            &mut rt.state,
+            &mut rune::Tx::default(),
+            "desktop.open_repository",
+        );
         assert_eq!(rt.state.status, "File chooser unavailable in headless mode");
     }
 }

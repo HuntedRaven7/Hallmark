@@ -1288,12 +1288,18 @@ fn window_controls(p: &PaintTokens) -> El {
         .child(button("window-close", "×", "Close window", |_, tx| {
             tx.close_window()
         }))
-        .child(button("window-minimize", "−", "Minimize window", |_, tx| {
-            tx.minimize()
-        }))
-        .child(button("window-maximize", "□", "Maximize window", |_, tx| {
-            tx.toggle_maximized()
-        }))
+        .child(button(
+            "window-minimize",
+            "−",
+            "Minimize window",
+            |_, tx| tx.minimize(),
+        ))
+        .child(button(
+            "window-maximize",
+            "□",
+            "Maximize window",
+            |_, tx| tx.toggle_maximized(),
+        ))
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -1414,8 +1420,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .border(1.0, p.card_border);
     if insets.leading > 0.0 {
         header = header.child(
-            el()
-                .key("headerbar-leading-inset")
+            el().key("headerbar-leading-inset")
                 .w(insets.leading)
                 .h_full()
                 .no_window_drag(),
@@ -1423,14 +1428,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else if !native_controls {
         header = header.child(window_controls(&p));
     }
-    header = header
-        .child(palette_button)
-        .child(
-            text(s.title.as_str())
-                .key("diff-title")
-                .font(type_::TITLE)
-                .color(p.header_text),
-        );
+    header = header.child(palette_button).child(
+        text(s.title.as_str())
+            .key("diff-title")
+            .font(type_::TITLE)
+            .color(p.header_text),
+    );
     // Windows' 3 × 46pt caption buttons share the top band, so omit the secondary line count there.
     if insets.trailing <= 0.0 || !cfg!(target_os = "windows") {
         header = header.child(
@@ -1445,8 +1448,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(workspace_controls.no_window_drag());
     if insets.trailing > 0.0 {
         header = header.child(
-            el()
-                .key("headerbar-trailing-inset")
+            el().key("headerbar-trailing-inset")
                 .w(insets.trailing)
                 .h_full()
                 .no_window_drag(),
@@ -2423,7 +2425,10 @@ mod tests {
             tree.contains("Window controls"),
             "missing window controls accessibility label"
         );
-        assert_eq!(rt.state.desktop.window_controls_label(false), "In-app Ubuntu headerbar controls");
+        assert_eq!(
+            rt.state.desktop.window_controls_label(false),
+            "In-app Ubuntu headerbar controls"
+        );
     }
 
     #[test]

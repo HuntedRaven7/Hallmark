@@ -101,7 +101,11 @@ fn palette_script(search: &str) -> InputScript {
     .expect("valid palette script")
 }
 
-fn capture_palette(builder: &HeadlessApp, name: &str, search: &str) -> hallmark_test::headless::HeadlessRun {
+fn capture_palette(
+    builder: &HeadlessApp,
+    name: &str,
+    search: &str,
+) -> hallmark_test::headless::HeadlessRun {
     let dir = artifact_root(SCENARIO).join(format!("{name}.json"));
     palette_script(search)
         .write(&dir)
@@ -202,7 +206,9 @@ fn m7_settings_mixed_and_capability_gated_file_dialog() {
     let builder = app().env("HALLMARK_CONFIG_DIR", &dir);
 
     let mut settings_steps = InputScript::new();
-    settings_steps.tap(0.10, "nav-settings").tap(0.35, "settings-mixed-theme");
+    settings_steps
+        .tap(0.10, "nav-settings")
+        .tap(0.35, "settings-mixed-theme");
     let dir = artifact_root(SCENARIO).join("settings-mixed.json");
     settings_steps.write(&dir).expect("write settings script");
     let scripted = builder.clone().script_file(dir).frames(90).every(5);

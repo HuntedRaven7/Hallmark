@@ -2829,7 +2829,8 @@ impl ThemeState {
     pub fn refresh_system_preference(&mut self) -> bool {
         let dark = self.os_pref.load(Ordering::Relaxed);
         let extra = *self.os_extra.lock().unwrap_or_else(|e| e.into_inner());
-        let changed = dark != self.system_dark || extra != (self.system_accent, self.system_high_contrast);
+        let changed =
+            dark != self.system_dark || extra != (self.system_accent, self.system_high_contrast);
         self.system_dark = dark;
         self.system_accent = extra.0;
         self.system_high_contrast = extra.1;
@@ -2852,10 +2853,8 @@ impl ThemeState {
             .spawn(move || {
                 loop {
                     std::thread::sleep(Duration::from_secs(2));
-                    let (detected, accent, high_contrast) =
-                        desktop::detect_os_theme_preference();
-                    let previous_extra =
-                        *extra.lock().unwrap_or_else(|e| e.into_inner());
+                    let (detected, accent, high_contrast) = desktop::detect_os_theme_preference();
+                    let previous_extra = *extra.lock().unwrap_or_else(|e| e.into_inner());
                     let next_extra = (accent, high_contrast);
                     *extra.lock().unwrap_or_else(|e| e.into_inner()) = next_extra;
                     if pref.swap(detected, Ordering::Relaxed) != detected
@@ -2895,11 +2894,7 @@ impl ThemeState {
     }
 
     fn build_theme(&self, system_dark: bool) -> HallmarkTheme {
-        self.build_theme_with(
-            system_dark,
-            self.system_accent,
-            self.system_high_contrast,
-        )
+        self.build_theme_with(system_dark, self.system_accent, self.system_high_contrast)
     }
 
     fn build_theme_with(
@@ -2914,10 +2909,15 @@ impl ThemeState {
         } else {
             selected
         };
-        let accent = self.override_accent
+        let accent = self
+            .override_accent
             .or_else(|| self.repo.as_ref().and_then(|r| r.accent))
             .or(self.global.accent)
-            .or_else(|| (selected == ThemeMode::System).then_some(system_accent).flatten())
+            .or_else(|| {
+                (selected == ThemeMode::System)
+                    .then_some(system_accent)
+                    .flatten()
+            })
             .unwrap_or_default();
         let theme = HallmarkTheme::resolve(mode, accent, system_dark);
         match &self.custom_override {
@@ -2946,9 +2946,7 @@ impl ThemeState {
     fn sync_resolved(&self) {
         let dark = self.os_pref.load(Ordering::Relaxed);
         let extra = *self.os_extra.lock().unwrap_or_else(|e| e.into_inner());
-        if dark == self.system_dark
-            && extra == (self.system_accent, self.system_high_contrast)
-        {
+        if dark == self.system_dark && extra == (self.system_accent, self.system_high_contrast) {
             return;
         }
         let mut resolved = self.resolved.lock().unwrap_or_else(|e| e.into_inner());
@@ -3682,8 +3680,7 @@ mod tests {
         );
 
         // GTK High Contrast is followed live by the OS watcher.
-        *state.os_extra.lock().unwrap_or_else(|e| e.into_inner()) =
-            (Some(Accent::Purple), true);
+        *state.os_extra.lock().unwrap_or_else(|e| e.into_inner()) = (Some(Accent::Purple), true);
         assert!(state.refresh_system_preference());
         assert_eq!(state.accent(), Accent::Purple);
         assert_eq!(state.effective_mode(), ThemeMode::HighContrast);
