@@ -185,3 +185,98 @@ fn m7_tabs_overflow_menu_with_36_tabs() {
         mounted.len()
     );
 }
+
+#[test]
+fn m7_session_badges_cues_jumps_and_capability_skips() {
+    let builder = tabs_app(6);
+    let captured = capture(&builder, "m7-tabs", "badges");
+    assert_snapshot(&captured, "m7-tabs", "badges");
+    let tree = captured.tree().expect("badges tree");
+    for key in [
+        "session-tab-badge-demo-01-ci_report",
+        "session-tab-badge-demo-01-review_state",
+        "session-tab-badge-demo-01-approvals_needed",
+        "session-tab-badge-demo-01-since_last_review",
+        "session-tab-badge-demo-02-ci_report",
+        "session-tab-badge-demo-04-agent_findings",
+    ] {
+        tree.assert_key(key).expect("badge key");
+    }
+    let texts: Vec<&str> = tree
+        .elements
+        .iter()
+        .filter_map(|e| e.text.as_deref())
+        .collect();
+    for cue in ["[X]2m30s", "[?]REV", "[?]A1", "[R]+3", "[F]2", "[!]CHG"] {
+        assert!(
+            texts.contains(&cue),
+            "missing non-color badge cue {cue} in {texts:?}"
+        );
+    }
+    let labels: Vec<&str> = tree
+        .elements
+        .iter()
+        .filter_map(|e| e.label.as_deref())
+        .collect();
+    assert!(
+        labels
+            .iter()
+            .any(|l| l.contains("2 required blocking") && l.contains("duration 2m30s")),
+        "CI badge should describe blocking/optional checks and duration"
+    );
+    assert!(
+        labels.iter().any(|l| l.contains("check log unavailable")),
+        "Gitea capability should report CI log skip reason"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|l| l.contains("review thread unavailable")),
+        "Gitea capability should report review thread skip reason"
+    );
+
+    let jumped = capture_script(
+        &builder,
+        "m7-tabs",
+        "badge-jump",
+        "m7_badge_jump.json",
+        60,
+        5,
+    );
+    assert_snapshot(&jumped, "m7-tabs", "badge-jump");
+    assert!(
+        jumped
+            .tree()
+            .expect("badge jump tree")
+            .assert_any_text("Check log: unit (Linux) [7001]")
+            .is_ok(),
+        "tapping the CI badge should jump to its check log"
+    );
+
+    let hc_builder = builder.clone().env("HALLMARK_THEME", "high_contrast");
+    let hc = capture(&hc_builder, "m7-tabs", "badges-hc");
+    assert_snapshot(&hc, "m7-tabs", "badges-hc");
+    let hc_tree = hc.tree().expect("high contrast badges tree");
+    let hc_texts: Vec<&str> = hc_tree
+        .elements
+        .iter()
+        .filter_map(|e| e.text.as_deref())
+        .collect();
+    for cue in ["[X]2m30s", "[?]REV", "[R]+3", "[F]2", "[!]CHG"] {
+        assert!(
+            hc_texts.contains(&cue),
+            "High Contrast must preserve non-color cue {cue}"
+        );
+    }
+    let hc_labels: Vec<&str> = hc_tree
+        .elements
+        .iter()
+        .filter_map(|e| e.label.as_deref())
+        .collect();
+    assert!(
+        hc_labels
+            .iter()
+            .any(|l| l.contains("check log unavailable")),
+        "High Contrast should keep capability skip reasons"
+    );
+}
