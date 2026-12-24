@@ -717,6 +717,7 @@ pub fn load_active(s: &mut State, tx: &mut Tx) {
     s.history.message_query = rune::TextEdit::new(state.filter.as_str());
     s.history.sync_filters();
     tx.scroll_to_y(s.focus_pane.viewport_key(s), state.diff_scroll);
+    crate::operations_timeline::on_session_change(s);
 }
 
 /// Activates `id`, saving the outgoing tab's state and restoring the incoming tab's state.

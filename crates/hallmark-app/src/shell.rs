@@ -17,6 +17,7 @@ use crate::agent_review;
 use crate::changes;
 use crate::command::{Command, CommandId, CommandRegistry, SearchHit};
 use crate::lane_board;
+use crate::operations_timeline;
 use crate::theme::{self, PaintTokens};
 use crate::{diff_view, history, huge_diff, jj_view, pre_push, reorder, tabs, worktree_dashboard};
 
@@ -569,6 +570,8 @@ pub fn open_agent_sessions(s: &mut State, tx: &mut Tx) {
 pub fn open_operations(s: &mut State, tx: &mut Tx) {
     set_view(s, tx, ViewId::Changes);
     s.rail_panel = Some(RailPanel::Operations);
+    operations_timeline::refresh(s);
+    operations_timeline::preview_selected(s);
     s.set_status("View: Operations Timeline");
 }
 
@@ -1125,6 +1128,9 @@ pub fn state_from_args() -> State {
             || arg.starts_with("--tree=")
             || arg.starts_with("--script=")
     });
+    if state.rail_panel == Some(RailPanel::Operations) {
+        operations_timeline::preview_selected(&mut state);
+    }
     if state.view == ViewId::Focus {
         crate::focus_pane::sync_view(&mut state);
     } else if state.view == ViewId::Review {
@@ -1737,50 +1743,119 @@ fn repo_menu(s: &State, p: &PaintTokens) -> El {
         .child(rows)
 }
 
-/// Operations timeline panel: plain-language summary of operations tracked by `State`.
+/// Operations timeline panel: backend `undo.rs` / jj op-log entries with snapshot preview,
+/// session filter and one-click plain-language undo (#128).
 fn operations_view(s: &State, p: &PaintTokens) -> El {
-    let entries = lane_board::timeline_entries(s);
+    let entries = operations_timeline::visible_entries(s);
+    let options = operations_timeline::filter_options(s);
+    let mut filter_bar = row()
+        .key("timeline-filter-bar")
+        .w_full()
+        .gap(space::S1)
+        .padding(space::S1)
+        .fill(p.card)
+        .border(1.0, p.separator)
+        .scroll(ScrollSpec::default());
+    for (i, (id, label)) in options.iter().enumerate() {
+        let active = &s.timeline.filter == id;
+        let key = if id.is_none() {
+            "timeline-filter-all".to_owned()
+        } else {
+            format!("timeline-filter-session-{}", i - 1)
+        };
+        let filter = id.clone();
+        let label_text = label.clone();
+        filter_bar = filter_bar.child(a11y::interactive(
+            row()
+                .key(key)
+                .w(132.0)
+                .h(24.0)
+                .px(space::S2)
+                .center_y()
+                .radius(p.radius_sm)
+                .fill(if active {
+                    p.accent_selection_bg
+                } else {
+                    p.control
+                })
+                .border(
+                    1.0,
+                    if active {
+                        p.accent_selection_border
+                    } else {
+                        p.card_border
+                    },
+                )
+                .checked(active)
+                .child(
+                    text(label_text.as_str())
+                        .font(type_::LABEL)
+                        .color(p.text)
+                        .truncate(),
+                )
+                .on_press(move |st: &mut State, _tx: &mut Tx| {
+                    operations_timeline::set_filter(st, filter.clone());
+                    st.set_status(format!("Timeline filter: {label_text}"));
+                }),
+            "button",
+            format!("Timeline filter: {label_text}"),
+            p,
+        ));
+    }
+
     let mut rows = col()
         .key("operations-rows")
         .w_full()
         .gap(space::S1)
         .growth(GrowthSpec::default());
     for (i, entry) in entries.iter().enumerate() {
+        let selected = s.timeline.selected == i;
+        let row_text = entry.row_text();
+        let access = format!("Timeline entry {}: {row_text}", i + 1);
         rows = rows.child(a11y::interactive(
             row()
                 .key(format!("operations-row-{i}"))
-                .h(28.0)
+                .h(38.0)
                 .w_full()
                 .px(space::S2)
                 .gap(space::S2)
                 .items_center()
                 .radius(p.radius_sm)
-                .fill(if s.lane_board.timeline_selected == i {
+                .fill(if selected {
                     p.accent_selection_bg
                 } else {
                     p.card
                 })
                 .border(
                     1.0,
-                    if s.lane_board.timeline_selected == i {
+                    if selected {
                         p.accent_selection_border
                     } else {
                         p.separator
                     },
                 )
-                .checked(s.lane_board.timeline_selected == i)
-                .child(text(entry.as_str()).font(type_::BODY).color(p.text))
-                .on_press({
-                    let entry = entry.clone();
-                    move |st: &mut State, _tx: &mut Tx| {
-                        st.lane_board.timeline_selected = i;
-                        st.set_status(format!("Timeline {}: {}", i + 1, entry));
-                    }
+                .checked(selected)
+                .child(
+                    text(row_text.as_str())
+                        .font(type_::LABEL)
+                        .color(p.text)
+                        .truncate(),
+                )
+                .on_press(move |st: &mut State, _tx: &mut Tx| {
+                    operations_timeline::select(st, i);
                 }),
             "option",
-            format!("Timeline entry {}: {entry}", i + 1),
+            access,
             p,
         ));
+    }
+    if entries.is_empty() {
+        rows = rows.child(
+            text("No operations in this timeline")
+                .key("operations-empty")
+                .font(type_::BODY)
+                .color(p.text_secondary),
+        );
     }
     rows = rows.child(
         bar_button(
@@ -1795,6 +1870,105 @@ fn operations_view(s: &State, p: &PaintTokens) -> El {
         )
         .w(220.0),
     );
+
+    let mut preview = col()
+        .key("timeline-preview")
+        .role("region")
+        .label("Operation snapshot preview")
+        .w(300.0)
+        .h_full()
+        .min_h(0.0)
+        .padding(space::S2)
+        .gap(space::S1)
+        .fill(p.card)
+        .border(1.0, p.separator)
+        .scroll(ScrollSpec::default())
+        .child(
+            text("Snapshot preview")
+                .key("timeline-preview-title")
+                .font(type_::SECTION)
+                .color(p.text),
+        );
+    if let Some(entry) = entries.get(s.timeline.selected.min(entries.len().saturating_sub(1))) {
+        let snapshot = s.timeline.preview.as_ref();
+        let files: Vec<String> = snapshot
+            .map(|snap| snap.files.clone())
+            .unwrap_or_else(|| entry.files.clone());
+        let diff = snapshot.map(|snap| snap.diff.as_str()).unwrap_or("");
+        preview = preview
+            .child(
+                text(entry.description.as_str())
+                    .key("timeline-preview-description")
+                    .font(type_::LABEL)
+                    .color(p.text)
+                    .wrap()
+                    .wrap_anywhere()
+                    .max_lines(2),
+            )
+            .child(
+                text(format!(
+                    "{} · {} · {}",
+                    operations_timeline::format_timestamp(entry.timestamp),
+                    entry.session_label,
+                    entry.backend.label()
+                ))
+                .key("timeline-preview-meta")
+                .font(type_::MONO_CAPTION)
+                .color(p.text_secondary)
+                .truncate(),
+            )
+            .child(
+                text(if files.is_empty() {
+                    "No affected files".to_owned()
+                } else {
+                    format!("Files: {}", files.join(", "))
+                })
+                .key("timeline-preview-files")
+                .font(type_::LABEL)
+                .color(p.text_secondary)
+                .wrap()
+                .wrap_anywhere()
+                .max_lines(3),
+            )
+            .child(
+                text(if diff.is_empty() {
+                    "No diff recorded"
+                } else {
+                    diff
+                })
+                .key("timeline-preview-diff")
+                .font(type_::MONO_CAPTION)
+                .color(p.text_secondary)
+                .wrap()
+                .wrap_anywhere()
+                .max_lines(8),
+            );
+        for (i, warning) in entry.warnings().iter().enumerate() {
+            preview = preview.child(
+                text(format!("Warning: {warning}"))
+                    .key(format!("timeline-preview-warning-{i}"))
+                    .font(type_::LABEL)
+                    .color(p.warning)
+                    .wrap()
+                    .wrap_anywhere()
+                    .max_lines(3),
+            );
+        }
+        preview = preview.child(
+            bar_button(
+                "timeline-revert-button",
+                "button",
+                format!("Undo: {}", entry.description),
+                "Restore this operation's snapshot".to_owned(),
+                "Revert selected operation",
+                operations_timeline::revert_selected,
+                p,
+                true,
+            )
+            .w(276.0),
+        );
+    }
+
     col()
         .key("operations-viewport")
         .role("region")
@@ -1804,8 +1978,25 @@ fn operations_view(s: &State, p: &PaintTokens) -> El {
         .min_h(0.0)
         .padding(space::S2)
         .gap(space::S1)
-        .scroll(ScrollSpec::default())
-        .child(rows)
+        .child(filter_bar)
+        .child(
+            row()
+                .key("timeline-body")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .gap(space::S2)
+                .child(
+                    col()
+                        .key("timeline-list")
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .min_h(0.0)
+                        .scroll(ScrollSpec::default())
+                        .child(rows),
+                )
+                .child(preview),
+        )
 }
 
 /// Settings panel: theme controls, keybindings link and workspace/session store information.
