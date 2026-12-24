@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod agent_review;
+pub mod badge_cues;
 pub mod changes;
 pub mod command;
 pub mod contrast;

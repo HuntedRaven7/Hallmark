@@ -15,10 +15,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::State;
+pub use crate::badge_cues::{BadgeTone, TabBadge};
+use crate::badge_cues::{
+    AgentFindingsData, BadgeJump, CiBadgeData, ReviewBadgeData, SinceLastReviewData, ci_badge,
+    findings_badge, review_badges, since_last_review_badge,
+};
 use crate::command::Command;
 use crate::session::{self, Session, SessionId, SessionKind, SessionRegistry};
 use crate::shell::ViewId;
-use hallmark_core::RepoId;
+use hallmark_core::{CapabilitySet, ForgeCapabilities, RepoId, ReviewState};
+use hallmark_forge::github::inbox::InboxReason;
 use rune::tok::{self, space, type_};
 use rune::{
     Chord, ChordKey, ChordMod, Color, Cx, DragPayload, El, GrowthSpec, PayloadHoverPhase,
@@ -27,8 +33,8 @@ use rune::{
 
 /// Height of the tab strip row in logical points.
 pub const TAB_STRIP_HEIGHT: f32 = 36.0;
-/// Estimated width of one tab used by `virtual_cols`.
-pub const TAB_WIDTH: f32 = 184.0;
+/// Estimated width of one tab used by `virtual_cols` (room for status badges + title).
+pub const TAB_WIDTH: f32 = 232.0;
 /// Height of one tab.
 pub const TAB_HEIGHT: f32 = 30.0;
 /// Height of one overflow-menu row.
@@ -102,6 +108,16 @@ pub struct TabState {
     pub agent_state: AgentRunState,
     /// Last view active while working in this tab (`"changes"`, `"review"`, ...).
     pub view: String,
+    /// Capabilities of the session's VCS/forge backend, used to gate badge navigation (#127).
+    pub capabilities: CapabilitySet,
+    /// CI check summary projected from `ChecksReport`.
+    pub ci: Option<CiBadgeData>,
+    /// PR review summary projected from `InboxItem`.
+    pub review: Option<ReviewBadgeData>,
+    /// "New commits since my last review" projected from `ReviewAnchorStore` / `ReviewRange`.
+    pub since_last_review: Option<SinceLastReviewData>,
+    /// Open agent findings projected from `AgentReviewState`.
+    pub agent_findings: Option<AgentFindingsData>,
 }
 
 /// Live UI state of the tab strip.
@@ -150,38 +166,6 @@ impl TabsState {
 pub struct TabDrag {
     pub session_id: SessionId,
     pub from: usize,
-}
-
-/// Tone of a compact status badge on a session tab.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BadgeTone {
-    Neutral,
-    Accent,
-    Success,
-    Warn,
-    Danger,
-}
-
-impl BadgeTone {
-    fn color(self, t: &tok::Theme, accent: Color) -> Color {
-        match self {
-            Self::Neutral => t.text_secondary,
-            Self::Accent => accent,
-            Self::Success => tok::accent(3, true),
-            Self::Warn => tok::accent(4, true),
-            Self::Danger => tok::accent(0, true),
-        }
-    }
-}
-
-/// One status badge rendered inside a tab.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TabBadge {
-    pub key: &'static str,
-    pub text: String,
-    pub tone: BadgeTone,
-    /// Human-readable description included in the tab's accessibility label.
-    pub label: String,
 }
 
 /// Derived presentation of one tab: kind icon, repo indicator and status badges.
@@ -265,8 +249,30 @@ pub fn badge_summary(session: &Session, state: &TabState) -> TabBadges {
             text,
             tone,
             label,
+            jump: None,
+            skip_reason: None,
         });
     };
+
+    // Review-critical badges first: they carry jump targets and capability skip reasons.
+    if let Some(ci) = &state.ci
+        && let Some(badge) = ci_badge(ci)
+    {
+        badges.push(badge);
+    }
+    if let Some(review) = &state.review {
+        badges.extend(review_badges(review));
+    }
+    if let Some(findings) = &state.agent_findings
+        && let Some(badge) = findings_badge(findings)
+    {
+        badges.push(badge);
+    }
+    if let Some(since) = &state.since_last_review
+        && let Some(badge) = since_last_review_badge(since)
+    {
+        badges.push(badge);
+    }
 
     let changed = state.changed_count.max(usize::from(b.dirty_worktree));
     if changed > 0 {
@@ -286,27 +292,29 @@ pub fn badge_summary(session: &Session, state: &TabState) -> TabBadges {
             format!("{risk} risk flag(s) or conflict(s)"),
         );
     }
-    if b.ci_failed {
-        push(
-            "ci",
-            "CIx".to_owned(),
-            BadgeTone::Danger,
-            "CI failed".to_owned(),
-        );
-    } else if b.ci_running {
-        push(
-            "ci",
-            "CI~".to_owned(),
-            BadgeTone::Warn,
-            "CI running".to_owned(),
-        );
-    } else if session.kind == SessionKind::PullRequest {
-        push(
-            "ci",
-            "CIok".to_owned(),
-            BadgeTone::Success,
-            "CI passed".to_owned(),
-        );
+    if state.ci.is_none() {
+        if b.ci_failed {
+            push(
+                "ci",
+                "CIx".to_owned(),
+                BadgeTone::Danger,
+                "CI failed".to_owned(),
+            );
+        } else if b.ci_running {
+            push(
+                "ci",
+                "CI~".to_owned(),
+                BadgeTone::Warn,
+                "CI running".to_owned(),
+            );
+        } else if session.kind == SessionKind::PullRequest {
+            push(
+                "ci",
+                "CIok".to_owned(),
+                BadgeTone::Success,
+                "CI passed".to_owned(),
+            );
+        }
     }
     if b.ahead > 0 || b.behind > 0 {
         push(
@@ -389,6 +397,138 @@ pub fn badge_summary(session: &Session, state: &TabState) -> TabBadges {
         vcs: vcs_label(session.vcs),
         badges,
     }
+}
+
+/// Navigates the focus pane to `badge`'s target after activating `session_id`.
+///
+/// Badges are built with capability gates in [`crate::badge_cues`]; a capability-skipped badge
+/// reports its skip reason in the status bar instead of falsely claiming a jump.
+pub fn jump_to_badge(s: &mut State, tx: &mut Tx, session_id: &SessionId, badge: &TabBadge) {
+    activate(s, tx, session_id);
+    let Some(jump) = &badge.jump else {
+        let message = match badge.skip_reason {
+            Some(reason) => format!("{}: {reason}", badge.label),
+            None => badge.label.clone(),
+        };
+        s.set_status(message);
+        return;
+    };
+    match jump {
+        BadgeJump::FileHunk {
+            path,
+            hunk_index,
+            line,
+        } => {
+            let located = select_diff_location(s, tx, path, *hunk_index, *line);
+            let line_text = line.map_or_else(String::new, |n| format!(":{n}"));
+            s.set_status(if located {
+                format!("Jumped to {path}{line_text} hunk {hunk_index}")
+            } else {
+                format!("Jumped to {path}{line_text} (file not in current diff)")
+            });
+        }
+        BadgeJump::CheckLog {
+            check_id,
+            name,
+            url,
+        } => {
+            tx.focus("diff-viewport", true);
+            let url_text = url
+                .as_deref()
+                .map_or_else(String::new, |url| format!(" ({url})"));
+            s.set_status(format!("Check log: {name} [{check_id}]{url_text}"));
+        }
+        BadgeJump::ReviewThread {
+            thread_id,
+            path,
+            line,
+        } => {
+            let line_text = line.map_or_else(String::new, |n| format!(":{n}"));
+            if let Some(path) = path {
+                select_diff_location(s, tx, path, 0, *line);
+            } else {
+                tx.focus("diff-viewport", true);
+            }
+            s.set_status(format!(
+                "Review thread {thread_id}{}",
+                path.as_ref().map_or_else(String::new, |p| format!(" at {p}{line_text}"))
+            ));
+        }
+        BadgeJump::AgentFinding {
+            finding_id,
+            path,
+            hunk_index,
+            line,
+        } => {
+            s.agent_review.panel_open = true;
+            s.agent_review.selected_finding = Some(finding_id.clone());
+            if !path.is_empty() {
+                select_diff_location(s, tx, path, *hunk_index, *line);
+            }
+            tx.focus("agent-findings", true);
+            s.set_status(format!(
+                "Agent finding {finding_id} at {}:{hunk_index}",
+                if path.is_empty() { "diff" } else { path.as_str() }
+            ));
+        }
+        BadgeJump::SinceLastReview {
+            from,
+            to,
+            commits,
+            path,
+        } => {
+            if let Some(path) = path {
+                select_diff_location(s, tx, path, 0, None);
+            } else {
+                tx.focus("diff-viewport", true);
+            }
+            s.set_status(format!(
+                "{commits} new commit(s) since my last review ({}..{})",
+                from.chars().take(7).collect::<String>(),
+                to.chars().take(7).collect::<String>()
+            ));
+        }
+    }
+}
+
+fn select_diff_location(
+    s: &mut State,
+    tx: &mut Tx,
+    path: &str,
+    hunk_index: usize,
+    line: Option<u64>,
+) -> bool {
+    if !matches!(s.view, ViewId::Changes | ViewId::Review) {
+        s.view = ViewId::Changes;
+    }
+    s.selected_hunk = hunk_index;
+    s.diff_view.select_hunk(hunk_index);
+    let mut matched = None;
+    for i in 0..s.diff_view.row_count() {
+        let Some(row) = s.diff_view.row(i) else {
+            continue;
+        };
+        let anchor = row.anchor();
+        if anchor.path != path {
+            continue;
+        }
+        if line.is_some_and(|want| anchor.new_line == Some(want) || anchor.old_line == Some(want)) {
+            matched = Some((i, anchor.clone()));
+            break;
+        }
+        if matched.is_none() && anchor.hunk_index == hunk_index {
+            matched = Some((i, anchor.clone()));
+        }
+    }
+    if let Some((row_index, anchor)) = matched {
+        s.diff_view.select_anchor(anchor);
+        tx.scroll_to_y(
+            "diff-viewport",
+            row_index as f32 * crate::diff_view::ROW_HEIGHT,
+        );
+    }
+    tx.focus("diff-viewport", true);
+    matched.is_some()
 }
 
 fn section_label(section: crate::changes::ChangeSection) -> &'static str {
@@ -829,6 +969,100 @@ pub fn seed_demo_sessions(s: &mut State, count: usize) {
             state.risk_flags = usize::from(i % 5 == 0);
         }
     }
+    // Rich review-critical badge fixtures for headless E2E captures (#127).
+    if let Some(pr) = s.sessions.find(&SessionId::new("demo-01")) {
+        let state = s.tabs.state_mut(&pr.id);
+        state.capabilities = CapabilitySet::forge(ForgeCapabilities::github());
+        state.ci = Some(CiBadgeData {
+            total: 3,
+            passed: 1,
+            failed: 1,
+            running: 1,
+            pending: 0,
+            required: 2,
+            optional: 1,
+            required_passed: false,
+            duration_secs: Some(150),
+            failing_check_id: Some("7001".to_owned()),
+            failing_check_name: Some("unit (Linux)".to_owned()),
+            check_url: Some("https://forge.invalid/runs/7001".to_owned()),
+            annotation_path: Some("src/tabs.rs".to_owned()),
+            annotation_line: Some(42),
+            check_log_available: true,
+        });
+        state.review = Some(ReviewBadgeData {
+            state: ReviewState::Open,
+            reasons: vec![InboxReason::ReviewRequested],
+            priority: 60,
+            summary: "review requested".to_owned(),
+            approvals: 1,
+            changes_requested: 0,
+            approvals_needed: 1,
+            review_requested: true,
+            thread_id: Some("thread-42".to_owned()),
+            path: Some("src/tabs.rs".to_owned()),
+            line: Some(42),
+            review_threads_available: true,
+        });
+        state.since_last_review = Some(SinceLastReviewData {
+            anchor_key: "acme/widget#2@alice".to_owned(),
+            from: "aaa1111".to_owned(),
+            to: "bbb2222".to_owned(),
+            commits: 3,
+            rebased: false,
+            force_pushes: 0,
+            anchor_in_store: true,
+            source: "local_store".to_owned(),
+            first_path: Some("src/tabs.rs".to_owned()),
+            first_line: Some(42),
+        });
+    }
+    if let Some(stack) = s.sessions.find(&SessionId::new("demo-02")) {
+        // Gitea-family forge: CI logs and review threads are unavailable, with skip reasons.
+        let state = s.tabs.state_mut(&stack.id);
+        state.capabilities = CapabilitySet::forge(ForgeCapabilities::gitea());
+        state.ci = Some(CiBadgeData {
+            total: 2,
+            passed: 1,
+            failed: 1,
+            running: 0,
+            pending: 0,
+            required: 1,
+            optional: 1,
+            required_passed: false,
+            duration_secs: Some(75),
+            failing_check_id: Some("7001".to_owned()),
+            failing_check_name: Some("unit (Linux)".to_owned()),
+            check_url: Some("https://forge.invalid/runs/7001".to_owned()),
+            annotation_path: Some("src/tabs.rs".to_owned()),
+            annotation_line: Some(42),
+            check_log_available: false,
+        });
+        state.review = Some(ReviewBadgeData {
+            state: ReviewState::ChangesRequested,
+            reasons: vec![InboxReason::AuthoredChangesRequested],
+            priority: 55,
+            summary: "changes requested on your PR".to_owned(),
+            approvals: 0,
+            changes_requested: 1,
+            approvals_needed: 0,
+            review_requested: false,
+            thread_id: Some("thread-42".to_owned()),
+            path: Some("src/tabs.rs".to_owned()),
+            line: Some(42),
+            review_threads_available: false,
+        });
+    }
+    if let Some(agent) = s.sessions.find(&SessionId::new("demo-03")) {
+        let state = s.tabs.state_mut(&agent.id);
+        state.agent_findings = Some(AgentFindingsData {
+            open: 2,
+            first_finding_id: Some("finding-1".to_owned()),
+            first_path: Some("src/tabs.rs".to_owned()),
+            first_hunk: 0,
+            first_line: Some(42),
+        });
+    }
     let _ = s.sessions.switch(&SessionId::new("demo-00"));
     s.set_status(format!("{} session tabs", s.sessions.len()));
 }
@@ -1109,6 +1343,8 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
 fn render_tab(s: &State, i: usize) -> El {
     let t = tok::theme(true);
     let accent = tok::accent(2, true);
+    let tokens = s.theme.tokens();
+    let high_contrast = tokens.is_high_contrast();
     let Some(session) = s.sessions.sessions().get(i).cloned() else {
         return row().w(TAB_WIDTH).h(TAB_HEIGHT);
     };
@@ -1158,7 +1394,42 @@ fn render_tab(s: &State, i: usize) -> El {
                 .key(format!("session-tab-kind-{}", id.as_str()))
                 .font(type_::MONO_CAPTION)
                 .color(if active { accent } else { t.text_secondary }),
-        )
+        );
+
+    // Badges precede the truncating title so all jump targets stay inside the tab's hit bounds.
+    for badge in badges.badges.iter().take(MAX_VISIBLE_BADGES) {
+        let badge_label = match badge.skip_reason {
+            Some(reason) => format!("{}; {reason}", badge.label),
+            None => badge.label.clone(),
+        };
+        let badge_id = id.clone();
+        let press_badge = badge.clone();
+        let mut badge_el = text(badge.text.as_str())
+            .key(format!("session-tab-badge-{}-{}", id.as_str(), badge.key))
+            .role("button")
+            .label(badge_label)
+            .font(type_::MONO_CAPTION)
+            .color(badge.tone.color(&tokens));
+        if high_contrast {
+            badge_el = badge_el
+                .px(2.0)
+                .border(1.0, tokens.border_strong.to_rune());
+        }
+        inner = inner.child(focus_ring(
+            badge_el.on_press(move |st: &mut State, tx: &mut Tx| {
+                jump_to_badge(st, tx, &badge_id, &press_badge);
+            }),
+            tokens.focus_ring.to_rune(),
+        ));
+    }
+    if badges.badges.len() > MAX_VISIBLE_BADGES {
+        inner = inner.child(
+            text(format!("+{}", badges.badges.len() - MAX_VISIBLE_BADGES))
+                .font(type_::MONO_CAPTION)
+                .color(t.text_secondary),
+        );
+    }
+    inner = inner
         .child(
             text(session.title.as_str())
                 .key(format!("session-tab-title-{}", id.as_str()))
@@ -1174,22 +1445,6 @@ fn render_tab(s: &State, i: usize) -> El {
                 .color(t.text_secondary)
                 .truncate_fade(),
         );
-
-    for badge in badges.badges.iter().take(MAX_VISIBLE_BADGES) {
-        inner = inner.child(
-            text(badge.text.as_str())
-                .key(format!("session-tab-badge-{}-{}", id.as_str(), badge.key))
-                .font(type_::MONO_CAPTION)
-                .color(badge.tone.color(&t, accent)),
-        );
-    }
-    if badges.badges.len() > MAX_VISIBLE_BADGES {
-        inner = inner.child(
-            text(format!("+{}", badges.badges.len() - MAX_VISIBLE_BADGES))
-                .font(type_::MONO_CAPTION)
-                .color(t.text_secondary),
-        );
-    }
     if session.pinned {
         inner = inner.child(
             text("P")
@@ -1711,5 +1966,209 @@ mod tests {
             "overflow menu should virtualize rows, got {} ({mounted:?})",
             mounted.len()
         );
+    }
+
+    #[test]
+    fn rich_badges_expose_cues_jumps_and_capability_skip_reasons() {
+        use crate::badge_cues::{SKIP_NO_CI_LOGS, SKIP_NO_REVIEW_THREADS};
+
+        let s = state_with(6);
+        let pr = s.sessions.find(&SessionId::new("demo-01")).expect("pr session");
+        let badges = badge_summary(pr, &s.tabs.states[&pr.id]);
+        let by_key: BTreeMap<&str, &TabBadge> =
+            badges.badges.iter().map(|b| (b.key, b)).collect();
+        let ci = by_key["ci_report"];
+        assert_eq!(ci.text, "[X]2m30s");
+        assert!(ci.label.contains("2 required blocking"));
+        assert!(ci.label.contains("1 optional"));
+        assert!(ci.label.contains("duration 2m30s"));
+        assert_eq!(
+            ci.jump,
+            Some(BadgeJump::CheckLog {
+                check_id: "7001".to_owned(),
+                name: "unit (Linux)".to_owned(),
+                url: Some("https://forge.invalid/runs/7001".to_owned()),
+            })
+        );
+        assert_eq!(by_key["review_state"].text, "[?]REV");
+        assert_eq!(by_key["approvals_needed"].text, "[?]A1");
+        assert_eq!(
+            by_key["approvals_needed"].jump,
+            Some(BadgeJump::ReviewThread {
+                thread_id: "thread-42".to_owned(),
+                path: Some("src/tabs.rs".to_owned()),
+                line: Some(42),
+            })
+        );
+        assert_eq!(by_key["since_last_review"].text, "[R]+3");
+        assert!(by_key["since_last_review"].label.contains("since my last review"));
+
+        let agent = s
+            .sessions
+            .find(&SessionId::new("demo-03"))
+            .expect("agent session");
+        let agent_badges = badge_summary(agent, &s.tabs.states[&agent.id]);
+        let findings = agent_badges
+            .badges
+            .iter()
+            .find(|b| b.key == "agent_findings")
+            .expect("agent findings badge");
+        assert_eq!(findings.text, "[F]2");
+        assert_eq!(
+            findings.jump,
+            Some(BadgeJump::AgentFinding {
+                finding_id: "finding-1".to_owned(),
+                path: "src/tabs.rs".to_owned(),
+                hunk_index: 0,
+                line: Some(42),
+            })
+        );
+
+        // Gitea-family forge lacks ci_logs and review_threads: skip reasons are explicit.
+        let gitea = s
+            .sessions
+            .find(&SessionId::new("demo-02"))
+            .expect("gitea session");
+        let gitea_badges = badge_summary(gitea, &s.tabs.states[&gitea.id]);
+        let gitea_ci = gitea_badges
+            .badges
+            .iter()
+            .find(|b| b.key == "ci_report")
+            .expect("ci badge");
+        let gitea_review = gitea_badges
+            .badges
+            .iter()
+            .find(|b| b.key == "review_state")
+            .expect("review badge");
+        assert_eq!(gitea_ci.skip_reason, Some(SKIP_NO_CI_LOGS));
+        assert!(gitea_ci.label.contains(SKIP_NO_CI_LOGS));
+        assert_eq!(
+            gitea_ci.jump,
+            Some(BadgeJump::FileHunk {
+                path: "src/tabs.rs".to_owned(),
+                hunk_index: 0,
+                line: Some(42),
+            })
+        );
+        assert_eq!(gitea_review.skip_reason, Some(SKIP_NO_REVIEW_THREADS));
+        assert_eq!(gitea_review.text, "[!]CHG");
+        assert_eq!(
+            gitea_review.jump,
+            Some(BadgeJump::FileHunk {
+                path: "src/tabs.rs".to_owned(),
+                hunk_index: 0,
+                line: Some(42),
+            })
+        );
+        assert!(gitea_badges.accessible_summary().contains(SKIP_NO_CI_LOGS));
+        assert!(gitea_badges
+            .accessible_summary()
+            .contains(SKIP_NO_REVIEW_THREADS));
+    }
+
+    #[test]
+    fn badge_clicks_jump_to_check_log_thread_finding_and_review_range() {
+        let mut s = State::new(20);
+        let mut tx = noop_tx();
+        let id = SessionId::new("demo-01");
+        s.tabs.state_mut(&id).capabilities = CapabilitySet::forge(ForgeCapabilities::github());
+
+        let check_log = TabBadge {
+            key: "ci_report",
+            text: "[X]2m30s".to_owned(),
+            tone: BadgeTone::Danger,
+            label: "CI failed".to_owned(),
+            jump: Some(BadgeJump::CheckLog {
+                check_id: "7001".to_owned(),
+                name: "unit (Linux)".to_owned(),
+                url: None,
+            }),
+            skip_reason: None,
+        };
+        jump_to_badge(&mut s, &mut tx, &id, &check_log);
+        assert!(s.status.contains("Check log: unit (Linux) [7001]"));
+
+        let thread = TabBadge {
+            key: "review_state",
+            text: "[?]REV".to_owned(),
+            tone: BadgeTone::Accent,
+            label: "review requested".to_owned(),
+            jump: Some(BadgeJump::ReviewThread {
+                thread_id: "thread-42".to_owned(),
+                path: Some("synthetic/diff.rs".to_owned()),
+                line: None,
+            }),
+            skip_reason: None,
+        };
+        jump_to_badge(&mut s, &mut tx, &id, &thread);
+        assert!(s.status.contains("Review thread thread-42"));
+        assert!(s.diff_view.selected_anchor().is_some());
+
+        let finding = TabBadge {
+            key: "agent_findings",
+            text: "[F]2".to_owned(),
+            tone: BadgeTone::Warn,
+            label: "2 open agent finding(s)".to_owned(),
+            jump: Some(BadgeJump::AgentFinding {
+                finding_id: "finding-1".to_owned(),
+                path: "synthetic/diff.rs".to_owned(),
+                hunk_index: 0,
+                line: None,
+            }),
+            skip_reason: None,
+        };
+        jump_to_badge(&mut s, &mut tx, &id, &finding);
+        assert!(s.agent_review.panel_open);
+        assert_eq!(
+            s.agent_review.selected_finding.as_deref(),
+            Some("finding-1")
+        );
+        assert!(s.status.contains("Agent finding finding-1"));
+
+        let since = TabBadge {
+            key: "since_last_review",
+            text: "[R]+3".to_owned(),
+            tone: BadgeTone::Accent,
+            label: "3 new commits since my last review".to_owned(),
+            jump: Some(BadgeJump::SinceLastReview {
+                from: "aaa1111".to_owned(),
+                to: "bbb2222".to_owned(),
+                commits: 3,
+                path: Some("synthetic/diff.rs".to_owned()),
+            }),
+            skip_reason: None,
+        };
+        jump_to_badge(&mut s, &mut tx, &id, &since);
+        assert!(s.status.contains("3 new commit(s) since my last review"));
+
+        let skipped = TabBadge {
+            key: "ci_report",
+            text: "[X]CI".to_owned(),
+            tone: BadgeTone::Danger,
+            label: "CI failed".to_owned(),
+            jump: None,
+            skip_reason: Some(crate::badge_cues::SKIP_NO_CI_LOGS),
+        };
+        jump_to_badge(&mut s, &mut tx, &id, &skipped);
+        assert!(s.status.contains(crate::badge_cues::SKIP_NO_CI_LOGS));
+    }
+
+    #[test]
+    fn headless_frame_preserves_non_color_badge_cues_in_high_contrast() {
+        use crate::theme::{ThemeMode, ThemeState};
+
+        let mut s = state_with(6);
+        s.theme = ThemeState::new();
+        s.theme.set_mode(ThemeMode::HighContrast);
+        assert!(s.theme.tokens().is_high_contrast());
+        let rt = crate::headless_runtime(s);
+        let tree = rt.accessibility_json().to_string();
+        for cue in ["[X]2m30s", "[?]REV", "[?]A1", "[R]+3", "[F]2", "[!]CHG"] {
+            assert!(tree.contains(cue), "missing high-contrast cue {cue}");
+        }
+        assert!(tree.contains("check log unavailable"));
+        assert!(tree.contains("review thread unavailable"));
+        assert!(tree.contains("session-tab-badge-demo-01-ci_report"));
+        assert!(tree.contains("session-tab-badge-demo-03-agent_findings"));
     }
 }
