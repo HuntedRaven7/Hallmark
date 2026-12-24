@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod a11y;
 pub mod agent_review;
 pub mod badge_cues;
 pub mod changes;
@@ -17,6 +18,7 @@ pub mod diff_view;
 pub mod history;
 pub mod huge_diff;
 pub mod jj_view;
+pub mod lane_board;
 pub mod pre_push;
 pub mod reorder;
 pub mod session;
@@ -114,8 +116,10 @@ pub struct State {
     pub headless: bool,
     /// Top workspace bar state: target branch, upstream pill, repo switcher (#114).
     pub workspace_bar: shell::WorkspaceBarState,
-    /// Auxiliary rail panel (Agent sessions / Operations Timeline / Settings) (#114).
+    /// Auxiliary rail panel (Agent sessions / Operations Timeline / Settings / Lane board) (#114).
     pub rail_panel: Option<shell::RailPanel>,
+    /// Keyboard navigation state and alternatives to drags on the M7 lane board (#133).
+    pub lane_board: lane_board::LaneBoardState,
 }
 
 impl Default for State {
@@ -204,6 +208,7 @@ impl State {
             headless: false,
             workspace_bar: shell::WorkspaceBarState::default(),
             rail_panel: None,
+            lane_board: lane_board::LaneBoardState::default(),
         }
     }
 

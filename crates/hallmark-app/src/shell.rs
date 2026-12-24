@@ -12,9 +12,11 @@ use rune::{
 };
 
 use crate::State;
+use crate::a11y;
 use crate::agent_review;
 use crate::changes;
 use crate::command::{Command, CommandId, CommandRegistry, SearchHit};
+use crate::lane_board;
 use crate::theme::{self, PaintTokens};
 use crate::{diff_view, history, huge_diff, jj_view, pre_push, reorder, tabs, worktree_dashboard};
 
@@ -50,6 +52,7 @@ pub enum RailPanel {
     AgentSessions,
     Operations,
     Settings,
+    LaneBoard,
 }
 
 impl RailPanel {
@@ -58,6 +61,7 @@ impl RailPanel {
             Self::AgentSessions => "Agent sessions",
             Self::Operations => "Operations Timeline",
             Self::Settings => "Settings",
+            Self::LaneBoard => "Lane board",
         }
     }
 }
@@ -487,6 +491,7 @@ pub fn default_commands() -> Vec<Command> {
     commands.extend(worktree_dashboard::commands());
     commands.extend(agent_review::commands());
     commands.extend(tabs::commands());
+    commands.extend(lane_board::commands());
     commands
 }
 
@@ -1513,6 +1518,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(agent_review::view(s, cx)),
         Some(RailPanel::Operations) => operations_view(s, &p),
         Some(RailPanel::Settings) => settings_view(s, &p),
+        Some(RailPanel::LaneBoard) => lane_board::view(s, cx),
         None => match s.view {
             ViewId::Keymap => keymap_view(s, &p),
             ViewId::History => history::view(s, cx),
@@ -1704,27 +1710,14 @@ fn repo_menu(s: &State, p: &PaintTokens) -> El {
 
 /// Operations timeline panel: plain-language summary of operations tracked by `State`.
 fn operations_view(s: &State, p: &PaintTokens) -> El {
-    let bar = &s.workspace_bar;
-    let entries = [
-        format!(
-            "Target branch: {} ({})",
-            bar.target_label(),
-            bar.upstream_label()
-        ),
-        format!("Discard undo snapshots: {}", s.changes.undo_stack.len()),
-        format!("History commits: {}", s.reorder.commits.len()),
-        format!("Worktrees: {}", s.worktrees.rows.len()),
-        format!("Agent checkpoints: {}", s.agent_review.checkpoints.len()),
-        format!("Open sessions: {}", s.sessions.len()),
-        format!("Last command: {}", s.last_command.unwrap_or("none")),
-    ];
+    let entries = lane_board::timeline_entries(s);
     let mut rows = col()
         .key("operations-rows")
         .w_full()
         .gap(space::S1)
         .growth(GrowthSpec::default());
     for (i, entry) in entries.iter().enumerate() {
-        rows = rows.child(
+        rows = rows.child(a11y::interactive(
             row()
                 .key(format!("operations-row-{i}"))
                 .h(28.0)
@@ -1733,10 +1726,32 @@ fn operations_view(s: &State, p: &PaintTokens) -> El {
                 .gap(space::S2)
                 .items_center()
                 .radius(p.radius_sm)
-                .fill(p.card)
-                .border(1.0, p.separator)
-                .child(text(entry.as_str()).font(type_::BODY).color(p.text)),
-        );
+                .fill(if s.lane_board.timeline_selected == i {
+                    p.accent_selection_bg
+                } else {
+                    p.card
+                })
+                .border(
+                    1.0,
+                    if s.lane_board.timeline_selected == i {
+                        p.accent_selection_border
+                    } else {
+                        p.separator
+                    },
+                )
+                .checked(s.lane_board.timeline_selected == i)
+                .child(text(entry.as_str()).font(type_::BODY).color(p.text))
+                .on_press({
+                    let entry = entry.clone();
+                    move |st: &mut State, _tx: &mut Tx| {
+                        st.lane_board.timeline_selected = i;
+                        st.set_status(format!("Timeline {}: {}", i + 1, entry));
+                    }
+                }),
+            "option",
+            format!("Timeline entry {}: {entry}", i + 1),
+            p,
+        ));
     }
     rows = rows.child(
         bar_button(
@@ -1890,18 +1905,16 @@ fn pre_push_drawer(s: &State, cx: &mut Cx<State>, p: &PaintTokens) -> El {
         .child(drawer)
 }
 
+/// Grouped shortcut cheat sheet: session, lane, assignment, absorb, edit-mode, timeline and
+/// split commands are grouped by category, with keyboard alternatives for every drag gesture.
 fn keymap_view(s: &State, p: &PaintTokens) -> El {
     let platform = KeyPlatform::current();
     let conflicts = s.registry.conflicts(platform);
-    let mut view = col()
-        .key("keymap-viewport")
-        .role("region")
-        .label("Keybindings and conflicts")
+    let mut rows = col()
+        .key("keymap-rows")
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .padding(space::S2)
         .gap(space::S1)
+        .growth(GrowthSpec::default())
         .child(
             text(if conflicts.is_empty() {
                 "No key conflicts".to_owned()
@@ -1917,7 +1930,7 @@ fn keymap_view(s: &State, p: &PaintTokens) -> El {
             }),
         );
     for conflict in &conflicts {
-        view = view.child(
+        rows = rows.child(
             text(format!(
                 "{}: {} / {}",
                 conflict.chord, conflict.first, conflict.second
@@ -1927,27 +1940,106 @@ fn keymap_view(s: &State, p: &PaintTokens) -> El {
             .color(p.danger),
         );
     }
+    let mut alternatives = col()
+        .key("keymap-drag-alternatives")
+        .role("group")
+        .label("Keyboard alternatives for drags")
+        .w_full()
+        .gap(space::S1)
+        .child(
+            text("Keyboard alternatives for drags")
+                .font(type_::SECTION)
+                .color(p.accent),
+        );
+    for (i, (gesture, chord)) in [
+        ("Session tab reorder", "alt+shift+left / right"),
+        ("Lane switch / reorder", "alt+left / right, mod+alt+left / right"),
+        ("Assign selection to lane", "mod+alt+enter"),
+        ("Unassign selection", "mod+alt+shift+u"),
+        ("Absorb into commit", "alt+shift+e"),
+        ("Commit reorder / squash", "alt+shift+up / down, alt+shift+s"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        alternatives = alternatives.child(
+            text(format!("{gesture}: {chord}"))
+                .key(format!("keymap-drag-alternative-{i}"))
+                .font(type_::MONO_CAPTION)
+                .color(p.text_secondary),
+        );
+    }
+    rows = rows.child(alternatives);
+
+    let mut groups: Vec<(&'static str, Vec<&Command>)> = Vec::new();
     for command in s.registry.commands() {
-        let chord = s
-            .registry
-            .keymap()
-            .label(command.id, platform)
-            .unwrap_or_default();
-        view = view.child(
+        if let Some((_, entries)) = groups
+            .iter_mut()
+            .find(|(category, _)| *category == command.category)
+        {
+            entries.push(command);
+        } else {
+            groups.push((command.category, vec![command]));
+        }
+    }
+    for (category, entries) in groups {
+        let slug = category.to_lowercase().replace(' ', "-");
+        rows = rows.child(
             row()
-                .key(format!("keymap-row-{}", command.id))
-                .h(24.0)
+                .key(format!("keymap-group-{slug}"))
+                .role("group")
+                .label(format!("{category} shortcuts"))
+                .h(26.0)
+                .w_full()
                 .px(space::S2)
                 .gap(space::S2)
                 .items_center()
-                .fill(p.card)
+                .fill(p.header_bg)
                 .border(1.0, p.separator)
-                .child(text(command.title).font(type_::BODY).color(p.text))
-                .child(el().grow(1.0))
-                .child(text(chord).font(type_::MONO_CAPTION).color(p.accent)),
+                .child(
+                    text(format!("{category} — {} commands", entries.len()))
+                        .font(type_::SECTION)
+                        .color(p.header_text),
+                ),
         );
+        for command in entries {
+            let chord = s
+                .registry
+                .keymap()
+                .label(command.id, platform)
+                .unwrap_or_default();
+            let run = command.run;
+            rows = rows.child(a11y::interactive(
+                row()
+                    .key(format!("keymap-row-{}", command.id))
+                    .h(24.0)
+                    .w_full()
+                    .px(space::S2)
+                    .gap(space::S2)
+                    .items_center()
+                    .fill(p.card)
+                    .border(1.0, p.separator)
+                    .child(text(command.title).font(type_::BODY).color(p.text))
+                    .child(el().grow(1.0))
+                    .child(text(chord.clone()).font(type_::MONO_CAPTION).color(p.accent))
+                    .on_press(move |st: &mut State, tx: &mut Tx| run(st, tx)),
+                "button",
+                format!("{} ({}); {}", command.title, chord, command.id),
+                p,
+            ));
+        }
     }
-    view
+    col()
+        .key("keymap-viewport")
+        .role("region")
+        .label("Keybindings and conflicts")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .padding(space::S2)
+        .gap(space::S1)
+        .scroll(ScrollSpec::default())
+        .child(rows)
 }
 
 fn palette_overlay(s: &State, palette: &PaletteState, p: &PaintTokens) -> El {
@@ -1986,7 +2078,10 @@ fn palette_overlay(s: &State, palette: &PaletteState, p: &PaintTokens) -> El {
         let option = row()
             .key(format!("palette-result-{id}"))
             .role("option")
-            .label(format!("{} ({})", command.title, chord))
+            .label(format!(
+                "{} [{}] ({})",
+                command.title, command.category, chord
+            ))
             .checked(is_selected)
             .h(30.0)
             .w_full()
