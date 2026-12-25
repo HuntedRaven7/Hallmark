@@ -306,7 +306,7 @@ Each card shows a status word, path, `+`/`−` line counts, hunk count, risk fla
   branch/session name, then creates a new branch-lane session from the selected unassigned changes
   and confirms the result in plain language.
 - Binary files show a text-diff-unavailable notice; large files offer **Load** (`alt+o`), and
-  files at or above 100,000 diff lines offer **Stream** (`mod+alt+shift+o`) to opt in to the
+  files at or above 100,000 diff lines offer **Stream** (`mod+alt+shift+i`) to opt in to the
   bounded streaming huge-diff viewer.
 
 ### Assigning and unassigning lanes (M7)
