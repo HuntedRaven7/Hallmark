@@ -29,7 +29,7 @@ fn settle(rt: &mut Runtime<State>) {
     }
 }
 
-fn exec(rt: &mut Runtime<State>, command: &str) {
+fn exec(rt: &mut Runtime<State>, command: &'static str) {
     let mut tx = Tx::default();
     shell::execute(&mut rt.state, &mut tx, command);
     settle(rt);
@@ -108,8 +108,8 @@ proptest! {
             .map(|(ins, del, path)| format!("{ins}\t{del}\t{path}\n"))
             .collect::<String>();
         let stat = reorder::parse_numstat(&raw);
-        prop_assert_eq!(stat.insertions, lines.iter().map(|l| l.0).sum());
-        prop_assert_eq!(stat.deletions, lines.iter().map(|l| l.1).sum());
+        prop_assert_eq!(stat.insertions, lines.iter().map(|l| l.0).sum::<u64>());
+        prop_assert_eq!(stat.deletions, lines.iter().map(|l| l.1).sum::<u64>());
         let unique: std::collections::BTreeSet<&str> =
             lines.iter().map(|l| l.2.as_str()).collect();
         prop_assert_eq!(stat.files.len(), unique.len());
@@ -180,7 +180,7 @@ fn edit_message_preserves_tree_and_one_click_undo_restores_head() {
     );
     assert!(
         rt.state
-            .lane_board
+            .reorder
             .commit_stats
             .get(&short_id_of(&rt, "third"))
             .is_some_and(|s| s.files == vec!["b.txt"] && s.insertions == 1)
