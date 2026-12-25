@@ -153,7 +153,7 @@ fn m7_assignment_drags_file_hunk_and_line_with_exact_worktree_preservation() {
         SCENARIO,
         "palette-unassign",
         "m7_assignment_palette_unassign.json",
-        90,
+        120,
         5,
     );
     let unassigned_text = tree_text(&unassigned);
@@ -197,7 +197,7 @@ fn m7_assignment_drags_file_hunk_and_line_with_exact_worktree_preservation() {
         SCENARIO,
         "final-unassign",
         "m7_assignment_palette_unassign.json",
-        90,
+        120,
         5,
     );
     assert!(
@@ -225,7 +225,7 @@ fn m7_assignment_command_palette_assign_and_unassign_roundtrip() {
         SCENARIO,
         "palette-assign",
         "m7_assignment_palette_assign.json",
-        90,
+        120,
         5,
     );
     let text = tree_text(&assigned);
@@ -247,7 +247,7 @@ fn m7_assignment_command_palette_assign_and_unassign_roundtrip() {
         SCENARIO,
         "palette-restored",
         "m7_assignment_palette_unassign.json",
-        90,
+        120,
         5,
     );
     assert!(

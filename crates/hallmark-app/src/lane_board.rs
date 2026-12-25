@@ -3041,8 +3041,9 @@ fn drop_assignment_on_lane(
     hunk_index: Option<usize>,
     line_index: Option<usize>,
 ) {
-    let caps = active_capabilities(st);
-    if !(caps.stage_files || caps.split) {
+    if assignment_mode(st.changes.capabilities.as_ref(), st.jj_view.loaded)
+        == AssignmentMode::Denied
+    {
         st.set_status(format!("Cannot assign to lane {title}: capability denied"));
         return;
     }
@@ -3069,8 +3070,8 @@ fn drop_assignment_on_lane(
 
 /// Adds a file or hunk dropped from Unassigned into a lane's staged commit zone (#118).
 fn stage_dropped_path(s: &mut State, lane_id: &str, lane_title: &str, path: String) {
-    let caps = active_capabilities(s);
-    if !(caps.stage_files || caps.split) {
+    if assignment_mode(s.changes.capabilities.as_ref(), s.jj_view.loaded) == AssignmentMode::Denied
+    {
         s.set_status(format!(
             "Cannot stage into lane {lane_title}: capability denied"
         ));
