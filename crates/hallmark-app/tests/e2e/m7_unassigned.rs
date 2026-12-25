@@ -322,7 +322,7 @@ fn m7_unassigned_keyboard_equivalents_and_new_session_prompt() {
         !tree
             .keys()
             .iter()
-            .any(|key| key == "unassigned-new-session-dialog"),
+            .any(|key| *key == "unassigned-new-session-dialog"),
         "new session prompt must close after confirmation"
     );
     let text = tree_text(&session);

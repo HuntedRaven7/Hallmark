@@ -184,8 +184,11 @@ proptest! {
             other => panic!("expected Assigned, got {other:?}"),
         };
         prop_assert_eq!(record.backend, AssignmentBackend::GitIndex);
-        prop_assert_eq!(worktree_bytes(repo.path(), "src/target.txt"), before);
-        prop_assert_eq!(worktree_bytes(repo.path(), "src/other.txt"), other_before);
+        prop_assert_eq!(worktree_bytes(repo.path(), "src/target.txt"), before.clone());
+        prop_assert_eq!(
+            worktree_bytes(repo.path(), "src/other.txt"),
+            other_before.clone()
+        );
         prop_assert_eq!(staged_paths(repo.path()), vec!["src/target.txt".to_owned()]);
 
         let unassigned = changes::perform(
