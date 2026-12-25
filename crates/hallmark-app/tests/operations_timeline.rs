@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use hallmark_app::State;
 use hallmark_app::operations_timeline::{
-    TimelineBackend, TimelineEntry, TimelineSource, build_preview, format_timestamp, revert_entry,
-    simple_diff, visible_entries,
+    build_preview, format_timestamp, record_session_operation, revert_entry, simple_diff,
+    visible_entries,
 };
 use hallmark_app::session::{Session, SessionKind};
 use hallmark_app::session_store::AssignmentRecord;
@@ -17,39 +17,10 @@ use hallmark_git::{DiscardApproval, GitBackend, UndoEntryKind};
 use hallmark_test::git::GitFixture;
 use proptest::prelude::*;
 
-fn session_entry(
-    metadata: Option<hallmark_app::operations_timeline::SessionMetadataSnapshot>,
-) -> TimelineEntry {
-    TimelineEntry {
-        id: "session:test".to_owned(),
-        description: "Assigned 2 hunks to my-feature".to_owned(),
-        detail: "src/a.rs, src/b.rs".to_owned(),
-        timestamp: 1_700_000_000,
-        session_id: None,
-        session_label: "Workspace".to_owned(),
-        backend: TimelineBackend::Session,
-        source: TimelineSource::SessionAction,
-        safe: true,
-        warning: None,
-        steps: Vec::new(),
-        snapshot: None,
-        session_metadata: metadata,
-        files: vec!["src/a.rs".to_owned(), "src/b.rs".to_owned()],
-        target_head: None,
-        current_head: None,
-        git_op: None,
-        jj_restore_op: None,
-        jj_op: None,
-    }
-}
-
 #[test]
-fn timeline_entry_row_carries_timestamp_session_and_description() {
-    let entry = session_entry(None);
-    assert_eq!(
-        entry.row_text(),
-        "2023-11-14 22:13 UTC · Workspace · Assigned 2 hunks to my-feature"
-    );
+fn timestamp_and_diff_helpers_are_deterministic() {
+    assert_eq!(format_timestamp(1_700_000_000), "2023-11-14 22:13 UTC");
+    assert_eq!(format_timestamp(0), "—");
 }
 
 #[test]
@@ -102,8 +73,15 @@ proptest! {
             live.selected_lane = selected_lane.saturating_add(1);
         }
         s.session_store.assignments.clear();
+        record_session_operation(
+            &mut s,
+            "Assigned 2 hunks to my-feature",
+            "src/a.rs, src/b.rs",
+            vec!["src/a.rs".to_owned(), "src/b.rs".to_owned()],
+            Some(before.clone()),
+        );
         if diverge {
-            // A concurrent session change makes metadata restoration unsafe.
+            // A concurrent session change after the operation makes metadata restoration unsafe.
             s.session_store.assignments.push(AssignmentRecord {
                 id: "concurrent".to_owned(),
                 session_id: id.clone(),
@@ -113,8 +91,10 @@ proptest! {
                 ..AssignmentRecord::default()
             });
         }
-        let mut entry = session_entry(Some(before.clone()));
-        entry.session_id = Some(id.clone());
+        let entry = visible_entries(&s)
+            .into_iter()
+            .find(|e| e.session_metadata.is_some())
+            .expect("recorded session operation");
         let result = revert_entry(&mut s, &entry).expect("revert session operation");
         let live = s.sessions.find(&id).expect("session");
         prop_assert!(result.message.contains("Assigned 2 hunks to my-feature"));

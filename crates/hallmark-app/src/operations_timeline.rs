@@ -61,6 +61,31 @@ pub struct TimelineSnapshot {
     pub summary: String,
 }
 
+/// Compact fingerprint used to detect concurrent session mutations before a revert.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionFingerprint {
+    pub title: String,
+    pub selected_lane: usize,
+    pub lane_ids: Vec<String>,
+    pub assignment_count: usize,
+    pub target_branch: Option<String>,
+}
+
+impl SessionFingerprint {
+    /// Captures the live metadata of one session without storing its assignments.
+    #[must_use]
+    pub fn capture(session: &Session, store: &SessionStore) -> Self {
+        Self {
+            title: session.title.clone(),
+            selected_lane: session.selected_lane,
+            lane_ids: session.lanes.iter().map(|lane| lane.id.clone()).collect(),
+            assignment_count: store.assignments_for(&session.id, None).count(),
+            target_branch: session.target_branch.clone(),
+        }
+    }
+}
+
 /// Session metadata captured so a revert can restore tab state where safe.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -72,6 +97,10 @@ pub struct SessionMetadataSnapshot {
     pub assignment_count: usize,
     pub assignments: Vec<AssignmentRecord>,
     pub target_branch: Option<String>,
+    /// State expected immediately after the recorded operation; when present, a revert
+    /// restores [`Self`] only if the live session still matches this fingerprint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_operation: Option<SessionFingerprint>,
 }
 
 impl SessionMetadataSnapshot {
@@ -88,16 +117,24 @@ impl SessionMetadataSnapshot {
             assignment_count: assignments.len(),
             assignments,
             target_branch: session.target_branch.clone(),
+            after_operation: None,
         }
     }
 
     /// True when the live session has not diverged from the captured metadata.
     #[must_use]
     pub fn is_safe_to_restore(&self, session: &Session, store: &SessionStore) -> bool {
-        let current = Self::capture(session, store);
-        self.title == current.title
-            && self.lane_ids == current.lane_ids
-            && self.assignment_count == current.assignment_count
+        let expected = self
+            .after_operation
+            .clone()
+            .unwrap_or_else(|| SessionFingerprint {
+                title: self.title.clone(),
+                selected_lane: self.selected_lane,
+                lane_ids: self.lane_ids.clone(),
+                assignment_count: self.assignment_count,
+                target_branch: self.target_branch.clone(),
+            });
+        expected == SessionFingerprint::capture(session, store)
     }
 }
 
@@ -286,6 +323,13 @@ pub fn capture_active_session_metadata(s: &State) -> Option<SessionMetadataSnaps
     Some(SessionMetadataSnapshot::capture(session, &s.session_store))
 }
 
+/// Captures a fingerprint of the active session to detect later divergence before a revert.
+#[must_use]
+pub fn capture_active_session_fingerprint(s: &State) -> Option<SessionFingerprint> {
+    let session = s.sessions.active()?;
+    Some(SessionFingerprint::capture(session, &s.session_store))
+}
+
 /// Records a session-scoped plain-language operation before or after it is applied.
 ///
 /// `before` carries the session metadata captured before the mutation so a revert can restore
@@ -318,6 +362,11 @@ pub fn record_session_operation(
             format!("{} affected", files.len())
         },
     });
+    let after_operation = capture_active_session_fingerprint(s);
+    let session_metadata = before.map(|mut metadata| {
+        metadata.after_operation = after_operation.clone();
+        metadata
+    });
     s.timeline.journal.push(TimelineEntry {
         id,
         description,
@@ -331,7 +380,7 @@ pub fn record_session_operation(
         warning: None,
         steps: vec!["Restore the recorded session metadata".to_owned()],
         snapshot,
-        session_metadata: before,
+        session_metadata,
         files,
         target_head: None,
         current_head: None,
