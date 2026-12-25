@@ -1458,41 +1458,44 @@ pub fn handle_prompt_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> boo
     }
 }
 
-/// Creates a lane/session from the selected unassigned change with the entered name (#117).
+/// Closes the name prompt and queues session creation + staging for the next `poll` frame (#117).
 pub fn confirm_new_session(s: &mut State, tx: &mut Tx) {
-    let Some(prompt) = s.lane_board.new_session_prompt.clone() else {
+    let Some(mut prompt) = s.lane_board.new_session_prompt.take() else {
+        s.set_status("No new session name prompt is open");
         return;
     };
+    tx.focus("unassigned-new-session", false);
     let name = prompt.name.trim();
-    let name = if name.is_empty() {
+    prompt.name = if name.is_empty() {
         default_session_name(s)
     } else {
         name.to_owned()
     };
+    s.lane_board.pending_new_session_action = Some(prompt.clone());
+    let message = format!(
+        "Started session \"{}\" from unassigned changes",
+        prompt.name
+    );
+    s.pending_status = Some(message.clone());
+    s.set_status(message);
+}
+
+/// Applies the deferred session creation and staging on a `poll` frame so neither `on_press`
+/// nor its modal-exit frame performs synchronous repository I/O (#117).
+pub fn apply_pending_new_session(s: &mut State, tx: &mut Tx, prompt: NewSessionPrompt) {
+    let name = prompt.name.clone();
+    let label = prompt.granularity.label().to_owned();
+    let path = prompt.path.clone();
     let repo_id = s
         .repo_id
         .clone()
         .unwrap_or_else(|| hallmark_core::RepoId::new("workspace"));
     let session =
         Session::from_unassigned_changes(repo_id, s.workspace_bar.target_label(), name.clone(), 0);
-    match tabs::open_session(s, tx, session) {
-        Ok(_) => {
-            tx.focus("unassigned-new-session", false);
-            s.lane_board.new_session_prompt = None;
-            s.lane_board.pending_new_session_action = Some(prompt);
-            let message = format!("Started session \"{name}\" from unassigned changes");
-            s.pending_status = Some(message.clone());
-            s.set_status(message);
-        }
-        Err(err) => s.set_status(format!("Could not start session \"{name}\": {err}")),
+    if let Err(err) = tabs::open_session(s, tx, session) {
+        s.set_status(format!("Could not start session \"{name}\": {err}"));
+        return;
     }
-}
-
-/// Applies the deferred staging action from a confirmed "Commit to new branch / Start session".
-pub fn apply_pending_new_session(s: &mut State, prompt: NewSessionPrompt) {
-    let name = prompt.name.clone();
-    let label = prompt.granularity.label().to_owned();
-    let path = prompt.path.clone();
     dispatch_assignment(
         s,
         &prompt.path,
@@ -3200,7 +3203,6 @@ pub fn prompt_overlay(s: &State, p: &PaintTokens) -> Option<El> {
         .key("unassigned-new-session-dialog")
         .role("dialog")
         .label("Commit to new branch / Start session")
-        .modal(true, |s: &mut State| s.lane_board.new_session_prompt = None)
         .w(380.0)
         .padding(space::S3)
         .gap(space::S2)
@@ -3970,13 +3972,15 @@ mod tests {
         assert!(rt.find("unassigned-cancel-session").is_some());
 
         confirm_new_session(&mut s, &mut tx);
-        assert_eq!(s.sessions.len(), before + 1);
         assert!(s.lane_board.new_session_prompt.is_none());
+        assert_eq!(s.sessions.len(), before);
         let pending = s
             .lane_board
             .pending_new_session_action
             .take()
             .expect("deferred new-session assignment");
+        apply_pending_new_session(&mut s, &mut tx, pending);
+        assert_eq!(s.sessions.len(), before + 1);
         let active = s.sessions.active().expect("active session");
         assert_eq!(active.title, "feature-from-unassigned");
         assert_eq!(active.lanes.len(), 1);
@@ -3985,7 +3989,6 @@ mod tests {
             s.status
                 .contains("Started session \"feature-from-unassigned\"")
         );
-        apply_pending_new_session(&mut s, pending);
         assert!(s.status.contains("src/feature.rs"));
     }
 
