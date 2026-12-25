@@ -1951,7 +1951,23 @@ fn render_commit_rail(s: &State, lane_index: usize, lane_title: &str) -> El {
                 .h(COMMIT_RAIL_HEIGHT - 8.0)
                 .fill(p.accent_subtle),
         );
-    let mut rows = col()
+    if count == 0 {
+        return row()
+            .key(format!("lane-commit-rail-{lane_index}"))
+            .role("list")
+            .label(format!("Commit rail for lane {lane_title}"))
+            .w_full()
+            .h(COMMIT_RAIL_HEIGHT)
+            .gap(space::S1)
+            .child(vertical_line)
+            .child(
+                text("No commits yet")
+                    .key(format!("lane-commit-empty-{lane_index}"))
+                    .font(type_::MONO_CAPTION)
+                    .color(p.text_secondary),
+            );
+    }
+    let rows = col()
         .key(format!("lane-commit-viewport-{lane_index}"))
         .h(COMMIT_RAIL_HEIGHT)
         .grow(1.0)
@@ -1988,14 +2004,6 @@ fn render_commit_rail(s: &State, lane_index: usize, lane_title: &str) -> El {
                     move |s: &State, i| render_commit_row(s, lane_index, i),
                 ),
         );
-    if count == 0 {
-        rows = rows.child(
-            text("No commits yet")
-                .key(format!("lane-commit-empty-{lane_index}"))
-                .font(type_::MONO_CAPTION)
-                .color(p.text_secondary),
-        );
-    }
     row()
         .key(format!("lane-commit-rail-{lane_index}"))
         .role("list")
