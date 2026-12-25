@@ -38,7 +38,7 @@ fn exec(rt: &mut Runtime<State>, command: &str) {
 fn subjects(repo: &GitRepo) -> Vec<String> {
     repo.git(["log", "--format=%s"])
         .expect("log")
-        .stdout_utf8()
+        .stdout
         .lines()
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -47,14 +47,12 @@ fn subjects(repo: &GitRepo) -> Vec<String> {
 }
 
 fn commit_tree(repo: &GitRepo) -> String {
-    repo.git(["ls-tree", "-r", "HEAD"])
-        .expect("ls-tree")
-        .stdout_utf8()
+    repo.git(["ls-tree", "-r", "HEAD"]).expect("ls-tree").stdout
 }
 
 /// Snapshot of every tracked/working-tree file, regardless of committed vs uncommitted status.
 fn content(repo: &GitRepo) -> BTreeMap<String, String> {
-    let listed = repo.git(["ls-files"]).expect("ls-files").stdout_utf8();
+    let listed = repo.git(["ls-files"]).expect("ls-files").stdout;
     let mut out = BTreeMap::new();
     for path in listed.lines().map(str::trim).filter(|s| !s.is_empty()) {
         let bytes = std::fs::read(repo.path().join(path)).unwrap_or_default();
@@ -311,7 +309,7 @@ fn uncommit_file_undo_commit_and_split_preserve_content() {
     assert_eq!(
         repo.git(["show", "HEAD:a.txt"])
             .expect("show committed a.txt")
-            .stdout_utf8()
+            .stdout
             .trim(),
         "a2",
         "other file changes stay committed"
@@ -320,7 +318,7 @@ fn uncommit_file_undo_commit_and_split_preserve_content() {
         !repo
             .git(["status", "--porcelain", "--", "b.txt"])
             .expect("status")
-            .stdout_utf8()
+            .stdout
             .trim()
             .is_empty(),
         "uncommitted b.txt remains in working tree"

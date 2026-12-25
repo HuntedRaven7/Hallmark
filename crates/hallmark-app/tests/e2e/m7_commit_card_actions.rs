@@ -30,9 +30,7 @@ fn card_repo_fixture(fixture: &GitFixture, name: &str) -> GitRepo {
 }
 
 fn tree(repo: &GitRepo) -> String {
-    repo.git(["ls-tree", "-r", "HEAD"])
-        .expect("ls-tree")
-        .stdout_utf8()
+    repo.git(["ls-tree", "-r", "HEAD"]).expect("ls-tree").stdout
 }
 
 #[test]
