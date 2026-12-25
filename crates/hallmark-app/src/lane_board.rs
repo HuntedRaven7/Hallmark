@@ -10,21 +10,34 @@
 //! The optional lane board pane (`mod+alt+l`) renders unassigned rows, lane cards, commit cards
 //! and drag handles through [`crate::a11y`] so every interactive element has a role, a label,
 //! keyboard focusability, a visible focus ring and a named keyboard alternative to its drag.
+//!
+//! Issue #118 completes the lane cards: a capability-gated header (name, kind icon, ahead/behind,
+//! unpushed count, PR link/badge, CI status and per-lane risk summary), a vertical commit rail
+//! with oldest/newest ordering and expandable changed files, a "Start a commit..." staged drop
+//! zone accepting `FileDrag` / `HunkDrag` from Unassigned, and Push / Create PR / View PR controls
+//! in [`CommandRegistry`](crate::command::CommandRegistry).
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use hallmark_core::{CapabilitySet, ForgeCapabilities, ForgeCapability, VcsCapabilities};
 use serde::{Deserialize, Serialize};
 
 use crate::State;
 use crate::a11y;
 use crate::changes;
 use crate::command::Command;
-use crate::session::{self, SessionLane};
-use crate::shell::RailPanel;
+use crate::pre_push::PushDecisionKind;
+use crate::session::{
+    self, Session, SessionCapabilities, SessionKind, SessionLane, session_capabilities,
+};
+use crate::shell::{self, RailPanel};
+use crate::tabs;
+use crate::theme::PaintTokens;
 use rune::tok::{space, type_};
 use rune::{
-    Chord, ChordKey, ChordMod, Cx, DragPayload, El, GrowthSpec, ScrollSpec, Tx, col, row, text,
+    Chord, ChordKey, ChordMod, Color, Cx, DragPayload, El, GrowthSpec, ScrollSpec, Tx, col, el,
+    row, text,
 };
 
 const fn mod_key(key: ChordKey) -> Chord {
@@ -55,6 +68,14 @@ const fn alt_shift_key(key: ChordKey) -> Chord {
 pub const MAX_COMMIT_CARDS: usize = 3;
 /// Number of plain-language entries in the operations timeline.
 pub const TIMELINE_ENTRY_COUNT: usize = 7;
+/// Height of one lane card, including header, staged drop zone and bounded commit rail.
+pub const LANE_CARD_HEIGHT: f32 = 300.0;
+/// Height of the bounded commit rail viewport inside one lane card.
+pub const COMMIT_RAIL_HEIGHT: f32 = 134.0;
+/// Estimated height of one commit row in the virtualized commit rail.
+pub const COMMIT_ROW_HEIGHT: f32 = 24.0;
+/// Maximum changed files shown under an expanded commit card.
+pub const MAX_EXPANDED_FILES: usize = 8;
 
 /// Column currently focused on the lane board.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +118,28 @@ impl SplitAxis {
     }
 }
 
+/// Order of commits on a lane's vertical commit rail (#118).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommitOrder {
+    /// Oldest commit at the top, newest at the bottom (default).
+    #[default]
+    OldestFirst,
+    /// Newest commit at the top, oldest at the bottom.
+    NewestFirst,
+}
+
+impl CommitOrder {
+    /// Human label for status messages and accessibility text.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::OldestFirst => "oldest to newest",
+            Self::NewestFirst => "newest to oldest",
+        }
+    }
+}
+
 /// Serde-safe keyboard navigation state for the M7 lane board.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -113,6 +156,14 @@ pub struct LaneBoardState {
     pub applied_lanes: BTreeSet<String>,
     /// Id of the last command that stood in for a drag gesture.
     pub last_keyboard_alternative: Option<String>,
+    /// Commit rail order shared by all lane cards (#118).
+    pub commit_order: CommitOrder,
+    /// `short_id` of the commit whose changed files are expanded (#118).
+    pub expanded_commit: Option<String>,
+    /// Lane-scoped staged paths dropped into "Start a commit..." zones (#118).
+    pub staged: BTreeMap<String, Vec<String>>,
+    /// Lane selected for the next `lane.start_commit` command.
+    pub commit_lane: Option<String>,
 }
 
 /// Typed drag payload for a file/hunk/line moved from the Unassigned column.
@@ -120,6 +171,32 @@ pub struct LaneBoardState {
 pub struct FileDrag {
     pub path: String,
     pub lane_id: Option<String>,
+}
+
+/// Typed drag payload for an individual hunk dragged from the Unassigned column (#118).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HunkDrag {
+    pub path: String,
+    pub hunk_index: usize,
+}
+
+/// Presentation of one lane card header derived purely from `State` (#118).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LaneHeaderInfo {
+    pub name: String,
+    pub kind_icon: &'static str,
+    pub kind_label: &'static str,
+    pub ahead: u64,
+    pub behind: u64,
+    pub unpushed: usize,
+    pub pr_number: Option<u64>,
+    pub pr_badge: String,
+    pub ci_status: &'static str,
+    pub risk_count: usize,
+    pub risk_summary: String,
+    pub push_enabled: bool,
+    pub create_pr_enabled: bool,
+    pub view_pr_enabled: bool,
 }
 
 /// Typed drag payload for reordering lanes between or within stacks.
@@ -231,6 +308,48 @@ pub fn commands() -> Vec<Command> {
             category: "Lane",
             chord: mod_alt_key(ChordKey::Char('g')),
             run: push_lane,
+        },
+        Command {
+            id: "lane.create_pr",
+            title: "Create PR for focused lane",
+            category: "Lane",
+            chord: mod_alt_shift_key(ChordKey::Char('p')),
+            run: create_pr,
+        },
+        Command {
+            id: "lane.view_pr",
+            title: "View PR for focused lane",
+            category: "Lane",
+            chord: mod_alt_shift_key(ChordKey::Char('r')),
+            run: view_pr,
+        },
+        Command {
+            id: "lane.toggle_order",
+            title: "Toggle commit rail order",
+            category: "Lane",
+            chord: mod_alt_shift_key(ChordKey::Char('o')),
+            run: toggle_order,
+        },
+        Command {
+            id: "lane.toggle_files",
+            title: "Toggle changed files on selected commit",
+            category: "Lane",
+            chord: mod_alt_shift_key(ChordKey::Char('f')),
+            run: toggle_files,
+        },
+        Command {
+            id: "commit.submit",
+            title: "Commit staged lane changes",
+            category: "Commit",
+            chord: mod_alt_shift_key(ChordKey::Char('t')),
+            run: crate::commit::submit,
+        },
+        Command {
+            id: "commit.cancel",
+            title: "Cancel commit editor",
+            category: "Commit",
+            chord: mod_alt_shift_key(ChordKey::Escape),
+            run: crate::commit::cancel,
         },
         Command {
             id: "lane.next_card",
@@ -456,6 +575,188 @@ fn active_lane_id(s: &State) -> Option<String> {
     session.active_lane().map(|lane| lane.id.clone())
 }
 
+fn active_session(s: &State) -> Option<&Session> {
+    s.sessions.active_id().and_then(|id| s.sessions.find(id))
+}
+
+/// Effective VCS + forge capability flags for `session`.
+///
+/// VCS flags come from the active repository profile (Git or jj); forge flags come from the
+/// session's own tab capability set when populated, otherwise from its forge profile. Both are
+/// explicit — no UI action infers support from a provider name alone.
+#[must_use]
+pub fn effective_capabilities(s: &State, session: &Session) -> CapabilitySet {
+    let vcs = s
+        .changes
+        .capabilities
+        .map_or_else(VcsCapabilities::git, |caps| caps.vcs);
+    let forge = s
+        .tabs
+        .states
+        .get(&session.id)
+        .filter(|tab| !tab.capabilities.forge.enabled().is_empty())
+        .map_or_else(
+            || match session.forge {
+                Some(hallmark_core::ForgeKind::GitHub) => ForgeCapabilities::github(),
+                Some(hallmark_core::ForgeKind::GitLab) => ForgeCapabilities::gitlab(),
+                Some(hallmark_core::ForgeKind::Forgejo) => ForgeCapabilities::forgejo(),
+                Some(hallmark_core::ForgeKind::Gitea) => ForgeCapabilities::gitea(),
+                None => ForgeCapabilities::none(),
+            },
+            |tab| tab.capabilities.forge,
+        );
+    CapabilitySet { vcs, forge }
+}
+
+/// Capability gate for the active session's lane actions.
+#[must_use]
+pub fn active_capabilities(s: &State) -> SessionCapabilities {
+    active_session(s).map_or_else(SessionCapabilities::default, |session| {
+        session_capabilities(session, effective_capabilities(s, session))
+    })
+}
+
+/// Commits of the active session ordered according to [`LaneBoardState::commit_order`].
+#[must_use]
+pub fn ordered_commits(s: &State) -> Vec<&hallmark_git::rebase_ops::CommitInfo> {
+    if s.lane_board.commit_order == CommitOrder::NewestFirst {
+        s.reorder.commits.iter().collect()
+    } else {
+        s.reorder.commits.iter().rev().collect()
+    }
+}
+
+/// Changed file paths displayed when a commit card is expanded (#118).
+///
+/// Derived from precomputed repository state (outgoing diff first, then staged diff/entries) so
+/// no repository I/O ever happens in a frame.
+#[must_use]
+pub fn commit_changed_files(s: &State, _short_id: &str) -> Vec<String> {
+    let mut paths = BTreeSet::new();
+    for file in &s.pre_push.diff.files {
+        if paths.insert(file.path.clone()) && paths.len() >= MAX_EXPANDED_FILES {
+            break;
+        }
+    }
+    for file in &s.changes.staged_diff.files {
+        if paths.insert(file.path.clone()) && paths.len() >= MAX_EXPANDED_FILES {
+            break;
+        }
+    }
+    for entry in &s.changes.entries {
+        if entry.section == changes::ChangeSection::Staged
+            && paths.insert(entry.path.clone())
+            && paths.len() >= MAX_EXPANDED_FILES
+        {
+            break;
+        }
+    }
+    paths.into_iter().collect()
+}
+
+/// Header information for the active session's lane cards (#118).
+#[must_use]
+pub fn lane_header_info(s: &State, session: &Session) -> LaneHeaderInfo {
+    let caps = effective_capabilities(s, session);
+    let sc = session_capabilities(session, caps);
+    let b = &session.badges;
+    let tab = s.tabs.states.get(&session.id);
+    let pr_number = session.pr_number.or_else(|| {
+        session
+            .lanes
+            .first()
+            .and_then(|lane| lane.id.strip_prefix("pr/"))
+            .and_then(|n| n.parse::<u64>().ok())
+    });
+    let ci_status = if !caps.supports_forge(ForgeCapability::CiStatus) {
+        "CI n/a"
+    } else if let Some(ci) = tab.and_then(|tab| tab.ci.as_ref()) {
+        if ci.failed > 0 {
+            "CI failing"
+        } else if ci.running > 0 {
+            "CI running"
+        } else if ci.total > 0 {
+            "CI passing"
+        } else {
+            "CI none"
+        }
+    } else if b.ci_failed {
+        "CI failing"
+    } else if b.ci_running {
+        "CI running"
+    } else if session.kind == SessionKind::PullRequest {
+        "CI passing"
+    } else {
+        "CI none"
+    };
+    let risk_count = tab.map_or(0, |tab| tab.risk_flags) + usize::from(b.conflicted);
+    let risk_summary = if b.conflicted {
+        format!("{risk_count} risk(s), conflicted")
+    } else {
+        format!("{risk_count} risk(s)")
+    };
+    let unpushed = if s.reorder.commits.is_empty() {
+        b.ahead as usize
+    } else {
+        s.reorder.commits.iter().filter(|c| !c.published).count()
+    };
+    let pr_gate = caps.supports_forge(ForgeCapability::PullRequests);
+    let editable = session.kind != SessionKind::PullRequest || session.pr_checkout_approved;
+    let create_pr_enabled = editable
+        && sc.push
+        && pr_gate
+        && pr_number.is_none()
+        && session.kind != SessionKind::PullRequest;
+    let push_blocked = matches!(s.pre_push.push_decision().kind, PushDecisionKind::Blocked);
+    LaneHeaderInfo {
+        name: session.title.clone(),
+        kind_icon: tabs::kind_icon(session.kind),
+        kind_label: session.kind.label(),
+        ahead: b.ahead,
+        behind: b.behind,
+        unpushed,
+        pr_number,
+        pr_badge: pr_number.map_or_else(|| "no PR".to_owned(), |n| format!("#{n}")),
+        ci_status,
+        risk_count,
+        risk_summary,
+        push_enabled: sc.push && !push_blocked,
+        create_pr_enabled,
+        view_pr_enabled: pr_number.is_some() && pr_gate,
+    }
+}
+
+fn active_header_info(s: &State) -> LaneHeaderInfo {
+    active_session(s).map_or_else(
+        || LaneHeaderInfo {
+            name: "main".to_owned(),
+            kind_icon: tabs::kind_icon(SessionKind::BranchLane),
+            kind_label: SessionKind::BranchLane.label(),
+            ahead: 0,
+            behind: 0,
+            unpushed: 0,
+            pr_number: None,
+            pr_badge: "no PR".to_owned(),
+            ci_status: "CI n/a",
+            risk_count: 0,
+            risk_summary: "0 risk(s)".to_owned(),
+            push_enabled: false,
+            create_pr_enabled: false,
+            view_pr_enabled: false,
+        },
+        |session| lane_header_info(s, session),
+    )
+}
+
+fn ci_color(status: &str, p: &PaintTokens) -> Color {
+    match status {
+        "CI failing" => p.ci_failure,
+        "CI running" => p.ci_running,
+        "CI passing" => p.ci_success,
+        _ => p.text_secondary,
+    }
+}
+
 fn focus_board(s: &mut State, _tx: &mut Tx) {
     s.rail_panel = Some(RailPanel::LaneBoard);
     s.status_pinned = false;
@@ -567,35 +868,116 @@ fn unapply_lane(s: &mut State, _tx: &mut Tx) {
     s.set_status(format!("Unapplied lane {lane} from workspace"));
 }
 
-fn start_commit(s: &mut State, _tx: &mut Tx) {
+fn start_commit(s: &mut State, tx: &mut Tx) {
     s.lane_board.selected_card = 0;
+    let lane_id = s
+        .lane_board
+        .commit_lane
+        .take()
+        .or_else(|| active_lane_id(s))
+        .unwrap_or_else(|| "main".to_owned());
+    let title = active_session(s)
+        .and_then(|session| session.lanes.iter().find(|lane| lane.id == lane_id))
+        .map_or_else(
+            || active_lane(s).unwrap_or_else(|| "main".to_owned()),
+            |lane| lane.title.clone(),
+        );
+    crate::commit::open_for_lane(s, &lane_id, &title);
+    tx.focus("commit-editor-message", true);
+}
+
+fn push_lane(s: &mut State, tx: &mut Tx) {
     let lane = active_lane(s).unwrap_or_else(|| "main".to_owned());
+    let caps = active_capabilities(s);
+    if !caps.push {
+        s.set_status(format!("Push blocked: lane {lane} lacks Push capability"));
+        return;
+    }
+    crate::pre_push::push(s, tx);
+}
+
+fn create_pr(s: &mut State, _tx: &mut Tx) {
+    let lane = active_lane(s).unwrap_or_else(|| "main".to_owned());
+    let info = active_header_info(s);
+    if !info.create_pr_enabled {
+        s.set_status(format!(
+            "Create PR unavailable for lane {lane}: capability or approval gate not satisfied"
+        ));
+        return;
+    }
     s.set_status(format!(
-        "Start commit in lane {lane}: assign changes with mod+alt+enter"
+        "Create PR for lane {lane}: push the branch first, then open a pull request for {}",
+        active_session(s)
+            .and_then(|session| session.target_branch.clone())
+            .unwrap_or_else(|| "main".to_owned())
     ));
 }
 
-fn push_lane(s: &mut State, _tx: &mut Tx) {
-    let lane = active_lane(s).unwrap_or_else(|| "main".to_owned());
+fn view_pr(s: &mut State, _tx: &mut Tx) {
+    let info = active_header_info(s);
+    if !info.view_pr_enabled {
+        s.set_status("View PR unavailable: no linked pull request or forge capability");
+        return;
+    }
+    let pr = info.pr_badge.clone();
+    s.set_status(format!("View PR {pr} for lane {}", info.name));
+}
+
+fn toggle_order(s: &mut State, _tx: &mut Tx) {
+    s.lane_board.commit_order = match s.lane_board.commit_order {
+        CommitOrder::OldestFirst => CommitOrder::NewestFirst,
+        CommitOrder::NewestFirst => CommitOrder::OldestFirst,
+    };
     s.set_status(format!(
-        "Push lane {lane}: pre-push review and verification required"
+        "Commit rail order: {}",
+        s.lane_board.commit_order.label()
     ));
+}
+
+fn toggle_files(s: &mut State, _tx: &mut Tx) {
+    let Some(commit) = ordered_commits(s)
+        .get(
+            s.lane_board
+                .selected_card
+                .min(ordered_commits(s).len().saturating_sub(1)),
+        )
+        .map(|commit| commit.short_id.clone())
+    else {
+        s.set_status("Toggle changed files: no commit selected");
+        return;
+    };
+    if s.lane_board.expanded_commit.as_deref() == Some(commit.as_str()) {
+        s.lane_board.expanded_commit = None;
+        s.set_status(format!("Collapsed changed files for {commit}"));
+    } else {
+        s.lane_board.expanded_commit = Some(commit.clone());
+        let files = commit_changed_files(s, &commit);
+        s.set_status(format!(
+            "Changed files for {commit}: {}",
+            if files.is_empty() {
+                "none recorded".to_owned()
+            } else {
+                files.join(", ")
+            }
+        ));
+    }
 }
 
 fn select_card_delta(s: &mut State, delta: isize) {
-    let len = s.reorder.commits.len();
+    let commits = ordered_commits(s);
+    let len = commits.len();
     if len == 0 {
         s.set_status("No commit cards available");
         return;
     }
     let current = s.lane_board.selected_card.min(len - 1) as isize;
     let next = (current + delta).rem_euclid(len as isize) as usize;
+    let (short_id, subject) = {
+        let commit = commits[next];
+        (commit.short_id.clone(), commit.subject.clone())
+    };
     s.lane_board.selected_card = next;
-    let commit = &s.reorder.commits[next];
-    s.set_status(format!(
-        "Commit card: {} {}",
-        commit.short_id, commit.subject
-    ));
+    s.set_status(format!("Commit card: {short_id} {subject}"));
 }
 
 fn next_card(s: &mut State, _tx: &mut Tx) {
@@ -642,6 +1024,12 @@ fn assign_to_lane(s: &mut State, tx: &mut Tx) {
         return;
     };
     changes::stage_file(s, tx);
+    if let Some(lane_id) = active_lane_id(s) {
+        let staged = s.lane_board.staged.entry(lane_id).or_default();
+        if !staged.contains(&path) {
+            staged.push(path.clone());
+        }
+    }
     let message = format!("Assigned {path} to lane {lane} (keyboard alternative to drag)");
     s.lane_board.last_keyboard_alternative = Some("assignment.to_lane".to_owned());
     s.pending_status = Some(message.clone());
@@ -984,7 +1372,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                         .virtual_overscan(0.5, 2.0)
                         .virtual_rows(
                             lanes.len(),
-                            168.0,
+                            LANE_CARD_HEIGHT,
                             |s: &State, i| {
                                 let title = s
                                     .sessions
@@ -1073,6 +1461,15 @@ fn render_unassigned_row(s: &State, i: usize) -> El {
         return row().h(26.0).w_full();
     };
     let selected = s.lane_board.selected_unassigned == i;
+    let path = entry.path.clone();
+    let hunk_index = s
+        .changes
+        .unstaged_diff
+        .files
+        .iter()
+        .chain(s.changes.staged_diff.files.iter())
+        .find(|file| file.path == path)
+        .map_or(0, |file| file.hunks.len().saturating_sub(1));
     let handle = a11y::drag_handle(
         text("::")
             .key(format!("assignment-drag-handle-{i}"))
@@ -1090,6 +1487,22 @@ fn render_unassigned_row(s: &State, i: usize) -> El {
         "mod+alt+enter to assign to lane",
         &p,
     );
+    let hunk_path = entry.path.clone();
+    let hunk_handle = a11y::drag_handle(
+        text("::")
+            .key(format!("hunk-drag-handle-{i}"))
+            .font(type_::MONO_CAPTION)
+            .color(p.secondary_accent)
+            .on_drag_payload(move |_st: &State| {
+                Some(DragPayload::new(HunkDrag {
+                    path: hunk_path.clone(),
+                    hunk_index,
+                }))
+            }),
+        &format!("hunk {hunk_index} of {}", entry.path),
+        "alt+h to stage hunk",
+        &p,
+    );
     let row_el = a11y::interactive(
         row()
             .key(format!("assignment-row-{i}"))
@@ -1103,7 +1516,7 @@ fn render_unassigned_row(s: &State, i: usize) -> El {
             .fill(if selected {
                 p.accent_selection_bg
             } else {
-                rune::Color::TRANSPARENT
+                Color::TRANSPARENT
             })
             .border(
                 1.0,
@@ -1151,23 +1564,61 @@ fn render_unassigned_row(s: &State, i: usize) -> El {
         .items_center()
         .child(handle)
         .child(row_el)
-        .accepts_payload(|_: &State, payload: &DragPayload| payload.is::<FileDrag>())
+        .child(hunk_handle)
+        .accepts_payload(|_: &State, payload: &DragPayload| {
+            payload.is::<FileDrag>() || payload.is::<HunkDrag>()
+        })
+}
+
+fn lane_action_button(
+    key: String,
+    label: &'static str,
+    command: &'static str,
+    lane_id: String,
+    enabled: bool,
+    width: f32,
+    p: &PaintTokens,
+) -> El {
+    let accessible = format!("{label} ({command})");
+    a11y::interactive(
+        row()
+            .key(key)
+            .h(20.0)
+            .w(width)
+            .px(space::S1)
+            .gap(space::S1)
+            .items_center()
+            .radius(p.radius_sm)
+            .fill(if enabled { p.control } else { p.bg })
+            .border(1.0, if enabled { p.card_border } else { p.separator })
+            .child(
+                text(label)
+                    .font(type_::MONO_CAPTION)
+                    .color(if enabled { p.text } else { p.text_disabled })
+                    .truncate_fade(),
+            )
+            .on_press(move |st: &mut State, tx: &mut Tx| {
+                st.lane_board.commit_lane = Some(lane_id.clone());
+                shell::execute(st, tx, command);
+            }),
+        "button",
+        accessible,
+        p,
+    )
 }
 
 fn render_lane(s: &State, i: usize) -> El {
     let p = s.theme.paint();
-    let lane = s
-        .sessions
-        .active_id()
-        .and_then(|id| s.sessions.find(id))
-        .and_then(|session| session.lanes.get(i));
+    let session = active_session(s);
+    let lane = session.and_then(|session| session.lanes.get(i));
     let lane_id = lane.map_or_else(|| "main".to_owned(), |lane| lane.id.clone());
     let title = lane.map_or_else(|| "main".to_owned(), |lane| lane.title.clone());
-    let selected = s
-        .sessions
-        .active_id()
-        .and_then(|id| s.sessions.find(id))
-        .is_some_and(|session| session.selected_lane == i);
+    let info = session.map_or_else(
+        || active_header_info(s),
+        |session| lane_header_info(s, session),
+    );
+    let selected = session.is_some_and(|session| session.selected_lane == i);
+    let drag_lane_id = lane_id.clone();
     let handle = a11y::drag_handle(
         text("::")
             .key(format!("lane-drag-handle-{i}"))
@@ -1175,7 +1626,7 @@ fn render_lane(s: &State, i: usize) -> El {
             .color(p.accent)
             .on_drag_payload(move |_st: &State| {
                 Some(DragPayload::new(LaneDrag {
-                    lane_id: lane_id.clone(),
+                    lane_id: drag_lane_id.clone(),
                     from: i,
                 }))
             }),
@@ -1183,13 +1634,263 @@ fn render_lane(s: &State, i: usize) -> El {
         "mod+alt+left / mod+alt+right to reorder, alt+left / alt+right to switch",
         &p,
     );
+    let header = col()
+        .key(format!("lane-header-{i}"))
+        .w_full()
+        .gap(space::S1)
+        .child(
+            row()
+                .key(format!("lane-title-row-{i}"))
+                .h(22.0)
+                .w_full()
+                .gap(space::S1)
+                .items_center()
+                .child(handle)
+                .child(
+                    text(info.kind_icon)
+                        .key(format!("lane-kind-icon-{i}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(p.accent),
+                )
+                .child(
+                    text(title.as_str())
+                        .key(format!("lane-title-{i}"))
+                        .font(type_::LABEL)
+                        .color(p.text)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate_fade(),
+                )
+                .child(
+                    text(format!("^{}v{}", info.ahead, info.behind))
+                        .key(format!("lane-ahead-behind-{i}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text_secondary),
+                )
+                .child(
+                    text(format!("{} unpushed", info.unpushed))
+                        .key(format!("lane-unpushed-{i}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(if info.unpushed > 0 {
+                            p.accent
+                        } else {
+                            p.text_secondary
+                        }),
+                ),
+        )
+        .child(
+            row()
+                .key(format!("lane-status-row-{i}"))
+                .h(18.0)
+                .w_full()
+                .gap(space::S2)
+                .items_center()
+                .child(
+                    text(info.pr_badge.as_str())
+                        .key(format!("lane-pr-badge-{i}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(if info.pr_number.is_some() {
+                            p.accent
+                        } else {
+                            p.text_secondary
+                        })
+                        .truncate_fade(),
+                )
+                .child(
+                    text(info.ci_status)
+                        .key(format!("lane-ci-{i}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(ci_color(info.ci_status, &p))
+                        .truncate_fade(),
+                )
+                .child(
+                    text(info.risk_summary.as_str())
+                        .key(format!("lane-risk-{i}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(if info.risk_count > 0 {
+                            p.risk_high
+                        } else {
+                            p.text_secondary
+                        })
+                        .truncate_fade(),
+                )
+                .child(
+                    text(s.lane_board.commit_order.label())
+                        .key(format!("lane-order-{i}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text_secondary)
+                        .truncate_fade(),
+                ),
+        )
+        .child(
+            row()
+                .key(format!("lane-actions-{i}"))
+                .h(22.0)
+                .w_full()
+                .gap(space::S1)
+                .items_center()
+                .child(lane_action_button(
+                    format!("lane-push-{i}"),
+                    "Push",
+                    "lane.push",
+                    lane_id.clone(),
+                    info.push_enabled,
+                    44.0,
+                    &p,
+                ))
+                .child(lane_action_button(
+                    format!("lane-create-pr-{i}"),
+                    "Create PR",
+                    "lane.create_pr",
+                    lane_id.clone(),
+                    info.create_pr_enabled,
+                    64.0,
+                    &p,
+                ))
+                .child(lane_action_button(
+                    format!("lane-view-pr-{i}"),
+                    "View PR",
+                    "lane.view_pr",
+                    lane_id.clone(),
+                    info.view_pr_enabled,
+                    54.0,
+                    &p,
+                ))
+                .child(lane_action_button(
+                    format!("lane-toggle-order-{i}"),
+                    "Order",
+                    "lane.toggle_order",
+                    lane_id.clone(),
+                    true,
+                    48.0,
+                    &p,
+                ))
+                .child(lane_action_button(
+                    format!("lane-toggle-files-{i}"),
+                    "Files",
+                    "lane.toggle_files",
+                    lane_id.clone(),
+                    !s.reorder.commits.is_empty(),
+                    44.0,
+                    &p,
+                )),
+        );
+
+    let drop_lane_id = lane_id.clone();
+    let drop_title = title.clone();
+    let drop_zone = a11y::interactive(
+        row()
+            .key(format!("lane-drop-zone-{i}"))
+            .h(26.0)
+            .w_full()
+            .px(space::S2)
+            .gap(space::S2)
+            .items_center()
+            .radius(p.radius_sm)
+            .fill(p.control)
+            .border(1.0, p.card_border)
+            .child(
+                text("Start a commit...")
+                    .font(type_::MONO_CAPTION)
+                    .color(p.header_text_secondary),
+            )
+            .accepts_payload(|_: &State, payload: &DragPayload| {
+                payload.is::<FileDrag>()
+                    || payload.is::<HunkDrag>()
+                    || payload.is::<LaneDrag>()
+                    || payload.is::<CommitCardDrag>()
+            })
+            .on_payload_drop_as({
+                let lane_id = drop_lane_id.clone();
+                let title = drop_title.clone();
+                move |st: &mut State, drag: &FileDrag, _pt, _tx| {
+                    stage_dropped_path(st, &lane_id, &title, drag.path.clone());
+                }
+            })
+            .on_payload_drop_as({
+                let lane_id = drop_lane_id.clone();
+                let title = drop_title.clone();
+                move |st: &mut State, drag: &HunkDrag, _pt, _tx| {
+                    stage_dropped_path(
+                        st,
+                        &lane_id,
+                        &title,
+                        format!("{} hunk {}", drag.path, drag.hunk_index + 1),
+                    );
+                }
+            })
+            .on_payload_drop_as({
+                let title = drop_title.clone();
+                move |st: &mut State, drag: &LaneDrag, _pt, _tx| {
+                    st.set_status(format!("Dropped lane {} onto {title}", drag.lane_id));
+                }
+            })
+            .on_payload_drop_as({
+                let title = drop_title.clone();
+                move |st: &mut State, drag: &CommitCardDrag, _pt, _tx| {
+                    st.set_status(format!("Dropped commit {} into {title}", drag.short_id));
+                }
+            })
+            .on_press({
+                let lane_id = drop_lane_id.clone();
+                move |st: &mut State, tx: &mut Tx| {
+                    st.lane_board.commit_lane = Some(lane_id.clone());
+                    shell::execute(st, tx, "lane.start_commit");
+                }
+            }),
+        "button",
+        format!(
+            "Start a commit... in lane {title}; keyboard alternative: mod+alt+enter to assign, mod+alt+c to start commit"
+        ),
+        &p,
+    );
+
+    let staged = s
+        .lane_board
+        .staged
+        .get(&lane_id)
+        .cloned()
+        .unwrap_or_default();
+    let staged_row = row()
+        .key(format!("lane-staged-{i}"))
+        .h(22.0)
+        .w_full()
+        .gap(space::S1)
+        .items_center()
+        .child(
+            text(if staged.is_empty() {
+                "Drop files or hunks here".to_owned()
+            } else {
+                format!("Staged ({}): {}", staged.len(), staged.join(", "))
+            })
+            .key(format!("lane-staged-summary-{i}"))
+            .font(type_::MONO_CAPTION)
+            .color(if staged.is_empty() {
+                p.text_secondary
+            } else {
+                p.text
+            })
+            .grow(1.0)
+            .min_w(0.0)
+            .truncate_fade(),
+        )
+        .child(lane_action_button(
+            format!("lane-start-commit-{i}"),
+            "Start a commit",
+            "lane.start_commit",
+            lane_id.clone(),
+            active_capabilities(s).commit,
+            104.0,
+            &p,
+        ));
+
     a11y::interactive(
         col()
             .key(format!("lane-card-{i}"))
-            .h(160.0)
+            .h(LANE_CARD_HEIGHT)
             .w_full()
             .padding(space::S2)
-            .gap(space::S2)
+            .gap(space::S1)
             .radius(p.radius_md)
             .fill(if selected { p.card_hover } else { p.card })
             .border(
@@ -1200,66 +1901,9 @@ fn render_lane(s: &State, i: usize) -> El {
                     p.card_border
                 },
             )
-            .child(
-                row()
-                    .key(format!("lane-header-{i}"))
-                    .h(22.0)
-                    .w_full()
-                    .gap(space::S2)
-                    .items_center()
-                    .child(handle)
-                    .child(
-                        text(title.as_str())
-                            .font(type_::LABEL)
-                            .color(p.text)
-                            .truncate_fade(),
-                    ),
-            )
-            .child(
-                a11y::interactive(
-                    row()
-                        .key(format!("lane-drop-zone-{i}"))
-                        .h(24.0)
-                        .w_full()
-                        .px(space::S2)
-                        .gap(space::S2)
-                        .items_center()
-                        .radius(p.radius_sm)
-                        .fill(p.control)
-                        .border(1.0, p.card_border)
-                        .child(
-                            text("Start a commit...")
-                                .font(type_::MONO_CAPTION)
-                                .color(p.header_text_secondary),
-                        )
-                        .accepts_payload(|_: &State, payload: &DragPayload| {
-                            payload.is::<FileDrag>()
-                                || payload.is::<LaneDrag>()
-                                || payload.is::<CommitCardDrag>()
-                        })
-                        .on_payload_drop_as({
-                            let drop_title = title.clone();
-                            move |st: &mut State, drag: &FileDrag, _pt, _tx| {
-                                st.set_status(format!(
-                                    "Dropped {} into lane {drop_title}",
-                                    drag.path
-                                ));
-                            }
-                        })
-                        .on_press({
-                            let press_title = title.clone();
-                            move |st: &mut State, _tx: &mut Tx| {
-                                st.lane_board.selected_card = 0;
-                                st.set_status(format!("Start commit in lane {press_title}"));
-                            }
-                        }),
-                    "button",
-                    format!(
-                        "Start a commit... in lane {title}; keyboard alternative: mod+alt+enter to assign, mod+alt+c to start commit"
-                    ),
-                    &p,
-                ),
-            )
+            .child(header)
+            .child(drop_zone)
+            .child(staged_row)
             .child(render_commit_rail(s, i, &title)),
         "group",
         format!(
@@ -1269,100 +1913,256 @@ fn render_lane(s: &State, i: usize) -> El {
     )
 }
 
+/// Adds a file or hunk dropped from Unassigned into a lane's staged commit zone (#118).
+fn stage_dropped_path(s: &mut State, lane_id: &str, lane_title: &str, path: String) {
+    let caps = active_capabilities(s);
+    if !(caps.stage_files || caps.split) {
+        s.set_status(format!(
+            "Cannot stage into lane {lane_title}: capability denied"
+        ));
+        return;
+    }
+    if let Some(session) = active_session(s)
+        && session.kind == SessionKind::PullRequest
+        && !session.pr_checkout_approved
+    {
+        s.set_status(format!(
+            "Cannot stage into lane {lane_title}: approve PR checkout first"
+        ));
+        return;
+    }
+    let staged = s.lane_board.staged.entry(lane_id.to_owned()).or_default();
+    if !staged.contains(&path) {
+        staged.push(path.clone());
+    }
+    s.set_status(format!("Staged {path} in lane {lane_title} for commit"));
+}
+
 fn render_commit_rail(s: &State, lane_index: usize, lane_title: &str) -> El {
     let p = s.theme.paint();
     let count = s.reorder.commits.len();
-    let visible = count.min(MAX_COMMIT_CARDS);
-    let mut rail = col()
+    let vertical_line = col()
+        .key(format!("lane-commit-rail-line-{lane_index}"))
+        .w(10.0)
+        .h(COMMIT_RAIL_HEIGHT)
+        .items_center()
+        .child(
+            el().key(format!("lane-commit-rail-stroke-{lane_index}"))
+                .w(2.0)
+                .h(COMMIT_RAIL_HEIGHT - 8.0)
+                .fill(p.accent_subtle),
+        );
+    if count == 0 {
+        return row()
+            .key(format!("lane-commit-rail-{lane_index}"))
+            .role("list")
+            .label(format!("Commit rail for lane {lane_title}"))
+            .w_full()
+            .h(COMMIT_RAIL_HEIGHT)
+            .gap(space::S1)
+            .child(vertical_line)
+            .child(
+                text("No commits yet")
+                    .key(format!("lane-commit-empty-{lane_index}"))
+                    .font(type_::MONO_CAPTION)
+                    .color(p.text_secondary),
+            );
+    }
+    let rows = col()
+        .key(format!("lane-commit-viewport-{lane_index}"))
+        .h(COMMIT_RAIL_HEIGHT)
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .child(
+            col()
+                .key(format!("lane-commit-rows-{lane_index}"))
+                .w_full()
+                .growth(GrowthSpec::default())
+                .virtual_overscan(0.5, 2.0)
+                .virtual_rows(
+                    count,
+                    COMMIT_ROW_HEIGHT,
+                    move |s: &State, i| {
+                        let idx = if s.lane_board.commit_order == CommitOrder::NewestFirst {
+                            i
+                        } else {
+                            s.reorder.commits.len().saturating_sub(1 + i)
+                        };
+                        let commit = s
+                            .reorder
+                            .commits
+                            .get(idx)
+                            .map_or_else(|| "empty".to_owned(), |c| c.short_id.clone());
+                        let expanded =
+                            s.lane_board.expanded_commit.as_deref() == Some(commit.as_str());
+                        Cow::Owned(format!(
+                            "commit-row-{lane_index}-{i}-{}",
+                            if expanded { "open" } else { "closed" }
+                        ))
+                    },
+                    move |s: &State, i| render_commit_row(s, lane_index, i),
+                ),
+        );
+    row()
         .key(format!("lane-commit-rail-{lane_index}"))
         .role("list")
         .label(format!("Commit rail for lane {lane_title}"))
         .w_full()
-        .gap(space::S1);
-    for (card_index, commit) in s.reorder.commits.iter().enumerate().take(visible) {
-        let short_id = commit.short_id.clone();
-        let subject = commit.subject.clone();
-        let drag_short_id = short_id.clone();
-        let press_short_id = short_id.clone();
-        let press_subject = subject.clone();
-        let handle = a11y::drag_handle(
-            text("::")
-                .key(format!("commit-drag-handle-{lane_index}-{card_index}"))
-                .font(type_::MONO_CAPTION)
-                .color(p.accent)
-                .on_drag_payload(move |_st: &State| {
-                    Some(DragPayload::new(CommitCardDrag {
-                        short_id: drag_short_id.clone(),
-                    }))
-                }),
-            &format!("commit {short_id} {subject}"),
-            "alt+shift+up / alt+shift+down to reorder, alt+shift+e to absorb",
-            &p,
-        );
-        let button = a11y::interactive(
-            row()
-                .key(format!("commit-card-{lane_index}-{card_index}"))
-                .h(22.0)
-                .grow(1.0)
-                .min_w(0.0)
-                .px(space::S2)
-                .gap(space::S2)
-                .items_center()
-                .radius(p.radius_sm)
-                .fill(rune::Color::TRANSPARENT)
-                .child(
-                    text(short_id.as_str())
-                        .font(type_::MONO_CAPTION)
-                        .color(p.accent),
-                )
-                .child(
-                    text(subject.as_str())
-                        .font(type_::MONO_CAPTION)
-                        .color(p.text)
-                        .truncate_fade(),
-                )
-                .on_press(move |st: &mut State, _tx: &mut Tx| {
-                    st.lane_board.selected_card = card_index;
+        .h(COMMIT_RAIL_HEIGHT)
+        .gap(space::S1)
+        .child(vertical_line)
+        .child(rows)
+}
+
+fn render_commit_row(s: &State, lane_index: usize, card_index: usize) -> El {
+    let p = s.theme.paint();
+    let Some(commit) = ordered_commits(s).get(card_index).cloned() else {
+        return col()
+            .key(format!("commit-row-empty-{lane_index}-{card_index}"))
+            .h(COMMIT_ROW_HEIGHT)
+            .w_full();
+    };
+    let short_id = commit.short_id.clone();
+    let subject = commit.subject.clone();
+    let drag_short_id = short_id.clone();
+    let press_short_id = short_id.clone();
+    let press_subject = subject.clone();
+    let expanded = s.lane_board.expanded_commit.as_deref() == Some(short_id.as_str());
+    let selected = s.lane_board.selected_card == card_index;
+    let handle = a11y::drag_handle(
+        text("::")
+            .key(format!("commit-drag-handle-{lane_index}-{card_index}"))
+            .font(type_::MONO_CAPTION)
+            .color(p.accent)
+            .on_drag_payload(move |_st: &State| {
+                Some(DragPayload::new(CommitCardDrag {
+                    short_id: drag_short_id.clone(),
+                }))
+            }),
+        &format!("commit {short_id} {subject}"),
+        "alt+shift+up / alt+shift+down to reorder, alt+shift+e to absorb",
+        &p,
+    );
+    let button = a11y::interactive(
+        row()
+            .key(format!("commit-card-{lane_index}-{card_index}"))
+            .h(22.0)
+            .grow(1.0)
+            .min_w(0.0)
+            .px(space::S2)
+            .gap(space::S2)
+            .items_center()
+            .radius(p.radius_sm)
+            .fill(if selected {
+                p.accent_selection_bg
+            } else {
+                Color::TRANSPARENT
+            })
+            .child(
+                text(short_id.as_str())
+                    .font(type_::MONO_CAPTION)
+                    .color(p.accent),
+            )
+            .child(
+                text(subject.as_str())
+                    .font(type_::MONO_CAPTION)
+                    .color(p.text)
+                    .truncate_fade(),
+            )
+            .on_press(move |st: &mut State, tx: &mut Tx| {
+                st.lane_board.selected_card = card_index;
+                if st.lane_board.expanded_commit.as_deref() == Some(press_short_id.as_str()) {
+                    shell::execute(st, tx, "lane.toggle_files");
+                } else {
                     st.set_status(format!("Commit card: {} {}", press_short_id, press_subject));
-                }),
-            "button",
-            format!(
-                "Commit card {} {}; keyboard alternative: alt+shift+e to absorb, alt+shift+q to enter edit mode",
-                commit.short_id, commit.subject
-            ),
-            &p,
-        );
-        rail = rail.child(
-            row()
-                .key(format!("commit-card-cell-{lane_index}-{card_index}"))
-                .h(22.0)
-                .w_full()
-                .gap(space::S1)
-                .items_center()
-                .child(handle)
-                .child(button)
-                .accepts_payload(|_: &State, payload: &DragPayload| {
-                    payload.is::<FileDrag>() || payload.is::<CommitCardDrag>()
-                }),
-        );
+                }
+            }),
+        "button",
+        format!(
+            "Commit card {} {}; keyboard alternative: mod+alt+shift+f to show changed files, alt+shift+e to absorb, alt+shift+q to enter edit mode",
+            commit.short_id, commit.subject
+        ),
+        &p,
+    );
+    let cell = row()
+        .key(format!("commit-card-cell-{lane_index}-{card_index}"))
+        .h(22.0)
+        .w_full()
+        .gap(space::S1)
+        .items_center()
+        .border(
+            1.0,
+            if expanded {
+                p.accent_selection_border
+            } else {
+                Color::TRANSPARENT
+            },
+        )
+        .child(handle)
+        .child(button)
+        .accepts_payload(|_: &State, payload: &DragPayload| {
+            payload.is::<FileDrag>()
+                || payload.is::<HunkDrag>()
+                || payload.is::<CommitCardDrag>()
+        })
+        .on_payload_drop_as({
+            let short_id = short_id.clone();
+            move |st: &mut State, drag: &FileDrag, _pt, _tx| {
+                st.lane_board.last_keyboard_alternative = Some("absorb.into_commit".to_owned());
+                st.set_status(format!(
+                    "Absorb {} into commit {} (keyboard alternative: alt+shift+e, confirm with mod+alt+shift+enter)",
+                    drag.path, short_id
+                ));
+            }
+        })
+        .on_payload_drop_as({
+            let short_id = short_id.clone();
+            move |st: &mut State, drag: &HunkDrag, _pt, _tx| {
+                st.lane_board.last_keyboard_alternative = Some("absorb.into_commit".to_owned());
+                st.set_status(format!(
+                    "Absorb {} hunk {} into commit {} (keyboard alternative: alt+shift+e)",
+                    drag.path,
+                    drag.hunk_index + 1,
+                    short_id
+                ));
+            }
+        });
+    let mut out = col()
+        .key(format!("commit-rail-row-{lane_index}-{card_index}"))
+        .w_full()
+        .child(cell);
+    if expanded {
+        let mut files = col()
+            .key(format!("commit-files-{lane_index}-{card_index}"))
+            .role("list")
+            .label(format!("Changed files for commit {short_id}"))
+            .w_full()
+            .px(space::S3)
+            .gap(space::S1);
+        let paths = commit_changed_files(s, &short_id);
+        if paths.is_empty() {
+            files = files.child(
+                text("No changed files recorded")
+                    .key(format!("commit-files-empty-{lane_index}-{card_index}"))
+                    .font(type_::MONO_CAPTION)
+                    .color(p.text_secondary),
+            );
+        } else {
+            for (k, path) in paths.iter().enumerate() {
+                files = files.child(
+                    text(path.as_str())
+                        .key(format!("commit-file-{lane_index}-{card_index}-{k}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text_secondary)
+                        .truncate_fade(),
+                );
+            }
+        }
+        out = out.child(files);
     }
-    if count > visible {
-        rail = rail.child(
-            text(format!("+{} more commits", count - visible))
-                .key(format!("lane-commit-more-{lane_index}"))
-                .font(type_::MONO_CAPTION)
-                .color(p.text_secondary),
-        );
-    }
-    if count == 0 {
-        rail = rail.child(
-            text("No commits yet")
-                .key(format!("lane-commit-empty-{lane_index}"))
-                .font(type_::MONO_CAPTION)
-                .color(p.text_secondary),
-        );
-    }
-    rail
+    out
 }
 
 #[cfg(test)]
@@ -1579,6 +2379,182 @@ mod tests {
         assert!(
             focused.focus_visible,
             "focused handle must show a focus ring"
+        );
+    }
+
+    fn sample_commit(short_id: &str, subject: &str) -> hallmark_git::rebase_ops::CommitInfo {
+        hallmark_git::rebase_ops::CommitInfo {
+            oid: short_id.to_owned(),
+            short_id: short_id.to_owned(),
+            subject: subject.to_owned(),
+            parents: Vec::new(),
+            refs: Vec::new(),
+            published: false,
+        }
+    }
+
+    #[test]
+    fn lane_header_surfaces_branch_metrics_and_capability_gates() {
+        let mut s = State::new(0);
+        crate::tabs::seed_demo_sessions(&mut s, 5);
+        let session = s.sessions.sessions()[0].clone();
+        let info = lane_header_info(&s, &session);
+        assert_eq!(info.kind_icon, "~");
+        assert_eq!(info.kind_label, "Branch");
+        assert_eq!(info.ahead, session.badges.ahead);
+        assert_eq!(info.behind, session.badges.behind);
+        assert_eq!(info.unpushed, session.badges.ahead as usize);
+        assert_eq!(info.pr_badge, "no PR");
+        assert!(info.risk_summary.contains("risk"));
+        assert!(!info.view_pr_enabled, "branch lane has no linked PR");
+
+        let pr = s.sessions.sessions()[2].clone();
+        let pr_info = lane_header_info(&s, &pr);
+        assert_eq!(pr_info.kind_icon, "#");
+        assert_eq!(pr_info.pr_badge, "#3");
+        assert!(pr_info.view_pr_enabled);
+        assert!(
+            !pr_info.create_pr_enabled,
+            "PR lane cannot create another PR"
+        );
+        assert!(!pr_info.push_enabled, "unapproved PR checkout cannot push");
+
+        let jj = s.sessions.sessions()[3].clone();
+        let jj_info = lane_header_info(&s, &jj);
+        assert_eq!(jj_info.kind_icon, "@");
+        assert_eq!(
+            jj_info.ci_status, "CI n/a",
+            "no forge capabilities on jj tab"
+        );
+
+        s.changes.capabilities = Some(CapabilitySet::default());
+        let no_push = lane_header_info(&s, &session);
+        assert!(!no_push.push_enabled, "no Push capability");
+        assert!(!no_push.create_pr_enabled, "no PR capability");
+    }
+
+    #[test]
+    fn commit_rail_order_toggle_and_expanded_changed_files() {
+        let mut s = State::new(0);
+        crate::tabs::seed_demo_sessions(&mut s, 1);
+        s.reorder.commits = vec![
+            sample_commit("newest", "Newest commit"),
+            sample_commit("oldest", "Oldest commit"),
+        ];
+        assert_eq!(s.lane_board.commit_order, CommitOrder::OldestFirst);
+        assert_eq!(
+            ordered_commits(&s)
+                .iter()
+                .map(|c| c.short_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["oldest", "newest"]
+        );
+        let mut tx = Tx::default();
+        shell::execute(&mut s, &mut tx, "lane.toggle_order");
+        assert_eq!(s.lane_board.commit_order, CommitOrder::NewestFirst);
+        assert_eq!(ordered_commits(&s)[0].short_id, "newest");
+        assert!(s.status.contains("newest to oldest"));
+
+        s.changes.entries.push(crate::changes::ChangeEntry {
+            path: "src/lane.rs".to_owned(),
+            section: crate::changes::ChangeSection::Staged,
+            status: hallmark_core::FileStatus::Modified,
+            staged: hallmark_git::status::StageStatus::Modified,
+            unstaged: hallmark_git::status::StageStatus::Unmodified,
+            binary: false,
+            conflicted: false,
+            rename_from: None,
+            additions: 1,
+            deletions: 0,
+            lines: 1,
+            bytes: 10,
+            too_large: false,
+        });
+        shell::execute(&mut s, &mut tx, "lane.toggle_files");
+        assert_eq!(s.lane_board.expanded_commit.as_deref(), Some("newest"));
+        assert_eq!(commit_changed_files(&s, "newest"), vec!["src/lane.rs"]);
+        assert!(s.status.contains("src/lane.rs"));
+        s.rail_panel = Some(RailPanel::LaneBoard);
+        let rt = crate::headless_runtime(s);
+        let elements = rt.elements();
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("commit-files-0-0"))
+        );
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("commit-file-0-0-0"))
+        );
+    }
+
+    #[test]
+    fn staged_drop_zone_accepts_files_and_hunks_respecting_capabilities() {
+        let mut s = State::new(0);
+        crate::tabs::seed_demo_sessions(&mut s, 1);
+        let lane_id = active_lane_id(&s).expect("active lane");
+        stage_dropped_path(&mut s, &lane_id, "Lane 00.0", "src/a.rs".to_owned());
+        stage_dropped_path(&mut s, &lane_id, "Lane 00.0", "src/b.rs hunk 2".to_owned());
+        stage_dropped_path(&mut s, &lane_id, "Lane 00.0", "src/a.rs".to_owned());
+        assert_eq!(
+            s.lane_board.staged.get(&lane_id),
+            Some(&vec!["src/a.rs".to_owned(), "src/b.rs hunk 2".to_owned()])
+        );
+        assert!(s.status.contains("Staged src/a.rs"));
+
+        s.changes.capabilities = Some(CapabilitySet::vcs(VcsCapabilities::none()));
+        stage_dropped_path(&mut s, &lane_id, "Lane 00.0", "src/c.rs".to_owned());
+        assert_eq!(s.lane_board.staged.get(&lane_id).map(Vec::len), Some(2));
+        assert!(s.status.contains("capability denied"));
+    }
+
+    #[test]
+    fn lane_board_virtualizes_many_lanes_and_commits() {
+        let mut s = State::new(0);
+        crate::tabs::seed_demo_sessions(&mut s, 4);
+        if let Some(id) = s.sessions.active_id().cloned() {
+            for i in 0..60 {
+                let _ = s.sessions.add_lane(
+                    &id,
+                    SessionLane::new(format!("many-lane-{i}"), format!("Lane {i}")),
+                );
+            }
+        }
+        s.reorder.commits = (0..120)
+            .map(|i| sample_commit(&format!("c{i:03}"), &format!("Commit {i}")))
+            .collect();
+        s.rail_panel = Some(RailPanel::LaneBoard);
+        let rt = crate::headless_runtime(s);
+        let elements = rt.elements();
+        let lane_cards = elements
+            .iter()
+            .filter(|e| {
+                e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("lane-card-"))
+            })
+            .count();
+        let commit_cards = elements
+            .iter()
+            .filter(|e| {
+                e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("commit-card-"))
+            })
+            .count();
+        assert!(
+            lane_cards > 0 && lane_cards < 60,
+            "lanes bounded: {lane_cards}"
+        );
+        assert!(
+            commit_cards > 0 && commit_cards < 120,
+            "commits bounded: {commit_cards}"
+        );
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("lane-commit-rail-stroke-0"))
         );
     }
 }

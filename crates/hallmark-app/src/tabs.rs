@@ -24,7 +24,7 @@ use crate::command::Command;
 use crate::session::{self, Session, SessionId, SessionKind, SessionRegistry};
 use crate::shell::ViewId;
 use crate::theme::{self, PaintTokens};
-use hallmark_core::{CapabilitySet, ForgeCapabilities, RepoId, ReviewState};
+use hallmark_core::{CapabilitySet, ForgeCapabilities, ForgeKind, RepoId, ReviewState};
 use hallmark_forge::github::inbox::InboxReason;
 use hallmark_review::verify::{VerificationStatus, VerifyTarget};
 use rune::tok::{space, type_};
@@ -1055,6 +1055,7 @@ pub fn seed_demo_sessions(s: &mut State, count: usize) {
         }
         if kind == SessionKind::PullRequest {
             session.pr_number = Some((i + 1) as u64);
+            session.forge = Some(ForgeKind::GitHub);
         }
         if kind == SessionKind::WorktreeTask {
             session.agent = Some("agent".to_owned());

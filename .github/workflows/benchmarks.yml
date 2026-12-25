@@ -42,6 +42,8 @@ jobs:
             --check "${{ github.workspace }}/crates/hallmark-git/benches/baselines/linux.json"
       - name: Existing 120k history benchmark gate
         run: cargo bench -p hallmark-git --bench history --locked
+      - name: M7 lane cards and commit rails benchmark gate
+        run: cargo bench -p hallmark-app --bench lane_board --locked
       - uses: actions/upload-artifact@v4
         if: always()
         with:
