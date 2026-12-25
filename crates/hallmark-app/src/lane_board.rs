@@ -3367,19 +3367,21 @@ mod tests {
             "Git-style commit absorb is explained for jj"
         );
         s.changes.select_index(0);
-        assign_to_lane(&mut s, &mut tx);
-        assert!(
-            s.pending_status
-                .as_deref()
-                .is_some_and(|message| message.contains("Split a.txt")),
-            "assignment maps to jj split instead of staging: {:?}",
-            s.pending_status
-        );
-
         s.jj_view.capabilities = Some(CapabilitySet::vcs(VcsCapabilities {
             split: false,
             ..VcsCapabilities::jj()
         }));
+        assign_to_lane(&mut s, &mut tx);
+        assert!(
+            s.status.contains("split capability"),
+            "assignment routes to jj split rather than Git staging: {}",
+            s.status
+        );
+        assert!(
+            s.lane_board.staged.is_empty(),
+            "no fake Git staging entries created"
+        );
+
         jj_view::split_file(&mut s, &mut tx);
         assert!(
             s.status.contains("split capability"),
