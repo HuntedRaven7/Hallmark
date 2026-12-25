@@ -228,7 +228,13 @@ proptest! {
                     std::fs::read_to_string(repo.path().join(paths[1])).unwrap(),
                     expected[1]
                 );
-                assert!(backend.status(&id).await.expect("status").is_clean());
+                if matches!(op, Op::Commit { .. }) {
+                    assert!(backend.status(&id).await.expect("status").is_clean());
+                } else {
+                    // A discard undo restores the exact pre-discard work; reset to a clean
+                    // baseline before the next generated operation.
+                    repo.reset_hard(&initial_head).expect("reset baseline");
+                }
             }
         });
     }
