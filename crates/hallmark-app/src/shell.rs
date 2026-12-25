@@ -1638,7 +1638,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             text(s.status.as_str())
                 .key("view-status")
                 .font(type_::LABEL)
-                .color(p.header_text_secondary),
+                .color(p.header_text_secondary)
+                .truncate(),
         );
 
     let main_body = match s.rail_panel {
@@ -1708,7 +1709,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             text(s.status.as_str())
                 .key("status-message")
                 .font(type_::MONO_CAPTION)
-                .color(p.header_text),
+                .color(p.header_text)
+                .truncate(),
         );
 
     let mut root = col()

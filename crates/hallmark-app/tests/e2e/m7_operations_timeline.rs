@@ -123,12 +123,11 @@ fn m7_timeline_git_entries_preview_filter_keyboard_and_one_click_revert() {
     tree.assert_any_text("Workspace")
         .expect("affected session shown for global operations");
 
-    // Keyboard navigation, preview and session filter cycling.
+    // Keyboard navigation and snapshot preview.
     let mut keyboard = InputScript::new();
     keyboard
         .step(json!({"t": 0.10, "type": "key", "name": "i", "cmd": true, "alt": true}))
-        .step(json!({"t": 0.25, "type": "key", "name": "q", "cmd": true, "alt": true}))
-        .step(json!({"t": 0.40, "type": "key", "name": "d", "cmd": true, "alt": true}));
+        .step(json!({"t": 0.25, "type": "key", "name": "q", "cmd": true, "alt": true}));
     let keyboard_run = capture_script(&builder, "git-keyboard", &keyboard);
     assert_capture(&keyboard_run);
     keyboard_run
@@ -136,9 +135,15 @@ fn m7_timeline_git_entries_preview_filter_keyboard_and_one_click_revert() {
         .expect("keyboard tree")
         .assert_any_text("Timeline preview:")
         .expect("mod+alt+q previews the selected snapshot");
-    keyboard_run
+
+    // Session filter cycling via keyboard.
+    let mut filter_keys = InputScript::new();
+    filter_keys.step(json!({"t": 0.10, "type": "key", "name": "d", "cmd": true, "alt": true}));
+    let filtered = capture_script(&builder, "git-filter", &filter_keys);
+    assert_capture(&filtered);
+    filtered
         .tree()
-        .expect("keyboard tree")
+        .expect("filter tree")
         .assert_any_text("Timeline filter:")
         .expect("mod+alt+d cycles the session filter");
 
