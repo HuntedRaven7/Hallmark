@@ -21,8 +21,8 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use hallmark_core::{
-    CapabilitySet, ForgeCapabilities, ForgeCapability, OperationId, VcsCapabilities,
-    VcsCapability, VcsKind,
+    CapabilitySet, ForgeCapabilities, ForgeCapability, OperationId, VcsCapabilities, VcsCapability,
+    VcsKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -258,7 +258,9 @@ impl JjRailItem {
                 format!("Active jj working-copy lane {label}; {detail}")
             }
             Self::Bookmark { name, change_id } => {
-                format!("jj bookmark {name} at change {change_id}; keyboard alternative: alt+left / alt+right to switch lanes")
+                format!(
+                    "jj bookmark {name} at change {change_id}; keyboard alternative: alt+left / alt+right to switch lanes"
+                )
             }
             Self::OpLog { label, .. } => {
                 format!("{label}; keyboard alternative: mod+alt+z to undo last operation")
@@ -665,7 +667,10 @@ pub fn effective_capabilities(s: &State, session: &Session) -> CapabilitySet {
         // Intersect the jj profile with repository caps so a jj session never inherits
         // Git staging/index flags, while explicit capability disables are still honoured.
         let profile = VcsCapabilities::jj();
-        intersect_vcs(profile, s.changes.capabilities.map_or(profile, |caps| caps.vcs))
+        intersect_vcs(
+            profile,
+            s.changes.capabilities.map_or(profile, |caps| caps.vcs),
+        )
     } else {
         s.changes
             .capabilities
@@ -2067,7 +2072,13 @@ fn render_lane(s: &State, i: usize) -> El {
     let session = active_session(s);
     let lane = session.and_then(|session| session.lanes.get(i));
     let lane_id = lane.map_or_else(
-        || if jj { "@".to_owned() } else { "main".to_owned() },
+        || {
+            if jj {
+                "@".to_owned()
+            } else {
+                "main".to_owned()
+            }
+        },
         |lane| lane.id.clone(),
     );
     let title = lane.map_or_else(
@@ -2492,7 +2503,9 @@ fn render_jj_commit_rail(s: &State, lane_index: usize, lane_title: &str) -> El {
     row()
         .key(format!("jj-rail-{lane_index}"))
         .role("list")
-        .label(format!("jj change, bookmark and operation rail for lane {lane_title}"))
+        .label(format!(
+            "jj change, bookmark and operation rail for lane {lane_title}"
+        ))
         .w_full()
         .h(COMMIT_RAIL_HEIGHT)
         .gap(space::S1)
@@ -2537,9 +2550,7 @@ fn render_jj_rail_item(s: &State, lane_index: usize, i: usize, item: &JjRailItem
         .child(el().grow(1.0).min_w(0.0))
         .child(detail_el);
     match item {
-        JjRailItem::OpLog {
-            id, restorable, ..
-        } => {
+        JjRailItem::OpLog { id, restorable, .. } => {
             let op_short = id.clone();
             let restorable = *restorable;
             let label = item.accessible_label();
@@ -3241,7 +3252,9 @@ mod tests {
             too_large: false,
         });
         let session = Session::from_jj_workspace(
-            s.repo_id.clone().unwrap_or_else(|| hallmark_core::RepoId::new("jj:test")),
+            s.repo_id
+                .clone()
+                .unwrap_or_else(|| hallmark_core::RepoId::new("jj:test")),
             &s.jj_view.meta.change_id,
             &s.jj_view.meta.description,
             &s.jj_view.meta.bookmarks,
@@ -3261,7 +3274,14 @@ mod tests {
         assert!(matches!(items[0], JjRailItem::WorkingCopy { .. }));
         assert!(matches!(&items[1], JjRailItem::Bookmark { name, .. } if name == "feature"));
         assert!(
-            matches!(&items[2], JjRailItem::OpLog { parent: Some(_), restorable: true, .. }),
+            matches!(
+                &items[2],
+                JjRailItem::OpLog {
+                    parent: Some(_),
+                    restorable: true,
+                    ..
+                }
+            ),
             "op-log undo uses the UndoEntry parent"
         );
 

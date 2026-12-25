@@ -471,7 +471,10 @@ impl Session {
             active.change_id = Some(ChangeId::new(change_id));
         }
         session.lanes.push(active);
-        for bookmark in bookmarks.iter().filter(|bookmark| bookmark.remote.is_none()) {
+        for bookmark in bookmarks
+            .iter()
+            .filter(|bookmark| bookmark.remote.is_none())
+        {
             let mut lane = SessionLane::new(bookmark.name.clone(), bookmark.name.clone());
             lane.ref_name = Some(RefName(format!("refs/bookmarks/{}", bookmark.name)));
             lane.change_id = bookmark
@@ -1980,10 +1983,7 @@ mod tests {
         );
         assert_eq!(session.lanes[1].id, "feature");
         assert_eq!(
-            session.lanes[1]
-                .ref_name
-                .as_ref()
-                .map(RefName::as_str),
+            session.lanes[1].ref_name.as_ref().map(RefName::as_str),
             Some("refs/bookmarks/feature")
         );
 

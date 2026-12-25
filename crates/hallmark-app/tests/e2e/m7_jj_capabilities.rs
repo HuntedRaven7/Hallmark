@@ -14,7 +14,10 @@
 
 use hallmark_core::{ChangeId, RepoId, VcsBackend};
 use hallmark_git::process::block_on;
-use hallmark_jj::{JjBackend, history_edit::{AbsorbRequest, SquashRequest}};
+use hallmark_jj::{
+    JjBackend,
+    history_edit::{AbsorbRequest, SquashRequest},
+};
 use hallmark_test::jj::{JjFixture, is_available};
 
 use crate::common::{assert_snapshot, capture, capture_script, repo_app, skip_planned, tree_text};
@@ -41,14 +44,18 @@ fn jj_fixture() -> Option<JjFixture> {
 /// Creates a colocated jj workspace with two working-copy files, a local bookmark
 /// and multiple operation-log entries.
 fn setup_jj_repo(fixture: &JjFixture) -> String {
-    fixture.write_text("a.txt", "one\ntwo\n").expect("write a.txt");
+    fixture
+        .write_text("a.txt", "one\ntwo\n")
+        .expect("write a.txt");
     fixture
         .write_text("b.txt", "three\nfour\n")
         .expect("write b.txt");
     fixture
         .describe("working copy: a.txt and b.txt")
         .expect("describe working copy");
-    fixture.bookmark_create("feature").expect("bookmark feature");
+    fixture
+        .bookmark_create("feature")
+        .expect("bookmark feature");
     fixture
         .jj(["new", "-m", "next change"])
         .expect("create next change");
@@ -64,7 +71,10 @@ fn setup_jj_repo(fixture: &JjFixture) -> String {
     let backend = JjBackend::new().expect("jj backend");
     let repo_id = RepoId::new(fixture.repo().to_string_lossy());
     let wc = block_on(backend.change(&repo_id, &ChangeId::new("@"))).expect("working copy @");
-    assert!(wc.is_working_copy, "expected @ to be the working-copy change");
+    assert!(
+        wc.is_working_copy,
+        "expected @ to be the working-copy change"
+    );
     wc.id.as_str().chars().take(8).collect()
 }
 
@@ -144,7 +154,11 @@ fn m7_jj_changes_view_and_operations_timeline_have_no_staging_sections() {
     };
     let short_change_id = setup_jj_repo(&fixture);
 
-    let changes = capture(&repo_app(fixture.repo(), Some("changes")), SCENARIO, "changes");
+    let changes = capture(
+        &repo_app(fixture.repo(), Some("changes")),
+        SCENARIO,
+        "changes",
+    );
     assert_snapshot(&changes, SCENARIO, "changes");
     let tree = changes.tree().expect("jj changes tree");
     for key in [
@@ -182,7 +196,9 @@ fn m7_jj_changes_view_and_operations_timeline_have_no_staging_sections() {
     );
     assert_snapshot(&ops, SCENARIO, "operations");
     let ops_tree = ops.tree().expect("jj operations tree");
-    ops_tree.assert_key("operations-rows").expect("operation rows");
+    ops_tree
+        .assert_key("operations-rows")
+        .expect("operation rows");
     assert!(
         ops_tree.assert_any_text("Undo:").is_ok(),
         "operation-log entries use plain-language undo labels: {}",
@@ -201,14 +217,7 @@ fn m7_jj_stage_like_action_maps_to_backend_split_and_undo_to_parent_operation() 
     let before = fixture.log().expect("jj log before split").len();
 
     let builder = repo_app(fixture.repo(), Some("lane-board"));
-    let split = capture_script(
-        &builder,
-        SCENARIO,
-        "split",
-        "m7_jj_split.json",
-        50,
-        5,
-    );
+    let split = capture_script(&builder, SCENARIO, "split", "m7_jj_split.json", 50, 5);
     assert_snapshot(&split, SCENARIO, "split");
     assert_eq!(
         fixture.log().expect("jj log after split").len(),
@@ -250,9 +259,11 @@ fn m7_jj_stage_like_action_maps_to_backend_split_and_undo_to_parent_operation() 
         },
     ))
     .expect("squash @ into parent");
-    block_on(backend.absorb(&repo_id, AbsorbRequest::default()))
-        .expect("absorb @ into ancestors");
+    block_on(backend.absorb(&repo_id, AbsorbRequest::default())).expect("absorb @ into ancestors");
     let wc = block_on(backend.change(&repo_id, &ChangeId::new("@"))).expect("working copy @");
-    assert!(wc.is_working_copy, "working copy @ remains after history edits");
+    assert!(
+        wc.is_working_copy,
+        "working copy @ remains after history edits"
+    );
     assert!(!short_change_id.is_empty());
 }

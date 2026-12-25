@@ -399,9 +399,7 @@ pub fn jj_timeline_entry(undo: &UndoEntry) -> TimelineEntry {
     let op_id = undo.operation.id.clone();
     let description = undo.menu_label();
     let warning = if undo.restorable {
-        Some(
-            "restoring an earlier jj operation discards operations recorded after it".to_owned(),
-        )
+        Some("restoring an earlier jj operation discards operations recorded after it".to_owned())
     } else {
         Some("jj root operation cannot be restored".to_owned())
     };
@@ -1137,7 +1135,12 @@ mod tests {
             "undo restores the UndoEntry parent via restore_to_operation"
         );
         assert!(entry.safe);
-        assert!(entry.warning.as_deref().is_some_and(|w| w.contains("discards")));
+        assert!(
+            entry
+                .warning
+                .as_deref()
+                .is_some_and(|w| w.contains("discards"))
+        );
 
         let root_undo = UndoEntry {
             operation: Operation {

@@ -19,10 +19,10 @@ use hallmark_core::{
 };
 use hallmark_git::process::block_on;
 use hallmark_git::status::{StageStatus, Status, StatusEntry};
+use hallmark_jj::history_edit::{AbsorbRequest, SquashRequest};
 use hallmark_jj::{
     BookmarkView, JjBackend, SplitRequest, SplitSelection, UndoEntry, find_git_root, find_jj_root,
 };
-use hallmark_jj::history_edit::{AbsorbRequest, SquashRequest};
 use hallmark_review::risk::RepoState;
 use hallmark_review::verify::VerificationStore;
 use rune::tok::{space, type_};
@@ -104,8 +104,7 @@ pub enum JjAction {
 }
 
 /// Plain-language explanation shown in the jj lane board and notice banner (#129).
-pub const NO_STAGING_EXPLANATION: &str =
-    "jj snapshots edits into @ automatically — no staging area; split, restore, squash or absorb instead";
+pub const NO_STAGING_EXPLANATION: &str = "jj snapshots edits into @ automatically — no staging area; split, restore, squash or absorb instead";
 
 /// Plain-language explanation for a capability-gated or Git-only action.
 #[must_use]
@@ -408,7 +407,12 @@ pub fn perform(
                 ..AbsorbRequest::default()
             },
         ))
-        .map(|changes| Some(format!("Absorbed @ into {} ancestor change(s)", changes.len())))
+        .map(|changes| {
+            Some(format!(
+                "Absorbed @ into {} ancestor change(s)",
+                changes.len()
+            ))
+        })
         .map_err(|e| e.to_string()),
         JjAction::CreateBookmark => create_bookmark_at_working_copy(backend, repo).map(Some),
         JjAction::MoveBookmark(name) => block_on(backend.move_bookmark(repo, &name, "@"))
@@ -497,7 +501,10 @@ fn selected_path(s: &State) -> Option<String> {
 
 fn gate(s: &mut State, cap: VcsCapability) -> bool {
     if supports(
-        s.jj_view.capabilities.as_ref().or(s.changes.capabilities.as_ref()),
+        s.jj_view
+            .capabilities
+            .as_ref()
+            .or(s.changes.capabilities.as_ref()),
         cap,
     ) {
         true
@@ -597,7 +604,10 @@ pub fn restore_all(s: &mut State, _: &mut Tx) {
 pub fn undo_last(s: &mut State, _: &mut Tx) {
     s.jj_view.pending_restore = None;
     if !supports(
-        s.jj_view.capabilities.as_ref().or(s.changes.capabilities.as_ref()),
+        s.jj_view
+            .capabilities
+            .as_ref()
+            .or(s.changes.capabilities.as_ref()),
         VcsCapability::Undo,
     ) {
         s.set_status(capability_explanation(VcsCapability::Undo));
@@ -613,7 +623,10 @@ pub fn undo_last(s: &mut State, _: &mut Tx) {
 /// `restore_to_operation` removes only that operation and everything recorded after it.
 pub fn undo_entry(s: &mut State, entry: &UndoEntry) {
     if !supports(
-        s.jj_view.capabilities.as_ref().or(s.changes.capabilities.as_ref()),
+        s.jj_view
+            .capabilities
+            .as_ref()
+            .or(s.changes.capabilities.as_ref()),
         VcsCapability::OpLog,
     ) {
         s.set_status(capability_explanation(VcsCapability::OpLog));
@@ -652,7 +665,10 @@ pub fn undo_latest_entry(s: &mut State, tx: &mut Tx) {
 
 pub fn squash_at_working_copy(s: &mut State, _: &mut Tx) {
     if !supports(
-        s.jj_view.capabilities.as_ref().or(s.changes.capabilities.as_ref()),
+        s.jj_view
+            .capabilities
+            .as_ref()
+            .or(s.changes.capabilities.as_ref()),
         VcsCapability::Squash,
     ) {
         s.set_status(capability_explanation(VcsCapability::Squash));
@@ -667,7 +683,10 @@ pub fn squash_at_working_copy(s: &mut State, _: &mut Tx) {
 
 pub fn absorb_at_working_copy(s: &mut State, _: &mut Tx) {
     if !supports(
-        s.jj_view.capabilities.as_ref().or(s.changes.capabilities.as_ref()),
+        s.jj_view
+            .capabilities
+            .as_ref()
+            .or(s.changes.capabilities.as_ref()),
         VcsCapability::Absorb,
     ) {
         s.set_status(capability_explanation(VcsCapability::Absorb));
@@ -682,7 +701,10 @@ pub fn absorb_at_working_copy(s: &mut State, _: &mut Tx) {
 
 pub fn bookmark_at_working_copy(s: &mut State, _: &mut Tx) {
     if !supports(
-        s.jj_view.capabilities.as_ref().or(s.changes.capabilities.as_ref()),
+        s.jj_view
+            .capabilities
+            .as_ref()
+            .or(s.changes.capabilities.as_ref()),
         VcsCapability::Bookmarks,
     ) {
         s.set_status(capability_explanation(VcsCapability::Bookmarks));
@@ -1169,7 +1191,10 @@ mod tests {
             ..JjMeta::default()
         };
         assert_eq!(active_lane_label(&meta), "@ abcdef12");
-        assert_eq!(lanes_from_meta(&meta), vec![("@".to_owned(), "@ abcdef12".to_owned())]);
+        assert_eq!(
+            lanes_from_meta(&meta),
+            vec![("@".to_owned(), "@ abcdef12".to_owned())]
+        );
 
         meta.bookmarks = vec![
             hallmark_core::Bookmark {
