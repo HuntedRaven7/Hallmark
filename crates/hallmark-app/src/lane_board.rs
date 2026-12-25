@@ -41,7 +41,7 @@ use crate::theme::PaintTokens;
 use rune::tok::{space, type_};
 use rune::{
     Chord, ChordKey, ChordMod, Color, Cx, DragPayload, El, GrowthSpec, ScrollSpec, Tx, col, el,
-    row, text, text_input,
+    row, text,
 };
 
 const fn mod_key(key: ChordKey) -> Chord {
@@ -224,9 +224,6 @@ pub struct LaneBoardState {
     /// Path whose hunk/line cards are expanded in the Unassigned column (#117).
     pub expanded: Option<String>,
     pub new_session_prompt: Option<NewSessionPrompt>,
-    /// Text edit buffer for the new session name prompt; runtime-only, never serialized.
-    #[serde(skip)]
-    pub name_edit: rune::TextEdit,
     /// Paths explicitly opted into streaming huge-diff loading (#117).
     pub loaded_huge: BTreeSet<String>,
 }
@@ -1387,8 +1384,6 @@ pub fn open_new_session_prompt(s: &mut State, tx: &mut Tx) {
             (pending.granularity, pending.hunk_index, pending.line_index)
         });
     let name = default_session_name(s);
-    s.lane_board.name_edit.replace_text(&name);
-    s.lane_board.name_edit.set_caret(name.len());
     s.rail_panel = Some(RailPanel::LaneBoard);
     s.lane_board.new_session_prompt = Some(NewSessionPrompt {
         name,
@@ -1405,15 +1400,48 @@ pub fn open_new_session_prompt(s: &mut State, tx: &mut Tx) {
     ));
 }
 
+/// Handles keyboard editing of the new-session name prompt (#117).
+#[must_use]
+pub fn handle_prompt_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if s.lane_board.new_session_prompt.is_none() {
+        return false;
+    }
+    if ev.mods != rune::Mods::default() {
+        return false;
+    }
+    match &ev.key {
+        rune::Key::Text(text) => {
+            if let Some(prompt) = s.lane_board.new_session_prompt.as_mut() {
+                prompt.name.push_str(text);
+            }
+            true
+        }
+        rune::Key::Backspace => {
+            if let Some(prompt) = s.lane_board.new_session_prompt.as_mut() {
+                prompt.name.pop();
+            }
+            true
+        }
+        rune::Key::Delete => {
+            if let Some(prompt) = s.lane_board.new_session_prompt.as_mut() {
+                prompt.name.clear();
+            }
+            true
+        }
+        rune::Key::Enter => {
+            confirm_new_session(s, tx);
+            true
+        }
+        rune::Key::Escape => {
+            cancel_new_session(s, tx);
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Creates a lane/session from the selected unassigned change with the entered name (#117).
 pub fn confirm_new_session(s: &mut State, tx: &mut Tx) {
-    if s.lane_board.new_session_prompt.is_none() {
-        s.set_status("No new session name prompt is open");
-        return;
-    }
-    if let Some(prompt) = s.lane_board.new_session_prompt.as_mut() {
-        prompt.name = s.lane_board.name_edit.text.clone();
-    }
     let Some(prompt) = s.lane_board.new_session_prompt.clone() else {
         return;
     };
@@ -1766,7 +1794,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     );
 
     let row_count = card_rows(s).len();
-    let mut unassigned = col()
+    let unassigned = col()
         .key("lane-board-unassigned")
         .role("listbox")
         .label("Unassigned changes")
@@ -1796,18 +1824,27 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                     .truncate_fade(),
             )
             .child(
-                text_input(&s.lane_board.name_edit, type_::BODY.lh(26.0))
-                    .key("unassigned-new-session-name")
-                    .label("New branch / session name")
-                    .placeholder("Branch name…", p.text_secondary)
-                    .single_line()
-                    .w_full()
-                    .px(space::S2)
-                    .radius(p.radius_sm)
-                    .fill(p.input_bg)
-                    .border(1.0, p.card_border)
-                    .color(p.text)
-                    .on_edit(|st: &mut State| &mut st.lane_board.name_edit),
+                a11y::interactive(
+                    row()
+                        .key("unassigned-new-session-name")
+                        .h(26.0)
+                        .w_full()
+                        .px(space::S2)
+                        .items_center()
+                        .radius(p.radius_sm)
+                        .fill(p.input_bg)
+                        .border(1.0, p.accent_selection_border)
+                        .checked(true)
+                        .child(
+                            text(format!("{}▌", prompt.name))
+                                .font(type_::BODY)
+                                .color(p.text)
+                                .truncate_fade(),
+                        ),
+                    "textbox",
+                    "New branch / session name — type to edit, Enter to start session, Escape to cancel",
+                    &p,
+                ),
             )
             .child(
                 row()
@@ -3857,11 +3894,24 @@ mod tests {
             .as_mut()
             .expect("name prompt");
         assert_eq!(prompt.path, "src/feature.rs");
-        s.lane_board.name_edit = rune::TextEdit::new("feature-from-unassigned");
+        assert!(handle_prompt_key(
+            &mut s,
+            &rune::KeyEvent {
+                key: rune::Key::Text("x".to_owned()),
+                mods: rune::Mods::default(),
+            },
+            &mut tx
+        ));
+        assert!(
+            s.lane_board
+                .new_session_prompt
+                .as_ref()
+                .is_some_and(|p| p.name.ends_with('x'))
+        );
+        prompt.name = "feature-from-unassigned".to_owned();
 
         let mut rendered = State::new(0);
         rendered.rail_panel = Some(RailPanel::LaneBoard);
-        rendered.lane_board.name_edit = rune::TextEdit::new("feature-from-unassigned");
         rendered.lane_board.new_session_prompt = Some(NewSessionPrompt {
             name: "feature-from-unassigned".to_owned(),
             path: "src/feature.rs".to_owned(),
