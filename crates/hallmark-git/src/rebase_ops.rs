@@ -132,7 +132,7 @@ impl RewriteKind {
         match self {
             Self::Reorder { .. } => "Reorder commits",
             Self::Squash { .. } => "Squash commits",
-            Self::CommitCard { action } => action.as_str(),
+            Self::CommitCard { action, .. } => action.as_str(),
         }
     }
 }
