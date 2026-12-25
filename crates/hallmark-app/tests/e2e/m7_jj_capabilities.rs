@@ -90,7 +90,8 @@ fn m7_jj_lane_board_hides_fake_staging_and_shows_changes_bookmarks_op_log() {
     let tree = captured.tree().expect("jj lane board tree");
     for key in [
         "lane-board",
-        "lane-card-0",
+        "lane-card-@",
+        "lane-card-feature",
         "lane-title-0",
         "jj-file-row-0",
         "jj-lane-actions-0",
