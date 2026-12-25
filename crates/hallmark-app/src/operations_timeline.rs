@@ -955,24 +955,11 @@ pub fn revert_selected(s: &mut State, _tx: &mut Tx) {
 
 /// One-click plain-language undo of the most recent history rewrite (#122).
 ///
-/// Prefers the newest Git reflog entry from `undo.rs` so the button shown after a rewrite
-/// reverts exactly the operation its plain-language label describes.
+/// Uses the exact `hallmark-history-undo` record created by the rewrite (the same `undo.rs`
+/// plain-language label is shown in the timeline banner), avoiding same-second reflog ties
+/// picking an intermediate rebase step instead of the pre-rewrite HEAD.
 pub fn undo_last_rewrite(s: &mut State, tx: &mut Tx) {
-    let entries = visible_entries(s);
-    let index = entries
-        .iter()
-        .position(|e| e.backend == TimelineBackend::Git && e.source == TimelineSource::Reflog)
-        .or_else(|| {
-            entries
-                .iter()
-                .position(|e| e.backend == TimelineBackend::Git)
-        });
-    if let Some(index) = index {
-        s.timeline.selected = index;
-        revert_selected(s, tx);
-    } else {
-        crate::reorder::undo_rewrite(s, tx);
-    }
+    crate::reorder::undo_rewrite(s, tx);
 }
 
 #[cfg(test)]

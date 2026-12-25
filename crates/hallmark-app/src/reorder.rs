@@ -965,10 +965,12 @@ pub fn plan_card_action(
                 }
                 CommitCardAction::UncommitFile { path, .. } => {
                     todo.push(format!("pick {} {}", c.oid, sanitize_subject(&c.subject)));
-                    todo.push(format!(
-                        "exec {} | git apply --index -R && git commit --amend --no-edit",
-                        diff_snippet(c, Some(path))
-                    ));
+                    let clear = if let Some(parent) = c.parents.first() {
+                        format!("git checkout {parent} -- \"{}\"", shell_safe(path))
+                    } else {
+                        format!("git rm -f -- \"{}\"", shell_safe(path))
+                    };
+                    todo.push(format!("exec {clear} && git commit --amend --no-edit"));
                 }
                 CommitCardAction::UndoCommit { .. } => {
                     todo.push(format!("drop {} # {}", c.oid, sanitize_subject(&c.subject)));
@@ -1240,7 +1242,11 @@ pub fn overlay(s: &State, p: &PaintTokens) -> Option<El> {
                         p.text_secondary
                     }),
             );
-        let mut steps = col().key("reorder-preview-todo").w_full().gap(2.0);
+        let mut steps = col()
+            .key("reorder-preview-todo")
+            .w_full()
+            .min_h(0.0)
+            .gap(2.0);
         for (i, line) in preview.todo.iter().enumerate() {
             steps = steps.child(
                 text(line.as_str())
@@ -1541,7 +1547,8 @@ mod tests {
             uncommit
                 .todo
                 .iter()
-                .any(|l| l.contains("git apply --index -R"))
+                .any(|l| l.contains("git checkout 2222222 -- \"src/a.rs\"")
+                    && l.contains("git commit --amend --no-edit"))
         );
         assert!(
             uncommit

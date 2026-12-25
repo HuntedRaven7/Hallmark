@@ -23,6 +23,14 @@ fn runtime(repo: &GitRepo) -> Runtime<State> {
     shell::headless_runtime(state)
 }
 
+fn history_runtime(repo: &GitRepo) -> Runtime<State> {
+    let mut state = State::open_repo(repo.path()).expect("open repo");
+    state.headless = true;
+    state.view = shell::ViewId::History;
+    state.history.sync_filters();
+    shell::headless_runtime(state)
+}
+
 fn settle(rt: &mut Runtime<State>) {
     for _ in 0..4 {
         rt.frame(DT);
@@ -404,7 +412,7 @@ fn rebase_conflicts_open_guided_resolver() {
     repo.commit_all("first edit").expect("commit");
     repo.write_text("shared.txt", "AA\nb\n").expect("write");
     repo.commit_all("second edit").expect("commit");
-    let mut rt = runtime(&repo);
+    let mut rt = history_runtime(&repo);
 
     select_subject(&mut rt, "second edit");
     exec(&mut rt, "commit.card_up");

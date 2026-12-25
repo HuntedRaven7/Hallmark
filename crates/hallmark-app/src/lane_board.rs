@@ -1542,7 +1542,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                 .key("lane-board-focus-status")
                 .font(type_::LABEL)
                 .color(p.text_secondary)
-                .wrap(),
+                .truncate_fade(),
         );
     for (i, (title, chord)) in [
         ("Assign to lane", "mod+alt+enter"),
