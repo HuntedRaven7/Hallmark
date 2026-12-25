@@ -154,10 +154,7 @@ pub fn submit(s: &mut State, _tx: &mut Tx) {
 /// Applies the edited message as a `reword` preview for the selected commit card (#122).
 fn submit_edit_message(s: &mut State) {
     let message = s.commit_editor.trimmed_message().to_owned();
-    let short_id = s.commit_editor
-        .target_short_id
-        .clone()
-        .unwrap_or_default();
+    let short_id = s.commit_editor.target_short_id.clone().unwrap_or_default();
     if message.is_empty() {
         let err = "Commit message cannot be empty".to_owned();
         s.commit_editor.last_error = Some(err.clone());
@@ -169,13 +166,7 @@ fn submit_edit_message(s: &mut State) {
         return;
     }
     s.commit_editor.close();
-    reorder::preview_card_action(
-        s,
-        CommitCardAction::EditMessage {
-            short_id,
-            message,
-        },
-    );
+    reorder::preview_card_action(s, CommitCardAction::EditMessage { short_id, message });
 }
 
 /// Cancels the commit editor, preserving staged lane paths for another attempt.
@@ -383,7 +374,7 @@ pub fn open_edit_message(s: &mut State, _tx: &mut Tx) {
         return;
     };
     let original = s.reorder.commits[idx].subject.clone();
-    s.commit_editor.open_edit_message(short_id, original);
+    s.commit_editor.open_edit_message(&short_id, original);
     s.set_status(format!("Edit message for {short_id}"));
 }
 
@@ -398,19 +389,19 @@ pub fn uncommit_file(s: &mut State, _tx: &mut Tx) {
     };
     let files = lane_board::commit_changed_files(s, &short_id);
     let Some(path) = files
-        .get(s.lane_board.selected_commit_file.min(files.len().saturating_sub(1)))
+        .get(
+            s.lane_board
+                .selected_commit_file
+                .min(files.len().saturating_sub(1)),
+        )
         .cloned()
     else {
-        s.set_status(format!("Uncommit file: no changed files recorded for {short_id}"));
+        s.set_status(format!(
+            "Uncommit file: no changed files recorded for {short_id}"
+        ));
         return;
     };
-    reorder::preview_card_action(
-        s,
-        CommitCardAction::UncommitFile {
-            short_id,
-            path,
-        },
-    );
+    reorder::preview_card_action(s, CommitCardAction::UncommitFile { short_id, path });
 }
 
 /// Drops the selected commit from history, leaving its changes uncommitted (#122).

@@ -282,7 +282,13 @@ impl State {
         if let Ok(commits) = block_on(backend.history_commits(&repo.id)) {
             for commit in &commits {
                 if let Ok(out) = block_on(backend.pool().git(
-                    ["show", "--numstat", "--format=", "--no-ext-diff", &commit.oid],
+                    [
+                        "show",
+                        "--numstat",
+                        "--format=",
+                        "--no-ext-diff",
+                        &commit.oid,
+                    ],
                     path,
                 )) {
                     state.reorder.commit_stats.insert(

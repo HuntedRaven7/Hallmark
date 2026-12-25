@@ -962,7 +962,11 @@ pub fn undo_last_rewrite(s: &mut State, tx: &mut Tx) {
     let index = entries
         .iter()
         .position(|e| e.backend == TimelineBackend::Git && e.source == TimelineSource::Reflog)
-        .or_else(|| entries.iter().position(|e| e.backend == TimelineBackend::Git));
+        .or_else(|| {
+            entries
+                .iter()
+                .position(|e| e.backend == TimelineBackend::Git)
+        });
     if let Some(index) = index {
         s.timeline.selected = index;
         revert_selected(s, tx);

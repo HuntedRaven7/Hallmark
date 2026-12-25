@@ -411,8 +411,9 @@ pub fn commands() -> Vec<Command> {
             category: "Commit card",
             chord: mod_alt_shift_key(ChordKey::Char('l')),
             run: |s, tx| {
-                let lane_index = active_session(s)
-                    .map_or(0, |session| (session.selected_lane + 1) % session.lanes.len().max(1));
+                let lane_index = active_session(s).map_or(0, |session| {
+                    (session.selected_lane + 1) % session.lanes.len().max(1)
+                });
                 crate::commit::move_to_lane(s, tx, lane_index);
             },
         },
@@ -1959,7 +1960,7 @@ fn render_lane(s: &State, i: usize) -> El {
             })
             .on_payload_drop_as({
                 let title = drop_title.clone();
-                move |st: &mut State, drag: &CommitCardDrag, tx: &mut Tx| {
+                move |st: &mut State, drag: &CommitCardDrag, _pt, tx: &mut Tx| {
                     if let Some(pos) = st
                         .reorder
                         .commits
@@ -2318,31 +2319,34 @@ fn render_commit_row(s: &State, lane_index: usize, card_index: usize) -> El {
         } else {
             for (k, path) in paths.iter().enumerate() {
                 let row_path = path.clone();
-                files = files.child(a11y::interactive(
-                    row()
-                        .key(format!("commit-file-row-{lane_index}-{card_index}-{k}"))
-                        .h(16.0)
-                        .w_full()
-                        .items_center()
-                        .on_press(move |st: &mut State, _tx: &mut Tx| {
-                            st.lane_board.selected_card = card_index;
-                            st.lane_board.selected_commit_file = k;
-                            st.set_status(format!("Selected {row_path} for uncommit"));
-                        }),
-                    "option",
-                    format!("Changed file {path}; select for Uncommit file"),
-                    &p,
-                ).child(
-                    text(path.as_str())
-                        .key(format!("commit-file-{lane_index}-{card_index}-{k}"))
-                        .font(type_::MONO_CAPTION)
-                        .color(if s.lane_board.selected_commit_file == k {
-                            p.accent
-                        } else {
-                            p.text_secondary
-                        })
-                        .truncate_fade(),
-                ));
+                files = files.child(
+                    a11y::interactive(
+                        row()
+                            .key(format!("commit-file-row-{lane_index}-{card_index}-{k}"))
+                            .h(16.0)
+                            .w_full()
+                            .items_center()
+                            .on_press(move |st: &mut State, _tx: &mut Tx| {
+                                st.lane_board.selected_card = card_index;
+                                st.lane_board.selected_commit_file = k;
+                                st.set_status(format!("Selected {row_path} for uncommit"));
+                            }),
+                        "option",
+                        format!("Changed file {path}; select for Uncommit file"),
+                        &p,
+                    )
+                    .child(
+                        text(path.as_str())
+                            .key(format!("commit-file-{lane_index}-{card_index}-{k}"))
+                            .font(type_::MONO_CAPTION)
+                            .color(if s.lane_board.selected_commit_file == k {
+                                p.accent
+                            } else {
+                                p.text_secondary
+                            })
+                            .truncate_fade(),
+                    ),
+                );
             }
         }
         out = out.child(files);
@@ -2529,7 +2533,10 @@ mod tests {
             "commit.move_to_lane",
             "commit.undo_rewrite",
         ] {
-            assert!(registry.get(id).is_some(), "missing commit card command {id}");
+            assert!(
+                registry.get(id).is_some(),
+                "missing commit card command {id}"
+            );
         }
         for command in commands() {
             let registered = registry.get(command.id).expect("command registered");

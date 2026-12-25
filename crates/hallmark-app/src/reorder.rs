@@ -291,7 +291,13 @@ pub fn perform(
                 if !root.as_os_str().is_empty() {
                     for commit in &history {
                         if let Ok(out) = block_on(backend.pool().git(
-                            ["show", "--numstat", "--format=", "--no-ext-diff", &commit.oid],
+                            [
+                                "show",
+                                "--numstat",
+                                "--format=",
+                                "--no-ext-diff",
+                                &commit.oid,
+                            ],
                             &root,
                         )) {
                             let stat = parse_numstat(&out.stdout_utf8());
@@ -830,10 +836,7 @@ fn shell_safe(text: &str) -> String {
     text.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric()
-                || matches!(
-                    c,
-                    ' ' | '-' | '_' | '.' | ':' | '/' | ',' | '!' | '?'
-                )
+                || matches!(c, ' ' | '-' | '_' | '.' | ':' | '/' | ',' | '!' | '?')
             {
                 c
             } else {
@@ -875,7 +878,8 @@ fn card_explanation(description: &str, published: &[String], todo: &[String]) ->
             published.join(", ")
         ));
     }
-    lines.push("Conflicts use the resolver; every rewrite can be undone with one click.".to_owned());
+    lines
+        .push("Conflicts use the resolver; every rewrite can be undone with one click.".to_owned());
     lines.join("\n")
 }
 
@@ -918,12 +922,9 @@ pub fn plan_card_action(
             let previous = commits
                 .get(idx + 1)
                 .ok_or_else(|| "No previous commit to squash with".to_owned())?;
-            let preview = hallmark_git::rebase_ops::plan_squash(
-                commits,
-                &commits[idx].oid,
-                &previous.oid,
-            )
-            .map_err(|e| e.to_string())?;
+            let preview =
+                hallmark_git::rebase_ops::plan_squash(commits, &commits[idx].oid, &previous.oid)
+                    .map_err(|e| e.to_string())?;
             return Ok((preview, None));
         }
         CommitCardAction::MoveToLane {
@@ -933,7 +934,7 @@ pub fn plan_card_action(
             let from = position_of(commits, short_id)?;
             let to = commits
                 .len()
-                .saturating_sub(1 + lane_index.min(commits.len().saturating_sub(1)));
+                .saturating_sub(1 + (*lane_index).min(commits.len().saturating_sub(1)));
             let preview = hallmark_git::rebase_ops::plan_reorder(commits, from, to)
                 .map_err(|e| e.to_string())?;
             return Ok((preview, None));
@@ -946,7 +947,9 @@ pub fn plan_card_action(
 
     let (short_id, path) = match action {
         CommitCardAction::EditMessage { short_id, .. } => (short_id.as_str(), None),
-        CommitCardAction::UncommitFile { short_id, path } => (short_id.as_str(), Some(path.as_str())),
+        CommitCardAction::UncommitFile { short_id, path } => {
+            (short_id.as_str(), Some(path.as_str()))
+        }
         CommitCardAction::UndoCommit { short_id } => (short_id.as_str(), None),
         CommitCardAction::Split { short_id } => (short_id.as_str(), None),
         _ => unreachable!("move/squash actions returned above"),
@@ -1493,7 +1496,8 @@ mod tests {
 
     #[test]
     fn parses_numstat_including_binary_and_rename_lines() {
-        let stats = parse_numstat("3\t1\tsrc/a.rs\n-\t-\tassets/logo.png\n2\t0\told.rs => new.rs\n");
+        let stats =
+            parse_numstat("3\t1\tsrc/a.rs\n-\t-\tassets/logo.png\n2\t0\told.rs => new.rs\n");
         assert_eq!(stats.insertions, 5);
         assert_eq!(stats.deletions, 1);
         assert_eq!(stats.files, vec!["src/a.rs", "assets/logo.png", "new.rs"]);
@@ -1533,11 +1537,18 @@ mod tests {
             },
         )
         .expect("uncommit file plan");
-        assert!(uncommit.todo.iter().any(|l| l.contains("git apply --index -R")));
-        assert!(uncommit
-            .todo
-            .last()
-            .is_some_and(|l| l.contains("git apply --3way") && l.contains("src/a.rs")));
+        assert!(
+            uncommit
+                .todo
+                .iter()
+                .any(|l| l.contains("git apply --index -R"))
+        );
+        assert!(
+            uncommit
+                .todo
+                .last()
+                .is_some_and(|l| l.contains("git apply --3way") && l.contains("src/a.rs"))
+        );
 
         let (undo, _) = plan_card_action(
             &commits,
@@ -1547,7 +1558,11 @@ mod tests {
         )
         .expect("undo commit plan");
         assert!(undo.todo.iter().any(|l| l.starts_with("drop 2222222")));
-        assert!(undo.todo.last().is_some_and(|l| l.contains("git apply --3way")));
+        assert!(
+            undo.todo
+                .last()
+                .is_some_and(|l| l.contains("git apply --3way"))
+        );
 
         let (split, _) = plan_card_action(
             &commits,
@@ -1556,11 +1571,18 @@ mod tests {
             },
         )
         .expect("split plan");
-        assert!(split
-            .todo
-            .iter()
-            .any(|l| l.contains("git commit --allow-empty -m 'third'")));
-        assert!(split.todo.last().is_some_and(|l| l.contains("git apply --3way")));
+        assert!(
+            split
+                .todo
+                .iter()
+                .any(|l| l.contains("git commit --allow-empty -m 'third'"))
+        );
+        assert!(
+            split
+                .todo
+                .last()
+                .is_some_and(|l| l.contains("git apply --3way"))
+        );
 
         let (squash, _) = plan_card_action(
             &commits,
@@ -1570,9 +1592,14 @@ mod tests {
         )
         .expect("squash plan");
         assert!(squash.description.contains("Squash"));
-        assert!(plan_card_action(&commits, &CommitCardAction::SquashWithPrevious {
-            short_id: "111".to_owned(),
-        })
-        .is_err());
+        assert!(
+            plan_card_action(
+                &commits,
+                &CommitCardAction::SquashWithPrevious {
+                    short_id: "111".to_owned(),
+                }
+            )
+            .is_err()
+        );
     }
 }

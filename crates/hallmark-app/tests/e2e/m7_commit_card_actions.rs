@@ -74,7 +74,8 @@ fn m7_commit_card_expand_shows_stats_files_and_all_actions() {
         tree.assert_key(key).expect("expanded commit card key");
     }
     assert!(
-        tree.assert_any_text("Uncommit (commit.uncommit_file)").is_ok(),
+        tree.assert_any_text("Uncommit (commit.uncommit_file)")
+            .is_ok(),
         "accessible action label: {}",
         crate::common::tree_text(&expanded)
     );
@@ -102,7 +103,10 @@ fn m7_commit_card_squash_applies_and_shows_one_click_undo() {
         5,
     );
     assert_snapshot(&squashed, SCENARIO, "squash");
-    assert_eq!(repo.log().expect("log after squash").len(), commits_before - 1);
+    assert_eq!(
+        repo.log().expect("log after squash").len(),
+        commits_before - 1
+    );
     assert_eq!(tree(&repo), before_tree, "squash preserves final tree");
     let squashed_tree = squashed.tree().expect("squash tree");
     squashed_tree

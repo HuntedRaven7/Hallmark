@@ -12,7 +12,7 @@ use hallmark_app::shell::{self, RailPanel};
 use hallmark_app::{State, commit, lane_board, reorder};
 use hallmark_test::git::{GitFixture, GitRepo};
 use proptest::prelude::*;
-use rune::{Tx, Runtime};
+use rune::{Runtime, Tx};
 
 const DT: f64 = 1.0 / 60.0;
 
@@ -54,14 +54,14 @@ fn commit_tree(repo: &GitRepo) -> String {
 
 /// Snapshot of every tracked/working-tree file, regardless of committed vs uncommitted status.
 fn content(repo: &GitRepo) -> BTreeMap<String, String> {
-    let listed = repo
-        .git(["ls-files"])
-        .expect("ls-files")
-        .stdout_utf8();
+    let listed = repo.git(["ls-files"]).expect("ls-files").stdout_utf8();
     let mut out = BTreeMap::new();
     for path in listed.lines().map(str::trim).filter(|s| !s.is_empty()) {
         let bytes = std::fs::read(repo.path().join(path)).unwrap_or_default();
-        out.insert(path.to_owned(), String::from_utf8_lossy(&bytes).into_owned());
+        out.insert(
+            path.to_owned(),
+            String::from_utf8_lossy(&bytes).into_owned(),
+        );
     }
     out
 }
@@ -176,7 +176,10 @@ fn edit_message_preserves_tree_and_one_click_undo_restores_head() {
     // Expanded commit shows actual +/- stats and changed files from the off-thread numstat.
     exec(&mut rt, "lane.toggle_files");
     assert!(rt.find("commit-stats-0-0").is_some(), "stats visible");
-    assert!(rt.find("commit-action-0-0-edit").is_some(), "edit action visible");
+    assert!(
+        rt.find("commit-action-0-0-edit").is_some(),
+        "edit action visible"
+    );
     assert!(
         rt.state
             .lane_board
@@ -239,12 +242,13 @@ fn squash_with_previous_and_card_move_preserve_content_and_undo() {
 
     select_subject(&mut rt, "third");
     exec(&mut rt, "commit.squash_previous");
-    assert!(rt
-        .state
-        .reorder
-        .rewrite_preview
-        .as_ref()
-        .is_some_and(|p| p.description.contains("Squash")));
+    assert!(
+        rt.state
+            .reorder
+            .rewrite_preview
+            .as_ref()
+            .is_some_and(|p| p.description.contains("Squash"))
+    );
     exec(&mut rt, "reorder.apply");
     assert_eq!(subjects(&repo).len(), 2);
     assert_eq!(commit_tree(&repo), before_tree);
@@ -254,12 +258,13 @@ fn squash_with_previous_and_card_move_preserve_content_and_undo() {
 
     select_subject(&mut rt, "third");
     exec(&mut rt, "commit.card_up");
-    assert!(rt
-        .state
-        .reorder
-        .rewrite_preview
-        .as_ref()
-        .is_some_and(|p| p.description.contains("Move")));
+    assert!(
+        rt.state
+            .reorder
+            .rewrite_preview
+            .as_ref()
+            .is_some_and(|p| p.description.contains("Move"))
+    );
     exec(&mut rt, "reorder.apply");
     assert_eq!(subjects(&repo)[0], "second");
     assert_eq!(commit_tree(&repo), before_tree);
@@ -326,12 +331,13 @@ fn uncommit_file_undo_commit_and_split_preserve_content() {
     let mut rt = runtime(&repo);
     select_subject(&mut rt, "second");
     exec(&mut rt, "commit.undo_commit");
-    assert!(rt
-        .state
-        .reorder
-        .rewrite_preview
-        .as_ref()
-        .is_some_and(|p| p.description.contains("Undo commit")));
+    assert!(
+        rt.state
+            .reorder
+            .rewrite_preview
+            .as_ref()
+            .is_some_and(|p| p.description.contains("Undo commit"))
+    );
     exec(&mut rt, "reorder.apply");
     assert_eq!(content(&repo), before_content);
     assert!(subjects(&repo).len() <= 1);
@@ -340,12 +346,13 @@ fn uncommit_file_undo_commit_and_split_preserve_content() {
     let mut rt = runtime(&repo);
     select_subject(&mut rt, "second");
     exec(&mut rt, "commit.split");
-    assert!(rt
-        .state
-        .reorder
-        .rewrite_preview
-        .as_ref()
-        .is_some_and(|p| p.description.contains("Split")));
+    assert!(
+        rt.state
+            .reorder
+            .rewrite_preview
+            .as_ref()
+            .is_some_and(|p| p.description.contains("Split"))
+    );
     exec(&mut rt, "reorder.apply");
     assert_eq!(content(&repo), before_content);
     assert!(rt.state.lane_board.last_rewrite_undo.is_some());
@@ -355,7 +362,9 @@ fn uncommit_file_undo_commit_and_split_preserve_content() {
 fn published_commit_requires_explicit_confirmation() {
     let fixture = GitFixture::new().expect("fixture");
     let remote = fixture.bare_remote("published-card.git").expect("remote");
-    let repo = fixture.clone_remote(&remote, "published-card").expect("clone");
+    let repo = fixture
+        .clone_remote(&remote, "published-card")
+        .expect("clone");
     repo.write_text("a.txt", "one\n").expect("write");
     repo.commit_all("first").expect("commit");
     repo.push("origin", "main").expect("push");
@@ -370,12 +379,13 @@ fn published_commit_requires_explicit_confirmation() {
     exec(&mut rt, "commit.edit_message");
     rt.state.commit_editor.message = rune::TextEdit::new("base: reworded");
     exec(&mut rt, "commit.submit");
-    assert!(rt
-        .state
-        .reorder
-        .rewrite_preview
-        .as_ref()
-        .is_some_and(|p| p.requires_confirmation));
+    assert!(
+        rt.state
+            .reorder
+            .rewrite_preview
+            .as_ref()
+            .is_some_and(|p| p.requires_confirmation)
+    );
     exec(&mut rt, "reorder.apply");
     assert_eq!(repo.head().expect("head"), before_head, "guard refuses");
 
