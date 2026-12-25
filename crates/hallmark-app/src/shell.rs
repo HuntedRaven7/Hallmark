@@ -919,6 +919,9 @@ pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
 pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // History filter inputs mutate `TextEdit` directly; recompute only when their text changed.
     s.history.sync_filters();
+    if s.palette.is_none() && lane_board::handle_prompt_key(s, ev, tx) {
+        return true;
+    }
     // While a text field is focused, plain editing keys (and palette clipboard chords) reach
     // the field; modified command chords still resolve through the registry.
     if tx.text_focused() && is_text_editing_key(ev) {
@@ -1760,6 +1763,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else if let Some(overlay) = tabs::overlay(s, &p) {
         root = root.child(overlay);
     } else if let Some(overlay) = reorder::overlay(s, &p) {
+        root = root.child(overlay);
+    } else if let Some(overlay) = lane_board::prompt_overlay(s, &p) {
         root = root.child(overlay);
     }
     root

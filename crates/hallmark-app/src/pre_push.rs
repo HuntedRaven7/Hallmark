@@ -1068,6 +1068,7 @@ mod tests {
             ],
             outgoing_diff: diff,
             risk_report,
+            working_risk_report: RiskReport::default(),
             repo_state: RepoState::default(),
             verify_config: None,
             verify_store,

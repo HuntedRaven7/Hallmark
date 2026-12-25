@@ -206,6 +206,7 @@ async fn load_jj_async(
         outgoing_commits: Vec::new(),
         outgoing_diff: Diff::default(),
         risk_report: hallmark_review::risk::RiskReport::default(),
+        working_risk_report: hallmark_review::risk::RiskReport::default(),
         repo_state: RepoState::default(),
         verify_config: None,
         verify_store: VerificationStore::default(),

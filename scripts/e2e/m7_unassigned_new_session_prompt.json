@@ -1,0 +1,20 @@
+[
+  {"t": 0.10, "type": "key", "name": "l", "cmd": true, "alt": true},
+  {"t": 0.25, "type": "key", "name": "b", "cmd": true, "alt": true, "shift": true},
+  {"t": 0.40, "focus_key": "unassigned-new-session-name"},
+  {"t": 0.46, "type": "key", "name": "Backspace"},
+  {"t": 0.48, "type": "key", "name": "Backspace"},
+  {"t": 0.50, "type": "key", "name": "Backspace"},
+  {"t": 0.52, "type": "key", "name": "Backspace"},
+  {"t": 0.54, "type": "key", "name": "Backspace"},
+  {"t": 0.56, "type": "key", "name": "Backspace"},
+  {"t": 0.58, "type": "key", "name": "Backspace"},
+  {"t": 0.60, "type": "key", "name": "Backspace"},
+  {"t": 0.62, "type": "key", "name": "Backspace"},
+  {"t": 0.64, "type": "key", "name": "Backspace"},
+  {"t": 0.66, "type": "key", "name": "Backspace"},
+  {"t": 0.68, "type": "key", "name": "Backspace"},
+  {"t": 0.70, "type": "key", "name": "Backspace"},
+  {"t": 0.72, "type": "key", "name": "Backspace"},
+  {"t": 0.78, "type": "type", "text": "feature-from-unassigned", "every": 0.03}
+]
