@@ -938,7 +938,7 @@ pub fn revert_selected(s: &mut State, _tx: &mut Tx) {
                 s.dispatch(changes::RepoAction::Refresh);
             }
             if let (Some(jj), Some(repo)) = (s.jj.clone(), s.repo_id.clone())
-                && let Ok((_, meta)) = block_on(jj_view::load_jj(&jj, &repo))
+                && let Ok((_, meta)) = jj_view::load_jj(&jj, &repo)
             {
                 // Best-effort metadata refresh: never overwrite the plain-language undo
                 // status even if the restored operation has no working-copy commit.
