@@ -1756,6 +1756,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(overlay);
     } else if let Some(overlay) = reorder::overlay(s, &p) {
         root = root.child(overlay);
+    } else if let Some(overlay) = lane_board::prompt_overlay(s, &p) {
+        root = root.child(overlay);
     }
     root
 }

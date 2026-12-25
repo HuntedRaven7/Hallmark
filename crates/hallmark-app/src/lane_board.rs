@@ -1811,145 +1811,55 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                 .font(type_::SECTION)
                 .color(p.text),
         );
-    let prompt_content = if let Some(prompt) = &s.lane_board.new_session_prompt {
-        col()
-            .key("unassigned-prompt-form")
+    let unassigned = unassigned.child(a11y::interactive(
+        row()
+            .key("unassigned-new-session")
+            .h(24.0)
             .w_full()
-            .gap(space::S1)
+            .px(space::S2)
+            .items_center()
+            .radius(p.radius_sm)
+            .fill(p.control)
+            .hover_fill(p.control_hover)
+            .border(1.0, p.card_border)
             .child(
-                text(format!("New branch / session for {}", prompt.path))
-                    .key("unassigned-new-session-label")
+                text("New branch / Start session")
                     .font(type_::MONO_CAPTION)
-                    .color(p.text_secondary)
+                    .color(p.text)
                     .truncate_fade(),
             )
-            .child(
-                a11y::interactive(
-                    row()
-                        .key("unassigned-new-session-name")
-                        .h(26.0)
-                        .w_full()
-                        .px(space::S2)
-                        .items_center()
-                        .radius(p.radius_sm)
-                        .fill(p.input_bg)
-                        .border(1.0, p.accent_selection_border)
-                        .checked(true)
-                        .child(
-                            text(format!("{}▌", prompt.name))
-                                .font(type_::BODY)
-                                .color(p.text)
-                                .truncate_fade(),
-                        ),
-                    "textbox",
-                    "New branch / session name — type to edit, Enter to start session, Escape to cancel",
-                    &p,
-                ),
-            )
-            .child(
-                row()
-                    .key("unassigned-new-session-actions")
-                    .w_full()
-                    .h(24.0)
-                    .gap(space::S1)
-                    .child(a11y::interactive(
-                        row()
-                            .key("unassigned-start-session")
-                            .h(24.0)
-                            .grow(1.0)
-                            .min_w(0.0)
-                            .px(space::S2)
-                            .items_center()
-                            .radius(p.radius_sm)
-                            .fill(p.control)
-                            .border(1.0, p.card_border)
-                            .child(
-                                text("Start session")
-                                    .font(type_::MONO_CAPTION)
-                                    .color(p.text),
-                            )
-                            .on_press(confirm_new_session),
-                        "button",
-                        "Start session from selected unassigned changes",
-                        &p,
-                    ))
-                    .child(a11y::interactive(
-                        row()
-                            .key("unassigned-cancel-session")
-                            .h(24.0)
-                            .px(space::S2)
-                            .items_center()
-                            .radius(p.radius_sm)
-                            .fill(p.control)
-                            .border(1.0, p.card_border)
-                            .child(text("Cancel").font(type_::MONO_CAPTION).color(p.text))
-                            .on_press(cancel_new_session),
-                        "button",
-                        "Cancel new session",
-                        &p,
-                    )),
-            )
-    } else {
+            .on_press(open_new_session_prompt),
+        "button",
+        "Commit to new branch / Start session (mod+alt+shift+b)",
+        &p,
+    ));
+    let unassigned = unassigned.child(
         col()
-            .key("unassigned-prompt-button")
+            .key("lane-board-unassigned-viewport")
             .w_full()
-            .child(a11y::interactive(
-                row()
-                    .key("unassigned-new-session")
-                    .h(24.0)
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .child(
+                col()
+                    .key("lane-board-unassigned-rows")
                     .w_full()
-                    .px(space::S2)
-                    .items_center()
-                    .radius(p.radius_sm)
-                    .fill(p.control)
-                    .hover_fill(p.control_hover)
-                    .border(1.0, p.card_border)
-                    .child(
-                        text("New branch / Start session")
-                            .font(type_::MONO_CAPTION)
-                            .color(p.text)
-                            .truncate_fade(),
-                    )
-                    .on_press(open_new_session_prompt),
-                "button",
-                "Commit to new branch / Start session (mod+alt+shift+b)",
-                &p,
-            ))
-    };
-    let unassigned = unassigned
-        .child(
-            col()
-                .key("unassigned-prompt-pane")
-                .w_full()
-                .child(prompt_content),
-        )
-        .child(
-            col()
-                .key("lane-board-unassigned-viewport")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec::default())
-                .child(
-                    col()
-                        .key("lane-board-unassigned-rows")
-                        .w_full()
-                        .growth(GrowthSpec::default())
-                        .gap(space::S1)
-                        .virtual_overscan(0.5, 2.0)
-                        .virtual_rows_version((
-                            s.lane_board.expanded.as_deref(),
-                            s.lane_board.loaded_huge.len(),
-                            s.changes.loaded_large_files.len(),
-                        ))
-                        .virtual_rows(
-                            row_count,
-                            CARD_ROW_HEIGHT,
-                            |_s: &State, i| Cow::Owned(format!("assignment-row-{i}")),
-                            render_unassigned_row,
-                        ),
-                ),
-        );
+                    .growth(GrowthSpec::default())
+                    .gap(space::S1)
+                    .virtual_overscan(0.5, 2.0)
+                    .virtual_rows_version((
+                        s.lane_board.expanded.as_deref(),
+                        s.lane_board.loaded_huge.len(),
+                        s.changes.loaded_large_files.len(),
+                    ))
+                    .virtual_rows(
+                        row_count,
+                        CARD_ROW_HEIGHT,
+                        |_s: &State, i| Cow::Owned(format!("assignment-row-{i}")),
+                        render_unassigned_row,
+                    ),
+            ),
+    );
 
     let lane_col = col()
         .key("lane-board-lanes")
@@ -3255,6 +3165,110 @@ fn render_commit_row(s: &State, lane_index: usize, card_index: usize) -> El {
     out
 }
 
+/// Modal name prompt for "Commit to new branch / Start session" (#117).
+///
+/// Rendered at the window root like the command palette so the lane board's virtualized
+/// element tree stays structurally stable while the user edits the new branch name.
+#[must_use]
+pub fn prompt_overlay(s: &State, p: &PaintTokens) -> Option<El> {
+    let prompt = s.lane_board.new_session_prompt.as_ref()?;
+    let dialog = col()
+        .key("unassigned-new-session-dialog")
+        .role("dialog")
+        .label("Commit to new branch / Start session")
+        .modal(true, |s: &mut State| s.lane_board.new_session_prompt = None)
+        .w(380.0)
+        .padding(space::S3)
+        .gap(space::S2)
+        .radius(p.radius_lg)
+        .fill(p.overlay_bg)
+        .border(1.0, p.card_border)
+        .child(
+            text(format!("New branch / session for {}", prompt.path))
+                .key("unassigned-new-session-label")
+                .font(type_::MONO_CAPTION)
+                .color(p.text_secondary)
+                .truncate_fade(),
+        )
+        .child(a11y::interactive(
+            row()
+                .key("unassigned-new-session-name")
+                .h(28.0)
+                .w_full()
+                .px(space::S2)
+                .items_center()
+                .radius(p.radius_sm)
+                .fill(p.input_bg)
+                .border(1.0, p.accent_selection_border)
+                .checked(true)
+                .child(
+                    text(format!("{}▌", prompt.name))
+                        .font(type_::BODY)
+                        .color(p.text)
+                        .truncate_fade(),
+                ),
+            "textbox",
+            "New branch / session name — type to edit, Enter to start session, Escape to cancel",
+            &p,
+        ))
+        .child(
+            row()
+                .key("unassigned-new-session-actions")
+                .w_full()
+                .h(26.0)
+                .gap(space::S2)
+                .child(a11y::interactive(
+                    row()
+                        .key("unassigned-start-session")
+                        .h(26.0)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .px(space::S2)
+                        .items_center()
+                        .radius(p.radius_sm)
+                        .fill(p.control)
+                        .border(1.0, p.card_border)
+                        .child(
+                            text("Start session")
+                                .font(type_::MONO_CAPTION)
+                                .color(p.text),
+                        )
+                        .on_press(confirm_new_session),
+                    "button",
+                    "Start session from selected unassigned changes",
+                    &p,
+                ))
+                .child(a11y::interactive(
+                    row()
+                        .key("unassigned-cancel-session")
+                        .h(26.0)
+                        .px(space::S2)
+                        .items_center()
+                        .radius(p.radius_sm)
+                        .fill(p.control)
+                        .border(1.0, p.card_border)
+                        .child(text("Cancel").font(type_::MONO_CAPTION).color(p.text))
+                        .on_press(cancel_new_session),
+                    "button",
+                    "Cancel new session",
+                    &p,
+                )),
+        )
+        .child(
+            text("Type to rename · Enter to start · Esc to cancel")
+                .key("unassigned-new-session-hint")
+                .font(type_::MONO_CAPTION)
+                .color(p.text_secondary),
+        );
+    Some(
+        el().key("unassigned-new-session-scrim")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .fill(p.scrim)
+            .center()
+            .child(dialog),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3888,12 +3902,14 @@ mod tests {
 
         open_new_session_prompt(&mut s, &mut tx);
         assert_eq!(s.rail_panel, Some(RailPanel::LaneBoard));
-        let prompt = s
-            .lane_board
-            .new_session_prompt
-            .as_mut()
-            .expect("name prompt");
-        assert_eq!(prompt.path, "src/feature.rs");
+        assert_eq!(
+            s.lane_board
+                .new_session_prompt
+                .as_ref()
+                .expect("name prompt")
+                .path,
+            "src/feature.rs"
+        );
         assert!(handle_prompt_key(
             &mut s,
             &rune::KeyEvent {
@@ -3908,7 +3924,11 @@ mod tests {
                 .as_ref()
                 .is_some_and(|p| p.name.ends_with('x'))
         );
-        prompt.name = "feature-from-unassigned".to_owned();
+        s.lane_board
+            .new_session_prompt
+            .as_mut()
+            .expect("name prompt")
+            .name = "feature-from-unassigned".to_owned();
 
         let mut rendered = State::new(0);
         rendered.rail_panel = Some(RailPanel::LaneBoard);
