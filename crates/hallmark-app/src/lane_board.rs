@@ -32,7 +32,7 @@ use crate::session::{
     self, Session, SessionCapabilities, SessionKind, SessionLane, session_capabilities,
 };
 use crate::shell::{self, RailPanel};
-use crate::tabs::{self, TabState};
+use crate::tabs;
 use crate::theme::PaintTokens;
 use rune::tok::{space, type_};
 use rune::{
@@ -579,31 +579,32 @@ fn active_session(s: &State) -> Option<&Session> {
     s.sessions.active_id().and_then(|id| s.sessions.find(id))
 }
 
-fn active_tab_state(s: &State) -> Option<&TabState> {
-    s.sessions.active_id().and_then(|id| s.tabs.states.get(id))
-}
-
 /// Effective VCS + forge capability flags for `session`.
 ///
 /// VCS flags come from the active repository profile (Git or jj); forge flags come from the
-/// session tab's capability set or the session's forge profile. Both are explicit — no UI action
-/// infers support from a provider name alone.
+/// session's own tab capability set when populated, otherwise from its forge profile. Both are
+/// explicit — no UI action infers support from a provider name alone.
 #[must_use]
 pub fn effective_capabilities(s: &State, session: &Session) -> CapabilitySet {
     let vcs = s
         .changes
         .capabilities
         .map_or_else(VcsCapabilities::git, |caps| caps.vcs);
-    let forge = active_tab_state(s).map_or_else(
-        || match session.forge {
-            Some(hallmark_core::ForgeKind::GitHub) => ForgeCapabilities::github(),
-            Some(hallmark_core::ForgeKind::GitLab) => ForgeCapabilities::gitlab(),
-            Some(hallmark_core::ForgeKind::Forgejo) => ForgeCapabilities::forgejo(),
-            Some(hallmark_core::ForgeKind::Gitea) => ForgeCapabilities::gitea(),
-            None => ForgeCapabilities::none(),
-        },
-        |tab| tab.capabilities.forge,
-    );
+    let forge = s
+        .tabs
+        .states
+        .get(&session.id)
+        .filter(|tab| !tab.capabilities.forge.enabled().is_empty())
+        .map_or_else(
+            || match session.forge {
+                Some(hallmark_core::ForgeKind::GitHub) => ForgeCapabilities::github(),
+                Some(hallmark_core::ForgeKind::GitLab) => ForgeCapabilities::gitlab(),
+                Some(hallmark_core::ForgeKind::Forgejo) => ForgeCapabilities::forgejo(),
+                Some(hallmark_core::ForgeKind::Gitea) => ForgeCapabilities::gitea(),
+                None => ForgeCapabilities::none(),
+            },
+            |tab| tab.capabilities.forge,
+        );
     CapabilitySet { vcs, forge }
 }
 
