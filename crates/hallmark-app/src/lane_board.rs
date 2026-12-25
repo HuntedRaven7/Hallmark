@@ -868,7 +868,7 @@ fn unapply_lane(s: &mut State, _tx: &mut Tx) {
     s.set_status(format!("Unapplied lane {lane} from workspace"));
 }
 
-fn start_commit(s: &mut State, _tx: &mut Tx) {
+fn start_commit(s: &mut State, tx: &mut Tx) {
     s.lane_board.selected_card = 0;
     let lane_id = s
         .lane_board
