@@ -282,6 +282,30 @@ fn m7_unassigned_keyboard_equivalents_and_new_session_prompt() {
         .expect("git reset");
     assert!(status.success(), "git reset failed");
 
+    let prompt = capture_script(
+        &builder,
+        SCENARIO,
+        "new-session-prompt",
+        "m7_unassigned_new_session_prompt.json",
+        120,
+        5,
+    );
+    assert_snapshot(&prompt, SCENARIO, "new-session-prompt");
+    let prompt_tree = prompt.tree().expect("new session prompt tree");
+    for key in [
+        "unassigned-new-session-dialog",
+        "unassigned-new-session-name",
+        "unassigned-start-session",
+        "unassigned-cancel-session",
+    ] {
+        prompt_tree.assert_key(key).expect("prompt key");
+    }
+    let prompt_text = tree_text(&prompt);
+    assert!(
+        prompt_text.contains("feature-from-unassigned"),
+        "typed branch name should appear in the prompt: {prompt_text}"
+    );
+
     let session = capture_script(
         &builder,
         SCENARIO,
@@ -296,7 +320,7 @@ fn m7_unassigned_keyboard_equivalents_and_new_session_prompt() {
         .expect("new session button returns after prompt closes");
     let text = tree_text(&session);
     assert!(
-        text.contains("Started session") && text.contains("feature-from-unassigned"),
+        text.contains("Started session") && text.contains("new-branch-"),
         "new branch / session should confirm in plain language: {text}"
     );
     assert_eq!(

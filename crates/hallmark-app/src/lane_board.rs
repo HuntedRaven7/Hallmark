@@ -3209,7 +3209,7 @@ pub fn prompt_overlay(s: &State, p: &PaintTokens) -> Option<El> {
                 ),
             "textbox",
             "New branch / session name — type to edit, Enter to start session, Escape to cancel",
-            &p,
+            p,
         ))
         .child(
             row()
@@ -3236,7 +3236,7 @@ pub fn prompt_overlay(s: &State, p: &PaintTokens) -> Option<El> {
                         .on_press(confirm_new_session),
                     "button",
                     "Start session from selected unassigned changes",
-                    &p,
+                    p,
                 ))
                 .child(a11y::interactive(
                     row()
@@ -3251,7 +3251,7 @@ pub fn prompt_overlay(s: &State, p: &PaintTokens) -> Option<El> {
                         .on_press(cancel_new_session),
                     "button",
                     "Cancel new session",
-                    &p,
+                    p,
                 )),
         )
         .child(
