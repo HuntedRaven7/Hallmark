@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use hallmark_app::State;
 use hallmark_app::lane_board::{
-    CommitOrder, LANE_CARD_HEIGHT, commit_changed_files, lane_header_info, ordered_commits,
+    CommitOrder, commit_changed_files, lane_header_info, ordered_commits,
 };
 use hallmark_app::session::SessionLane;
 use hallmark_app::shell::RailPanel;
@@ -119,7 +119,6 @@ fn main() {
         "total mounted elements must stay bounded: {}",
         elements.len()
     );
-    assert!(LANE_CARD_HEIGHT > 0.0, "lane card height must be positive");
     assert!(
         frame.as_secs_f64() < 10.0,
         "lane board frame regressed: {frame:?}"

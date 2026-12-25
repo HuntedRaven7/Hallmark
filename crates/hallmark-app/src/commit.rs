@@ -268,7 +268,7 @@ mod tests {
             .staged
             .insert(lane_id.clone(), vec!["src/a.rs".to_owned()]);
         let mut tx = Tx::default();
-        shell::execute(&mut s, &mut tx, "lane.start_commit");
+        crate::shell::execute(&mut s, &mut tx, "lane.start_commit");
         assert!(s.commit_editor.open);
         assert_eq!(s.commit_editor.lane_id, lane_id);
         assert_eq!(s.commit_editor.staged_paths, vec!["src/a.rs"]);
@@ -302,7 +302,10 @@ mod tests {
         let mut s = State::new(0);
         crate::tabs::seed_demo_sessions(&mut s, 1);
         let mut tx = Tx::default();
-        crate::commit::open_for_lane(&mut s, "lane-0", "Lane 0", vec!["src/a.rs".to_owned()]);
+        s.lane_board
+            .staged
+            .insert("lane-0".to_owned(), vec!["src/a.rs".to_owned()]);
+        open_for_lane(&mut s, "lane-0", "Lane 0");
         submit(&mut s, &mut tx);
         assert!(s.commit_editor.open, "empty message keeps editor open");
         assert_eq!(
@@ -330,7 +333,7 @@ mod tests {
         // Unapproved PR session cannot commit.
         let pr_id = s.sessions.sessions()[2].id.clone();
         s.sessions.switch(&pr_id).expect("activate PR session");
-        crate::commit::open_for_lane(&mut s, "pr/3", "#3 PR", Vec::new());
+        open_for_lane(&mut s, "pr/3", "#3 PR");
         assert!(!s.commit_editor.open);
         assert!(s.status.contains("requires StagingIndex"));
     }
