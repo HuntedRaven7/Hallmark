@@ -44,7 +44,9 @@ pub const DEFAULT_LARGE_FILE_LINES: usize = 2_000;
 pub const DEFAULT_LARGE_FILE_BYTES: usize = 128 * 1024;
 
 /// Which side of the index a file entry belongs to.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum ChangeSection {
     Staged,
     #[default]
@@ -604,7 +606,9 @@ async fn load_snapshot_async(
     let engine = RiskEngine::default();
     let risk_report = engine.analyze(&outgoing_diff, &repo_state, risk_config);
     let mut working_diff = staged_diff.clone();
-    working_diff.files.extend(unstaged_diff.files.iter().cloned());
+    working_diff
+        .files
+        .extend(unstaged_diff.files.iter().cloned());
     working_diff.truncated |= unstaged_diff.truncated;
     let working_risk_report = engine.analyze(&working_diff, &repo_state, risk_config);
 
