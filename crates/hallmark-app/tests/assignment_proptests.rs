@@ -181,7 +181,7 @@ proptest! {
         );
         let record = match assigned {
             RepoEvent::Assigned(record) => record,
-            other => prop_assert!(false, "expected Assigned, got {other:?}"),
+            other => panic!("expected Assigned, got {other:?}"),
         };
         prop_assert_eq!(record.backend, AssignmentBackend::GitIndex);
         prop_assert_eq!(worktree_bytes(repo.path(), "src/target.txt"), before);
