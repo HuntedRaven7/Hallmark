@@ -386,7 +386,7 @@ fn m7_assignment_inline_drag_payloads_have_stable_keys() {
         "assignment-drag-handle-0",
         "assignment-hunk-handle-0-0",
         "assignment-line-handle-0-0-0",
-        "lane-card-0",
+        "lane-card-demo-lane-00-0",
         "lane-drop-zone-0",
     ] {
         tree.assert_key(key).expect("typed drag payload key");

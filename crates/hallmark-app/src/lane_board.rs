@@ -1363,8 +1363,13 @@ fn dispatch_assignment(
         return;
     }
     let description = assignment::assignment_label(path, granularity, hunk_index, line_index);
+    let backend_note = match mode {
+        AssignmentMode::GitIndex => " (Git index)",
+        AssignmentMode::JjSplit => " (jj working copy)",
+        AssignmentMode::Denied => "",
+    };
     let message = format!(
-        "Assigned {description} to {target}{}",
+        "Assigned {description} to {target}{backend_note}{}",
         if keyboard {
             " (keyboard alternative to drag)"
         } else {
