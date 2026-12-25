@@ -19,6 +19,7 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use hallmark_core::{
     CapabilitySet, Diff, ForgeCapabilities, ForgeCapability, HunkSelection, VcsCapabilities,
@@ -27,10 +28,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::State;
 use crate::a11y;
+use crate::assignment::{self, AssignmentMode, assignment_mode};
 use crate::changes::{self, ChangeSection, RepoAction};
 use crate::command::Command;
 use crate::diff_view::{DiffSide, LineAnchor};
 use crate::huge_diff;
+use crate::jj_view::JjAction;
 use crate::pre_push::PushDecisionKind;
 use crate::session::{
     self, Session, SessionCapabilities, SessionKind, SessionLane, session_capabilities,
@@ -1131,33 +1134,35 @@ fn previous_unassigned(s: &mut State, _tx: &mut Tx) {
     select_unassigned_delta(s, -1);
 }
 
-fn assign_to_lane(s: &mut State, tx: &mut Tx) {
+fn assign_to_lane(s: &mut State, _tx: &mut Tx) {
     let lane = active_lane(s).unwrap_or_else(|| "focused lane".to_owned());
-    let Some(path) = s.changes.selected_entry().map(|entry| entry.path.clone()) else {
+    let lane_id = active_lane_id(s);
+    let Some(entry) = s.changes.selected_entry().cloned() else {
         s.set_status(format!(
             "Assign to lane {lane}: no unassigned change selected"
         ));
         return;
     };
     let before = crate::operations_timeline::capture_active_session_metadata(s);
-    changes::stage_file(s, tx);
-    if let Some(lane_id) = active_lane_id(s) {
-        let staged = s.lane_board.staged.entry(lane_id).or_default();
-        if !staged.contains(&path) {
-            staged.push(path.clone());
-        }
-    }
+    dispatch_assignment(
+        s,
+        &entry.path,
+        entry.section,
+        AssignmentGranularity::File,
+        None,
+        None,
+        &format!("lane {lane}"),
+        lane_id,
+        true,
+    );
     crate::operations_timeline::record_session_operation(
         s,
         format!("Assigned 1 hunk to {lane}"),
-        format!("Assigned {path} to {lane}"),
-        vec![path.clone()],
+        format!("Assigned {} to {lane}", entry.path),
+        vec![entry.path.clone()],
         before,
     );
-    let message = format!("Assigned {path} to lane {lane} (keyboard alternative to drag)");
     s.lane_board.last_keyboard_alternative = Some("assignment.to_lane".to_owned());
-    s.pending_status = Some(message.clone());
-    s.set_status(message);
 }
 
 fn assign_to_new_lane(s: &mut State, tx: &mut Tx) {
@@ -1166,12 +1171,50 @@ fn assign_to_new_lane(s: &mut State, tx: &mut Tx) {
     assign_to_lane(s, tx);
 }
 
-fn unassign(s: &mut State, tx: &mut Tx) {
-    let Some(path) = s.changes.selected_entry().map(|entry| entry.path.clone()) else {
+fn unassign(s: &mut State, _tx: &mut Tx) {
+    let selected = s.changes.selected_entry().map(|entry| entry.path.clone());
+    let record = s
+        .assignments
+        .records
+        .iter()
+        .rev()
+        .find(|candidate| selected.as_deref() == Some(candidate.path.as_str()))
+        .or_else(|| s.assignments.records.last())
+        .cloned();
+    let Some(path) = selected.or_else(|| record.as_ref().map(|record| record.path.clone())) else {
         s.set_status("Unassign: no change selected");
         return;
     };
-    changes::unstage_file(s, tx);
+    let granularity = record
+        .as_ref()
+        .map_or(AssignmentGranularity::File, |record| record.granularity);
+    let key = record.as_ref().map(|record| record.key.clone());
+    let worktree_root = record.as_ref().and_then(|record| record.worktree_path.clone());
+    let staged_hunk_index = record.and_then(|record| record.staged_hunk_index);
+    let staged_line_indices = record.and_then(|record| record.staged_line_indices);
+    match assignment_mode(s.changes.capabilities.as_ref(), s.jj_view.loaded) {
+        AssignmentMode::GitIndex => {
+            s.dispatch(RepoAction::Unassign {
+                path: path.clone(),
+                key,
+                granularity,
+                staged_hunk_index,
+                staged_line_indices,
+                worktree_root: worktree_root.map(PathBuf::from),
+            });
+        }
+        AssignmentMode::JjSplit => {
+            s.dispatch_jj(JjAction::Unassign {
+                path: path.clone(),
+                key,
+                granularity,
+            });
+        }
+        AssignmentMode::Denied => {
+            s.set_status("Unassign: active backend does not support lane assignment");
+            return;
+        }
+    }
     let message = format!("Unassigned {path} (keyboard alternative to drag)");
     s.lane_board.last_keyboard_alternative = Some("assignment.unassign".to_owned());
     s.pending_status = Some(message.clone());
@@ -1247,17 +1290,24 @@ fn selection_for(
     hunk_index: Option<usize>,
     line_index: Option<usize>,
 ) -> Option<HunkSelection> {
-    Some(HunkSelection {
-        path: path.to_owned(),
-        hunk_index: hunk_index?,
-        line_indices: match granularity {
-            AssignmentGranularity::Line => line_index.map(|index| vec![index]),
-            AssignmentGranularity::File | AssignmentGranularity::Hunk => None,
-        },
+    assignment::selection_for(granularity, hunk_index, line_index).map(|mut selection| {
+        selection.path = path.to_owned();
+        selection
     })
 }
 
-/// Stages a file/hunk/line selection via `changes.rs` actions and reports a plain-language result.
+/// Worktree root of an isolated lane, when its lane is backed by a linked worktree (#119).
+fn lane_worktree_path(s: &State, lane_id: &str) -> Option<PathBuf> {
+    active_session(s)?
+        .lanes
+        .iter()
+        .find(|lane| lane.id == lane_id)
+        .and_then(|lane| lane.worktree_path.as_deref())
+        .map(PathBuf::from)
+}
+
+/// Assign a file/hunk/line to a lane through capability-gated Git index or jj split writes (#119).
+#[allow(clippy::too_many_arguments)]
 fn dispatch_assignment(
     s: &mut State,
     path: &str,
@@ -1266,6 +1316,8 @@ fn dispatch_assignment(
     hunk_index: Option<usize>,
     line_index: Option<usize>,
     target: &str,
+    lane_id: Option<String>,
+    keyboard: bool,
 ) {
     if let Some(index) = s
         .changes
@@ -1282,28 +1334,56 @@ fn dispatch_assignment(
         s.changes.select_index(index);
         s.lane_board.selected_unassigned = index;
     }
-    let description = match (granularity, hunk_index, line_index) {
-        (AssignmentGranularity::Line, Some(hunk), Some(line)) => {
-            format!("line {} of {path} (hunk {})", line + 1, hunk + 1)
+    let lane_id = lane_id.or_else(active_lane_id).unwrap_or_default();
+    let worktree_root = lane_worktree_path(s, &lane_id);
+    let mode = assignment_mode(s.changes.capabilities.as_ref(), s.jj_view.loaded);
+    match mode {
+        AssignmentMode::GitIndex => {
+            s.dispatch(RepoAction::Assign {
+                lane_id: lane_id.clone(),
+                lane_title: target.to_owned(),
+                path: path.to_owned(),
+                granularity,
+                hunk_index,
+                line_index,
+                worktree_root,
+            });
         }
-        (AssignmentGranularity::Hunk | AssignmentGranularity::Line, Some(hunk), _) => {
-            format!("hunk {} of {path}", hunk + 1)
+        AssignmentMode::JjSplit => {
+            s.dispatch_jj(JjAction::Assign {
+                lane_id: lane_id.clone(),
+                lane_title: target.to_owned(),
+                path: path.to_owned(),
+                granularity,
+                hunk_index,
+                line_index,
+            });
         }
-        _ => path.to_owned(),
-    };
-    if let Some(selection) = selection_for(path, granularity, hunk_index, line_index) {
-        s.dispatch(RepoAction::StageHunks(vec![selection]));
-    } else {
-        s.dispatch(RepoAction::StageFile(path.to_owned()));
+        AssignmentMode::Denied => {
+            s.set_status(format!(
+                "Assign {path} to {target}: active backend does not support assignment"
+            ));
+            return;
+        }
     }
+    if !s.assignments.conflicts.is_empty() {
+        // The conflict resolver already reported why the assignment was refused.
+        return;
+    }
+    let description = assignment::assignment_label(path, granularity, hunk_index, line_index);
     let message = format!(
-        "Assigned {description} ({}) to {target}",
-        granularity.label()
+        "Assigned {description} to {target}{}",
+        if keyboard {
+            " (keyboard alternative to drag)"
+        } else {
+            ""
+        }
     );
     s.pending_status = Some(message.clone());
     s.set_status(message);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn dispatch_drag_assignment(
     s: &mut State,
     path: &str,
@@ -1311,6 +1391,7 @@ fn dispatch_drag_assignment(
     hunk_index: Option<usize>,
     line_index: Option<usize>,
     target: &str,
+    lane_id: Option<String>,
 ) {
     let section = s
         .changes
@@ -1326,6 +1407,8 @@ fn dispatch_drag_assignment(
         hunk_index,
         line_index,
         target,
+        lane_id,
+        false,
     );
 }
 
@@ -1484,6 +1567,8 @@ pub fn confirm_new_session(s: &mut State, tx: &mut Tx) {
                 prompt.hunk_index,
                 prompt.line_index,
                 &format!("new branch {name}"),
+                Some(name.clone()),
+                false,
             );
             let message = format!(
                 "Started session \"{name}\" from unassigned {} ({}); staged for the new lane",
@@ -1627,6 +1712,8 @@ fn confirm_absorb(s: &mut State, _tx: &mut Tx) {
             pending.hunk_index,
             pending.line_index,
             &format!("commit {short_id}"),
+            active_lane_id(s),
+            false,
         );
     }
     crate::operations_timeline::record_session_operation(
@@ -1975,6 +2062,24 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                     p.accent
                 }),
         );
+    }
+    if !s.assignments.conflicts.is_empty() {
+        focus = focus.child(
+            text("Conflict resolver")
+                .key("assignment-conflict-resolver")
+                .font(type_::SECTION)
+                .color(p.warning),
+        );
+        for (i, explanation) in s.assignments.conflicts.iter().take(3).enumerate() {
+            focus = focus.child(
+                text(explanation.as_str())
+                    .key(format!("assignment-conflict-{i}"))
+                    .font(type_::MONO_CAPTION)
+                    .color(p.warning)
+                    .wrap()
+                    .min_w(0.0),
+            );
+        }
     }
 
     col()
@@ -2726,61 +2831,45 @@ fn render_lane(s: &State, i: usize) -> El {
                 let lane_id = drop_lane_id.clone();
                 let title = drop_title.clone();
                 move |st: &mut State, drag: &FileDrag, _pt, _tx| {
-                    stage_dropped_path(st, &lane_id, &title, drag.path.clone());
-                    if active_capabilities(st).stage_files || active_capabilities(st).split {
-                        dispatch_drag_assignment(
-                            st,
-                            &drag.path,
-                            AssignmentGranularity::File,
-                            None,
-                            None,
-                            &format!("lane {title}"),
-                        );
-                    }
+                    drop_assignment_on_lane(
+                        st,
+                        &lane_id,
+                        &title,
+                        &drag.path,
+                        AssignmentGranularity::File,
+                        None,
+                        None,
+                    );
                 }
             })
             .on_payload_drop_as({
                 let lane_id = drop_lane_id.clone();
                 let title = drop_title.clone();
                 move |st: &mut State, drag: &HunkDrag, _pt, _tx| {
-                    stage_dropped_path(
+                    drop_assignment_on_lane(
                         st,
                         &lane_id,
                         &title,
-                        format!("{} hunk {}", drag.path, drag.hunk_index + 1),
+                        &drag.path,
+                        AssignmentGranularity::Hunk,
+                        Some(drag.hunk_index),
+                        None,
                     );
-                    if active_capabilities(st).stage_files || active_capabilities(st).split {
-                        dispatch_drag_assignment(
-                            st,
-                            &drag.path,
-                            AssignmentGranularity::Hunk,
-                            Some(drag.hunk_index),
-                            None,
-                            &format!("lane {title}"),
-                        );
-                    }
                 }
             })
             .on_payload_drop_as({
                 let lane_id = drop_lane_id.clone();
                 let title = drop_title.clone();
                 move |st: &mut State, drag: &LineDrag, _pt, _tx| {
-                    stage_dropped_path(
+                    drop_assignment_on_lane(
                         st,
                         &lane_id,
                         &title,
-                        format!("{} line {}", drag.path, drag.line_index + 1),
+                        &drag.path,
+                        AssignmentGranularity::Line,
+                        Some(drag.hunk_index),
+                        Some(drag.line_index),
                     );
-                    if active_capabilities(st).stage_files || active_capabilities(st).split {
-                        dispatch_drag_assignment(
-                            st,
-                            &drag.path,
-                            AssignmentGranularity::Line,
-                            Some(drag.hunk_index),
-                            Some(drag.line_index),
-                            &format!("lane {title}"),
-                        );
-                    }
                 }
             })
             .on_payload_drop_as({
@@ -2848,6 +2937,8 @@ fn render_lane(s: &State, i: usize) -> El {
             &p,
         ));
 
+    let card_lane_id = lane_id.clone();
+    let card_title = title.clone();
     a11y::interactive(
         col()
             .key(format!("lane-card-{i}"))
@@ -2865,16 +2956,103 @@ fn render_lane(s: &State, i: usize) -> El {
                     p.card_border
                 },
             )
+            .accepts_payload(|_: &State, payload: &DragPayload| {
+                payload.is::<FileDrag>()
+                    || payload.is::<HunkDrag>()
+                    || payload.is::<LineDrag>()
+            })
+            .on_payload_drop_as({
+                let lane_id = card_lane_id.clone();
+                let title = card_title.clone();
+                move |st: &mut State, drag: &FileDrag, _pt, _tx| {
+                    drop_assignment_on_lane(
+                        st,
+                        &lane_id,
+                        &title,
+                        &drag.path,
+                        AssignmentGranularity::File,
+                        None,
+                        None,
+                    );
+                }
+            })
+            .on_payload_drop_as({
+                let lane_id = card_lane_id.clone();
+                let title = card_title.clone();
+                move |st: &mut State, drag: &HunkDrag, _pt, _tx| {
+                    drop_assignment_on_lane(
+                        st,
+                        &lane_id,
+                        &title,
+                        &drag.path,
+                        AssignmentGranularity::Hunk,
+                        Some(drag.hunk_index),
+                        None,
+                    );
+                }
+            })
+            .on_payload_drop_as({
+                let lane_id = card_lane_id.clone();
+                let title = card_title.clone();
+                move |st: &mut State, drag: &LineDrag, _pt, _tx| {
+                    drop_assignment_on_lane(
+                        st,
+                        &lane_id,
+                        &title,
+                        &drag.path,
+                        AssignmentGranularity::Line,
+                        Some(drag.hunk_index),
+                        Some(drag.line_index),
+                    );
+                }
+            })
             .child(header)
             .child(drop_zone)
             .child(staged_row)
             .child(render_commit_rail(s, i, &title)),
         "group",
         format!(
-            "Lane card {title}; keyboard alternative: alt+left / alt+right to switch, mod+alt+left / mod+alt+right to reorder"
+            "Lane card {title}; drop files, hunks or lines here; keyboard alternative: alt+left / alt+right to switch, mod+alt+left / mod+alt+right to reorder"
         ),
         &p,
     )
+}
+
+/// Apply a file/hunk/line drop onto a lane card or its staged drop zone (#119).
+#[allow(clippy::too_many_arguments)]
+fn drop_assignment_on_lane(
+    st: &mut State,
+    lane_id: &str,
+    title: &str,
+    path: &str,
+    granularity: AssignmentGranularity,
+    hunk_index: Option<usize>,
+    line_index: Option<usize>,
+) {
+    let caps = active_capabilities(st);
+    if !(caps.stage_files || caps.split) {
+        st.set_status(format!("Cannot assign to lane {title}: capability denied"));
+        return;
+    }
+    let label = match granularity {
+        AssignmentGranularity::File => path.to_owned(),
+        AssignmentGranularity::Hunk => {
+            format!("{path} hunk {}", hunk_index.map_or(1, |index| index + 1))
+        }
+        AssignmentGranularity::Line => {
+            format!("{path} line {}", line_index.map_or(1, |index| index + 1))
+        }
+    };
+    stage_dropped_path(st, lane_id, title, label);
+    dispatch_drag_assignment(
+        st,
+        path,
+        granularity,
+        hunk_index,
+        line_index,
+        &format!("lane {title}"),
+        Some(lane_id.to_owned()),
+    );
 }
 
 /// Adds a file or hunk dropped from Unassigned into a lane's staged commit zone (#118).

@@ -8,6 +8,7 @@
 
 mod common;
 mod m0_shell;
+mod m7_assignment;
 mod m1_git;
 mod m2_jj;
 mod m3_github;

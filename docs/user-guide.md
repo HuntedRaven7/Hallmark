@@ -309,6 +309,20 @@ Each card shows a status word, path, `+`/`−` line counts, hunk count, risk fla
   files at or above 100,000 diff lines offer **Stream** (`mod+alt+shift+o`) to opt in to the
   bounded streaming huge-diff viewer.
 
+### Assigning and unassigning lanes (M7)
+
+Drop a file, hunk or line onto a lane card or its **Start a commit...** staged drop zone to assign
+it (#119). The same action is available from the command palette with **Assign selection to
+focused lane** (`mod+alt+enter`), **Assign selection to new lane** (`mod+alt+shift+n`) and
+**Unassign selection from lane** (`mod+alt+shift+u`). Unassignment reverses the exact staged
+selection and restores the change to Unassigned, leaving working-tree bytes untouched.
+
+Assignment follows explicit backend capabilities: Git sessions stage whole files or individual
+hunks/lines in the index (or an isolated lane worktree) through the bounded `ProcessPool`, while
+jj sessions map assignment to `jj split` and unassignment to `jj restore` / operation-log undo
+without pretending a Git index exists. Conflicted or diverged files are refused and explained in
+the **Conflict resolver** panel on the lane board.
+
 ## Focus pane (M7 workspace)
 
 The **Focus** view (`mod+5`, or the Focus button in the navigation rail) is the third column of
