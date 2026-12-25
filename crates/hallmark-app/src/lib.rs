@@ -22,6 +22,7 @@ pub mod history;
 pub mod huge_diff;
 pub mod jj_view;
 pub mod lane_board;
+pub mod operations_timeline;
 pub mod pre_push;
 pub mod reorder;
 pub mod session;
@@ -127,6 +128,8 @@ pub struct State {
     pub focus_pane: focus_pane::FocusPaneState,
     /// Keyboard navigation state and alternatives to drags on the M7 lane board (#133).
     pub lane_board: lane_board::LaneBoardState,
+    /// Global and per-session Operations Timeline with plain-language undo (#128).
+    pub timeline: operations_timeline::OperationsTimelineState,
     /// Commit message editor for lane staged drop zones (#118).
     pub commit_editor: commit::CommitEditorState,
 }
@@ -220,6 +223,7 @@ impl State {
             desktop: desktop::DesktopState::default(),
             focus_pane: focus_pane::FocusPaneState::default(),
             lane_board: lane_board::LaneBoardState::default(),
+            timeline: operations_timeline::OperationsTimelineState::default(),
             commit_editor: commit::CommitEditorState::default(),
         }
     }
@@ -254,6 +258,7 @@ impl State {
             changes::sync_view(&mut state);
             state.restore_sessions();
             tabs::sync_badges(&mut state);
+            crate::operations_timeline::refresh(&mut state);
             return Ok(state);
         }
         let backend = Arc::new(GitBackend::new());
@@ -301,6 +306,7 @@ impl State {
         agent_review::sync_view(&mut state);
         state.restore_sessions();
         tabs::sync_badges(&mut state);
+        crate::operations_timeline::refresh(&mut state);
         Ok(state)
     }
 

@@ -290,8 +290,24 @@ Each card shows a status word, path, `+`/`−` line counts, hunk count, risk fla
   branch/session name, then creates a new branch-lane session from the selected unassigned changes
   and confirms the result in plain language.
 - Binary files show a text-diff-unavailable notice; large files offer **Load** (`alt+o`), and
-  files at or above 100,000 diff lines offer **Stream** (`mod+alt+shift+o`) to opt in to the
+  files at or above 100,000 diff lines offer **Stream** (`mod+alt+shift+i`) to opt in to the
   bounded streaming huge-diff viewer.
+
+### Operations Timeline (M7)
+
+Open the **Operations Timeline** from the navigation rail (`mod+alt+t`) to see plain-language
+operations with timestamps and the affected session (#128). Git entries combine the HEAD reflog,
+byte-exact discard snapshots and automatic stash backups; jj entries come from `jj op log` and
+restore via `jj op restore`. Workspace actions such as hunk assignment and absorb are also
+recorded with the session they affected.
+
+- Filter the timeline with the **All sessions** / session buttons above the list or `mod+alt+d`
+  to cycle the session filter.
+- Navigate entries with `mod+alt+i` / `mod+alt+m` (or click a row), then `mod+alt+q` to inspect
+  the snapshot preview: affected files, unified diff and any safety warnings.
+- Press `mod+alt+z` or click **Revert selected operation** for one-click undo. Where safe, Hallmark
+  restores HEAD, index, working tree and session metadata. When uncommitted changes or an
+  in-progress merge/rebase would be lost, the revert is refused with a plain-language warning.
 
 ## Focus pane (M7 workspace)
 
