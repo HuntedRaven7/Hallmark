@@ -218,7 +218,7 @@ fn m7_unassigned_drags_assign_file_and_absorb_hunk_into_commit() {
         .expect("file card expands hunk/line cards");
     let preview_text = tree_text(&preview);
     assert!(
-        preview_text.contains("Absorb hunk 1 of src/lane.rs")
+        preview_text.contains("Absorb src/lane.rs hunk 1")
             && preview_text.contains("confirm with mod+alt+shift+enter"),
         "hunk drag should preview absorb into a commit: {preview_text}"
     );

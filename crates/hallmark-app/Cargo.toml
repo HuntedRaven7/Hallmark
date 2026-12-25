@@ -11,6 +11,11 @@ repository.workspace = true
 name = "hallmark-app"
 path = "src/main.rs"
 
+[[bench]]
+name = "lane_board"
+path = "benches/lane_board.rs"
+harness = false
+
 [features]
 # Rune's headless CLI flags (`--snap`, `--tree`, `--script`) are always available in
 # debug/CI builds via Rune's default `devtools` feature, but require `tooling` in
@@ -25,7 +30,7 @@ hallmark-forge.workspace = true
 hallmark-git.workspace = true
 hallmark-jj.workspace = true
 hallmark-review.workspace = true
-rune.workspace = true
+rune = { workspace = true, features = ["native-file-dialog"] }
 serde.workspace = true
 serde_json.workspace = true
 

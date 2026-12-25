@@ -160,12 +160,12 @@ fn scripted_keyboard_navigation_moves_visible_focus() {
     assert_eq!(
         seen,
         vec![
-            "tabs-new-button",
             "header-palette-button",
             "top-target-branch",
             "top-upstream-pill",
             "top-repo-switcher",
             "top-new-session",
+            "tabs-new-button",
             "nav-changes",
             "nav-review",
             "nav-history",

@@ -515,7 +515,13 @@ pub enum RepoAction {
     UnstageHunks(Vec<HunkSelection>),
     LoadLargeFile(String),
     RunVerify,
-    Push { force: bool },
+    Push {
+        force: bool,
+    },
+    /// Commit staged changes with a message from the lane commit editor (#118).
+    Commit {
+        message: String,
+    },
 }
 
 /// Result of an off-thread repository operation, drained on the UI thread.
@@ -694,6 +700,10 @@ pub fn perform(
         }
         RepoAction::RunVerify => run_verify_event(backend, repo, risk_config),
         RepoAction::Push { force } => push_event(backend, repo, force),
+        RepoAction::Commit { message } => match block_on(backend.commit(repo, &message)) {
+            Ok(change) => RepoEvent::Action(format!("Committed {} {}", change.id, change.title)),
+            Err(err) => RepoEvent::Error(err.to_string()),
+        },
     }
 }
 
