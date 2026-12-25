@@ -13,6 +13,7 @@ pub mod agent_review;
 pub mod badge_cues;
 pub mod changes;
 pub mod command;
+pub mod commit;
 pub mod contrast;
 pub mod desktop;
 pub mod diff_view;
@@ -129,6 +130,8 @@ pub struct State {
     pub lane_board: lane_board::LaneBoardState,
     /// Global and per-session Operations Timeline with plain-language undo (#128).
     pub timeline: operations_timeline::OperationsTimelineState,
+    /// Commit message editor for lane staged drop zones (#118).
+    pub commit_editor: commit::CommitEditorState,
 }
 
 impl Default for State {
@@ -221,6 +224,7 @@ impl State {
             focus_pane: focus_pane::FocusPaneState::default(),
             lane_board: lane_board::LaneBoardState::default(),
             timeline: operations_timeline::OperationsTimelineState::default(),
+            commit_editor: commit::CommitEditorState::default(),
         }
     }
 

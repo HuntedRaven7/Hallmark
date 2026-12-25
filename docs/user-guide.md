@@ -410,6 +410,24 @@ The planned `hallmark-agent` crate exposes:
 
 See [docs/architecture.md](architecture.md) and [SECURITY.md](../SECURITY.md).
 
+## Lane cards and commit rails (M7, #118)
+
+Open the lane board with `mod+alt+l` (or `--hallmark-view=lane-board` in headless captures).
+Each lane card's header shows the lane name, session kind icon, ahead/behind and unpushed
+counts, linked PR badge, CI status and per-lane risk summary. Push, Create PR and View PR
+buttons only appear as enabled when the active `CapabilitySet` and approval gates allow them;
+every lane action is a command in `CommandRegistry` and is available from the command palette.
+
+- The vertical commit rail renders commits oldest-to-newest by default; **Order**
+  (`mod+alt+shift+o`) switches to newest-to-oldest. Each commit has a drag handle and can be
+  expanded to show its changed files (**Files** / `mod+alt+shift+f`).
+- Drag files or individual hunks from the Unassigned column onto **"Start a commit..."** to
+  stage them into that lane; press **"Start a commit"** (or `mod+alt+c`) to open the commit
+  message editor and submit with **Commit** (`mod+alt+shift+t`). Staging and commit controls
+  respect the backend capabilities — jj working-copy sessions never expose a fake index.
+- Both lane cards and commit rails use bounded, virtualized scrolling so 100+ commits and many
+  lanes stay responsive; see `cargo bench -p hallmark-app --bench lane_board`.
+
 ## Where to go next
 
 - [Keyboard shortcut reference](keyboard.md) — every command and its platform-specific keys.
