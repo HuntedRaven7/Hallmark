@@ -12,7 +12,7 @@ use hallmark_app::shell::{self, RailPanel};
 use hallmark_app::{State, commit, lane_board, reorder};
 use hallmark_test::git::{GitFixture, GitRepo};
 use proptest::prelude::*;
-use rune::{Runtime, Tx};
+use rune::{Key, KeyEvent, Mods, Runtime, Tx};
 
 const DT: f64 = 1.0 / 60.0;
 
@@ -41,6 +41,19 @@ fn exec(rt: &mut Runtime<State>, command: &'static str) {
     let mut tx = Tx::default();
     shell::execute(&mut rt.state, &mut tx, command);
     settle(rt);
+}
+
+fn key(rt: &mut Runtime<State>, k: Key, mods: Mods) {
+    rt.key(KeyEvent { key: k, mods });
+    settle(rt);
+}
+
+fn shift_alt() -> Mods {
+    Mods {
+        alt: true,
+        shift: true,
+        ..Mods::NONE
+    }
 }
 
 fn subjects(repo: &GitRepo) -> Vec<String> {
@@ -416,13 +429,21 @@ fn rebase_conflicts_open_guided_resolver() {
 
     select_subject(&mut rt, "second edit");
     exec(&mut rt, "commit.card_up");
-    exec(&mut rt, "reorder.apply");
+    key(&mut rt, Key::Enter, shift_alt());
     assert!(
         !rt.state.reorder.conflicts.is_empty(),
         "conflicts surfaced: {}",
         rt.state.status
     );
-    assert!(rt.find("reorder-conflicts-title").is_some());
+    assert!(
+        rt.find("reorder-conflicts-title").is_some(),
+        "resolver keys in tree: {:?}",
+        rt.elements()
+            .iter()
+            .filter_map(|e| e.key.as_deref())
+            .filter(|k| k.starts_with("reorder-"))
+            .collect::<Vec<_>>()
+    );
     assert!(rt.find("reorder-conflict-theirs-0").is_some());
     // Resolver can continue through each conflict without losing work.
     for _ in 0..4 {

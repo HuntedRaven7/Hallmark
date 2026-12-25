@@ -850,6 +850,38 @@ fn sanitize_subject(subject: &str) -> String {
     subject.replace(['\r', '\n', '#'], " ")
 }
 
+/// Shell predicate checking whether `path` exists in `commit`'s first parent.
+fn path_exists_in_parent(commit: &CommitInfo, path: &str) -> String {
+    match commit.parents.first() {
+        Some(parent) => format!(
+            "git cat-file -e {parent}:\"{}\" 2>/dev/null",
+            shell_safe(path)
+        ),
+        None => "false".to_owned(),
+    }
+}
+
+/// Shell snippet reverting `path` in `commit` to its parent state (index + working tree).
+fn clear_path_snippet(commit: &CommitInfo, path: &str) -> String {
+    let safe = shell_safe(path);
+    let exists = path_exists_in_parent(commit, path);
+    let parent = commit.parents.first().map_or("", String::as_str);
+    format!(
+        "if {exists}; then git checkout {parent} -- \"{safe}\"; else git rm -f -- \"{safe}\"; fi"
+    )
+}
+
+/// Shell snippet re-applying `commit`'s change to `path` as uncommitted working-tree content.
+fn reapply_path_snippet(commit: &CommitInfo, path: &str) -> String {
+    let safe = shell_safe(path);
+    let exists = path_exists_in_parent(commit, path);
+    format!(
+        "if {exists}; then {} | git apply --3way; else git checkout {} -- \"{safe}\"; fi",
+        diff_snippet(commit, Some(path)),
+        commit.oid
+    )
+}
+
 /// Shell snippet producing the forward diff of `commit` (or its initial diff for a root commit).
 fn diff_snippet(commit: &CommitInfo, path: Option<&str>) -> String {
     let path_arg = path.map_or_else(String::new, |p| format!(" -- \"{}\"", shell_safe(p)));
@@ -965,12 +997,10 @@ pub fn plan_card_action(
                 }
                 CommitCardAction::UncommitFile { path, .. } => {
                     todo.push(format!("pick {} {}", c.oid, sanitize_subject(&c.subject)));
-                    let clear = if let Some(parent) = c.parents.first() {
-                        format!("git checkout {parent} -- \"{}\"", shell_safe(path))
-                    } else {
-                        format!("git rm -f -- \"{}\"", shell_safe(path))
-                    };
-                    todo.push(format!("exec {clear} && git commit --amend --no-edit"));
+                    todo.push(format!(
+                        "exec {} && git commit --amend --no-edit",
+                        clear_path_snippet(c, path)
+                    ));
                 }
                 CommitCardAction::UndoCommit { .. } => {
                     todo.push(format!("drop {} # {}", c.oid, sanitize_subject(&c.subject)));
@@ -993,10 +1023,11 @@ pub fn plan_card_action(
             | CommitCardAction::UndoCommit { .. }
             | CommitCardAction::Split { .. }
     ) {
-        todo.push(format!(
-            "exec {} | git apply --3way",
-            diff_snippet(target, path)
-        ));
+        let reapply = path.map_or_else(
+            || format!("{} | git apply --3way", diff_snippet(target, None)),
+            |path| reapply_path_snippet(target, path),
+        );
+        todo.push(format!("exec {reapply}"));
     }
     let description = match action {
         CommitCardAction::EditMessage { message, .. } => format!(
@@ -1223,7 +1254,12 @@ pub fn overlay(s: &State, p: &PaintTokens) -> Option<El> {
         return None;
     }
 
-    let mut body = col().key("reorder-dialog-body").w_full().gap(space::S2);
+    let mut body = col()
+        .key("reorder-dialog-body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(space::S2);
     if let Some(preview) = preview {
         body = body
             .child(
@@ -1547,7 +1583,8 @@ mod tests {
             uncommit
                 .todo
                 .iter()
-                .any(|l| l.contains("git checkout 2222222 -- \"src/a.rs\"")
+                .any(|l| l.contains("git cat-file -e 2222222:\"src/a.rs\"")
+                    && l.contains("git checkout 2222222 -- \"src/a.rs\"")
                     && l.contains("git commit --amend --no-edit"))
         );
         assert!(
