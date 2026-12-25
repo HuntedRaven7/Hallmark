@@ -85,7 +85,7 @@ pub const CARD_ROW_HEIGHT: f32 = 48.0;
 /// Maximum line cards shown per expanded hunk, keeping virtualization bounded (#117).
 pub const MAX_LINE_CARDS: usize = 8;
 /// Width of the Unassigned changes column on the accessible lane board (#117).
-pub const UNASSIGNED_WIDTH: f32 = 288.0;
+pub const UNASSIGNED_WIDTH: f32 = 220.0;
 
 /// Column currently focused on the lane board.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -260,8 +260,15 @@ pub struct LineDrag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CardRow {
     File(usize),
-    Hunk { file: usize, hunk: usize },
-    Line { file: usize, hunk: usize, line: usize },
+    Hunk {
+        file: usize,
+        hunk: usize,
+    },
+    Line {
+        file: usize,
+        hunk: usize,
+        line: usize,
+    },
 }
 
 /// Presentation of one lane card header derived purely from `State` (#118).
@@ -1253,7 +1260,12 @@ fn dispatch_assignment(
         .entries
         .iter()
         .position(|entry| entry.path == path && entry.section == section)
-        .or_else(|| s.changes.entries.iter().position(|entry| entry.path == path))
+        .or_else(|| {
+            s.changes
+                .entries
+                .iter()
+                .position(|entry| entry.path == path)
+        })
     {
         s.changes.select_index(index);
         s.lane_board.selected_unassigned = index;
@@ -1347,11 +1359,12 @@ fn default_session_name(s: &State) -> String {
     let mut seq = s.sessions.len() + 1;
     loop {
         let candidate = format!("new-branch-{seq}");
-        let exists = s
-            .sessions
-            .sessions()
-            .iter()
-            .any(|session| session.title.trim().eq_ignore_ascii_case(candidate.as_str()));
+        let exists = s.sessions.sessions().iter().any(|session| {
+            session
+                .title
+                .trim()
+                .eq_ignore_ascii_case(candidate.as_str())
+        });
         if !exists {
             return candidate;
         }
@@ -1370,14 +1383,9 @@ pub fn open_new_session_prompt(s: &mut State, tx: &mut Tx) {
         .pending_absorb
         .as_ref()
         .filter(|pending| pending.path == entry.path)
-        .map_or(
-            (AssignmentGranularity::File, None, None),
-            |pending| (
-                pending.granularity,
-                pending.hunk_index,
-                pending.line_index,
-            ),
-        );
+        .map_or((AssignmentGranularity::File, None, None), |pending| {
+            (pending.granularity, pending.hunk_index, pending.line_index)
+        });
     let name = default_session_name(s);
     s.lane_board.name_edit = rune::TextEdit::new(&name);
     s.rail_panel = Some(RailPanel::LaneBoard);
@@ -1418,12 +1426,8 @@ pub fn confirm_new_session(s: &mut State, tx: &mut Tx) {
         .repo_id
         .clone()
         .unwrap_or_else(|| hallmark_core::RepoId::new("workspace"));
-    let session = Session::from_unassigned_changes(
-        repo_id,
-        s.workspace_bar.target_label(),
-        name.clone(),
-        0,
-    );
+    let session =
+        Session::from_unassigned_changes(repo_id, s.workspace_bar.target_label(), name.clone(), 0);
     match tabs::open_session(s, tx, session) {
         Ok(_) => {
             s.lane_board.new_session_prompt = None;
@@ -1456,7 +1460,13 @@ pub fn cancel_new_session(s: &mut State, _tx: &mut Tx) {
 
 /// Opts in to streaming `huge_diff` loading for one unassigned file (#117).
 pub fn opt_in_huge_diff(s: &mut State, _tx: &mut Tx, path: &str) {
-    let Some(entry) = s.changes.entries.iter().find(|entry| entry.path == path).cloned() else {
+    let Some(entry) = s
+        .changes
+        .entries
+        .iter()
+        .find(|entry| entry.path == path)
+        .cloned()
+    else {
         s.set_status(format!("No unassigned file: {path}"));
         return;
     };
@@ -2098,7 +2108,8 @@ fn render_file_card(s: &State, i: usize) -> El {
                 .key(format!("assignment-risk-{i}"))
                 .font(type_::MONO_CAPTION)
                 .color(*color)
-                .truncate_fade(),
+                .truncate_fade()
+                .min_w(0.0),
         );
     }
     if entry.binary {
@@ -2106,7 +2117,8 @@ fn render_file_card(s: &State, i: usize) -> El {
             text("[binary]")
                 .key(format!("assignment-binary-{i}"))
                 .font(type_::MONO_CAPTION)
-                .color(p.warning),
+                .color(p.warning)
+                .min_w(0.0),
         );
     }
     if entry.hunks > 0 && !entry.binary && !entry.conflicted {
@@ -2247,38 +2259,36 @@ fn render_file_card(s: &State, i: usize) -> El {
                 .map_or_else(String::new, |entry| entry.path.clone());
             st.set_status(format!("Unassigned change: {path}"));
         }))
-        .child(
-            a11y::drag_handle(
-                text("::")
-                    .key(format!("hunk-drag-handle-{i}"))
-                    .font(type_::MONO_CAPTION)
-                    .color(p.secondary_accent)
-                    .on_drag_payload(move |st: &State| {
-                        st.changes.entries.get(i).map(|entry| {
-                            let hunk_index = st
-                                .changes
-                                .unstaged_diff
-                                .files
-                                .iter()
-                                .chain(st.changes.staged_diff.files.iter())
-                                .find(|file| file.path == entry.path)
-                                .map_or(0, |file| file.hunks.len().saturating_sub(1));
-                            DragPayload::new(HunkDrag {
+        .child(a11y::drag_handle(
+            text("::")
+                .key(format!("hunk-drag-handle-{i}"))
+                .font(type_::MONO_CAPTION)
+                .color(p.secondary_accent)
+                .on_drag_payload(move |st: &State| {
+                    st.changes.entries.get(i).map(|entry| {
+                        let hunk_index = st
+                            .changes
+                            .unstaged_diff
+                            .files
+                            .iter()
+                            .chain(st.changes.staged_diff.files.iter())
+                            .find(|file| file.path == entry.path)
+                            .map_or(0, |file| file.hunks.len().saturating_sub(1));
+                        DragPayload::new(HunkDrag {
+                            path: entry.path.clone(),
+                            hunk_index,
+                            selection: HunkSelection {
                                 path: entry.path.clone(),
                                 hunk_index,
-                                selection: HunkSelection {
-                                    path: entry.path.clone(),
-                                    hunk_index,
-                                    line_indices: None,
-                                },
-                            })
+                                line_indices: None,
+                            },
                         })
-                    }),
-                &format!("hunk of {}", entry.path),
-                "alt+h to stage hunk",
-                &p,
-            ),
-        )
+                    })
+                }),
+            &format!("hunk of {}", entry.path),
+            "alt+h to stage hunk",
+            &p,
+        ))
         .accepts_payload(|_: &State, payload: &DragPayload| {
             payload.is::<FileDrag>() || payload.is::<HunkDrag>() || payload.is::<LineDrag>()
         })
@@ -2498,7 +2508,6 @@ fn render_line_card(s: &State, file: usize, hunk: usize, line: usize) -> El {
             payload.is::<FileDrag>() || payload.is::<HunkDrag>() || payload.is::<LineDrag>()
         })
 }
-
 
 fn lane_action_button(
     key: String,
