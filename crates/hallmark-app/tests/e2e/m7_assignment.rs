@@ -338,9 +338,8 @@ fn m7_assignment_jj_uses_split_and_restore_without_git_index() {
     );
     let assigned_text = tree_text(&assigned);
     assert!(
-        assigned_text.contains("Assigned src/lane.rs to lane")
-            && assigned_text.contains("(jj working copy)"),
-        "jj assignment must use split rather than a Git index: {assigned_text}"
+        assigned_text.contains("Split src/lane.rs into its own change"),
+        "jj assignment must map to jj split rather than a Git index: {assigned_text}"
     );
     assert_eq!(
         fs::read(fixture.repo().join("src/lane.rs")).expect("read file"),
@@ -350,8 +349,8 @@ fn m7_assignment_jj_uses_split_and_restore_without_git_index() {
     let log = fixture.log().expect("jj log");
     assert!(
         log.iter()
-            .any(|line| line.contains("Assign src/lane.rs to lane")),
-        "jj split should create a change describing the assigned lane: {log:?}"
+            .any(|line| line.contains("Split src/lane.rs from working copy")),
+        "jj split should create a change for the assigned file: {log:?}"
     );
     assert_eq!(
         git_output(fixture.repo(), &["diff", "--cached", "--name-only"]).trim(),
@@ -359,16 +358,38 @@ fn m7_assignment_jj_uses_split_and_restore_without_git_index() {
         "jj assignment must never claim a Git staging index exists"
     );
 
-    let steps = script("m7_assignment_jj_unassign.json");
-    let restored = capture_inline(&builder, "jj-restore", steps);
+    // Assign then unassign within one session so the assignment ledger can reverse the split.
+    let roundtrip = JjFixture::new().expect("roundtrip jj fixture");
+    roundtrip
+        .write_text("README.md", "Hallmark jj assignment fixture\n")
+        .expect("README");
+    roundtrip
+        .write_text("src/lane.rs", "pub fn base() {}\n")
+        .expect("base file");
+    roundtrip
+        .describe("base: jj fixture")
+        .expect("describe base");
+    roundtrip.new_change().expect("new working copy");
+    roundtrip
+        .write_text(
+            "src/lane.rs",
+            "pub fn added() {}\npub fn base() {}\npub fn tail() {}\n",
+        )
+        .expect("working-copy change");
+    roundtrip
+        .write_text("src/other.rs", "pub fn untouched() {}\n")
+        .expect("second unassigned file");
+    let roundtrip_before = fs::read(roundtrip.repo().join("src/lane.rs")).expect("read file");
+    let steps = script("m7_assignment_jj_roundtrip.json");
+    let restored = capture_inline(&board_app(roundtrip.repo()), "jj-restore", steps);
     let restored_text = tree_text(&restored);
     assert!(
         restored_text.contains("Unassigned src/lane.rs"),
         "unassignment should restore the jj working copy: {restored_text}"
     );
     assert_eq!(
-        fs::read(fixture.repo().join("src/lane.rs")).expect("read file"),
-        before,
+        fs::read(roundtrip.repo().join("src/lane.rs")).expect("read file"),
+        roundtrip_before,
         "jj unassignment must preserve exact working-tree bytes"
     );
 }

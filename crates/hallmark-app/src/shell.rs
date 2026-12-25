@@ -907,7 +907,6 @@ pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
     if !s.status_pinned && !s.status.starts_with("Focus: ") {
         s.status = format!("Command: {}", command.title);
     }
-    s.status_pinned = false;
     s.last_command = Some(id);
 }
 

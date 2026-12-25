@@ -29,7 +29,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::State;
 use crate::a11y;
-use crate::assignment::{self, AssignmentMode, assignment_mode};
+use crate::assignment::{
+    self, AssignmentBackend, AssignmentMode, AssignmentRecord, assignment_mode,
+};
 use crate::changes::{self, ChangeSection, RepoAction};
 use crate::command::Command;
 use crate::diff_view::{DiffSide, LineAnchor};
@@ -1306,7 +1308,7 @@ fn previous_unassigned(s: &mut State, _tx: &mut Tx) {
     select_unassigned_delta(s, -1);
 }
 
-fn assign_to_lane(s: &mut State, _tx: &mut Tx) {
+fn assign_to_lane(s: &mut State, tx: &mut Tx) {
     let lane = active_lane(s).unwrap_or_else(|| "focused lane".to_owned());
     let lane_id = active_lane_id(s);
     let Some(entry) = s.changes.selected_entry().cloned() else {
@@ -1315,6 +1317,22 @@ fn assign_to_lane(s: &mut State, _tx: &mut Tx) {
         ));
         return;
     };
+    if is_jj_board(s) {
+        // Stage-like assignment maps to jj split rather than a Git index (#129/#119).
+        jj_view::split_file(s, tx);
+        s.assignments.record(AssignmentRecord::new(
+            lane_id.unwrap_or_default(),
+            lane,
+            entry.path,
+            AssignmentGranularity::File,
+            None,
+            None,
+            None,
+            AssignmentBackend::JjSplit,
+        ));
+        s.lane_board.last_keyboard_alternative = Some("assignment.to_lane".to_owned());
+        return;
+    }
     let before = crate::operations_timeline::capture_active_session_metadata(s);
     dispatch_assignment(
         s,
@@ -4926,6 +4944,7 @@ mod tests {
             rename_from: None,
             additions: 2,
             deletions: 1,
+            hunks: 1,
             lines: 3,
             bytes: 42,
             too_large: false,
