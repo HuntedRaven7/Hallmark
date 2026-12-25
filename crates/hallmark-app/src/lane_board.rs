@@ -1783,8 +1783,11 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                 .font(type_::SECTION)
                 .color(p.text),
         );
-    if let Some(prompt) = &s.lane_board.new_session_prompt {
-        unassigned = unassigned
+    let prompt_content = if let Some(prompt) = &s.lane_board.new_session_prompt {
+        col()
+            .key("unassigned-prompt-form")
+            .w_full()
+            .gap(space::S1)
             .child(
                 text(format!("New branch / session for {}", prompt.path))
                     .key("unassigned-new-session-label")
@@ -1848,58 +1851,68 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                         "Cancel new session",
                         &p,
                     )),
-            );
+            )
     } else {
-        unassigned = unassigned.child(a11y::interactive(
-            row()
-                .key("unassigned-new-session")
-                .h(24.0)
-                .w_full()
-                .px(space::S2)
-                .items_center()
-                .radius(p.radius_sm)
-                .fill(p.control)
-                .hover_fill(p.control_hover)
-                .border(1.0, p.card_border)
-                .child(
-                    text("New branch / Start session")
-                        .font(type_::MONO_CAPTION)
-                        .color(p.text)
-                        .truncate_fade(),
-                )
-                .on_press(open_new_session_prompt),
-            "button",
-            "Commit to new branch / Start session (mod+alt+shift+b)",
-            &p,
-        ));
-    }
-    let unassigned = unassigned.child(
         col()
-            .key("lane-board-unassigned-viewport")
+            .key("unassigned-prompt-button")
             .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .scroll(ScrollSpec::default())
-            .child(
-                col()
-                    .key("lane-board-unassigned-rows")
+            .child(a11y::interactive(
+                row()
+                    .key("unassigned-new-session")
+                    .h(24.0)
                     .w_full()
-                    .growth(GrowthSpec::default())
-                    .gap(space::S1)
-                    .virtual_overscan(0.5, 2.0)
-                    .virtual_rows_version((
-                        s.lane_board.expanded.as_deref(),
-                        s.lane_board.loaded_huge.len(),
-                        s.changes.loaded_large_files.len(),
-                    ))
-                    .virtual_rows(
-                        row_count,
-                        CARD_ROW_HEIGHT,
-                        |_s: &State, i| Cow::Owned(format!("assignment-row-{i}")),
-                        render_unassigned_row,
-                    ),
-            ),
-    );
+                    .px(space::S2)
+                    .items_center()
+                    .radius(p.radius_sm)
+                    .fill(p.control)
+                    .hover_fill(p.control_hover)
+                    .border(1.0, p.card_border)
+                    .child(
+                        text("New branch / Start session")
+                            .font(type_::MONO_CAPTION)
+                            .color(p.text)
+                            .truncate_fade(),
+                    )
+                    .on_press(open_new_session_prompt),
+                "button",
+                "Commit to new branch / Start session (mod+alt+shift+b)",
+                &p,
+            ))
+    };
+    let unassigned = unassigned
+        .child(
+            col()
+                .key("unassigned-prompt-pane")
+                .w_full()
+                .child(prompt_content),
+        )
+        .child(
+            col()
+                .key("lane-board-unassigned-viewport")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .child(
+                    col()
+                        .key("lane-board-unassigned-rows")
+                        .w_full()
+                        .growth(GrowthSpec::default())
+                        .gap(space::S1)
+                        .virtual_overscan(0.5, 2.0)
+                        .virtual_rows_version((
+                            s.lane_board.expanded.as_deref(),
+                            s.lane_board.loaded_huge.len(),
+                            s.changes.loaded_large_files.len(),
+                        ))
+                        .virtual_rows(
+                            row_count,
+                            CARD_ROW_HEIGHT,
+                            |_s: &State, i| Cow::Owned(format!("assignment-row-{i}")),
+                            render_unassigned_row,
+                        ),
+                ),
+        );
 
     let lane_col = col()
         .key("lane-board-lanes")
