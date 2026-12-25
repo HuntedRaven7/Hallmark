@@ -229,6 +229,9 @@ pub struct LaneBoardState {
     /// Confirmed new-session assignment applied on the next `poll` frame, never inside `on_press`.
     #[serde(skip)]
     pub pending_new_session_action: Option<NewSessionPrompt>,
+    /// Reopens the lane board on the frame after a session-capability switch.
+    #[serde(skip)]
+    pub reopen_lane_board: bool,
 }
 
 /// Typed drag payload for a file/hunk/line moved from the Unassigned column.
@@ -1492,10 +1495,13 @@ pub fn apply_pending_new_session(s: &mut State, tx: &mut Tx, prompt: NewSessionP
         .unwrap_or_else(|| hallmark_core::RepoId::new("workspace"));
     let session =
         Session::from_unassigned_changes(repo_id, s.workspace_bar.target_label(), name.clone(), 0);
+    s.rail_panel = None;
     if let Err(err) = tabs::open_session(s, tx, session) {
+        s.rail_panel = Some(RailPanel::LaneBoard);
         s.set_status(format!("Could not start session \"{name}\": {err}"));
         return;
     }
+    s.lane_board.reopen_lane_board = true;
     dispatch_assignment(
         s,
         &prompt.path,

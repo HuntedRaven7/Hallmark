@@ -1024,6 +1024,10 @@ pub fn app_spec() -> AppSpec<State> {
 
 /// Per-frame callback draining off-thread repository events without performing any I/O.
 fn poll(s: &mut State, _dt: f64, tx: &mut Tx) -> bool {
+    if s.lane_board.reopen_lane_board {
+        s.lane_board.reopen_lane_board = false;
+        s.rail_panel = Some(RailPanel::LaneBoard);
+    }
     if let Some(pending) = s.lane_board.pending_new_session_action.take() {
         lane_board::apply_pending_new_session(s, tx, pending);
     }
