@@ -1189,9 +1189,13 @@ fn unassign(s: &mut State, _tx: &mut Tx) {
         .as_ref()
         .map_or(AssignmentGranularity::File, |record| record.granularity);
     let key = record.as_ref().map(|record| record.key.clone());
-    let worktree_root = record.as_ref().and_then(|record| record.worktree_path.clone());
-    let staged_hunk_index = record.and_then(|record| record.staged_hunk_index);
-    let staged_line_indices = record.and_then(|record| record.staged_line_indices);
+    let worktree_root = record
+        .as_ref()
+        .and_then(|record| record.worktree_path.clone());
+    let staged_hunk_index = record.as_ref().and_then(|record| record.staged_hunk_index);
+    let staged_line_indices = record
+        .as_ref()
+        .and_then(|record| record.staged_line_indices.clone());
     match assignment_mode(s.changes.capabilities.as_ref(), s.jj_view.loaded) {
         AssignmentMode::GitIndex => {
             s.dispatch(RepoAction::Unassign {
@@ -1334,7 +1338,7 @@ fn dispatch_assignment(
         s.changes.select_index(index);
         s.lane_board.selected_unassigned = index;
     }
-    let lane_id = lane_id.or_else(active_lane_id).unwrap_or_default();
+    let lane_id = lane_id.or_else(|| active_lane_id(s)).unwrap_or_default();
     let worktree_root = lane_worktree_path(s, &lane_id);
     let mode = assignment_mode(s.changes.capabilities.as_ref(), s.jj_view.loaded);
     match mode {
@@ -1697,11 +1701,7 @@ fn confirm_absorb(s: &mut State, _tx: &mut Tx) {
         .pending_absorb
         .as_ref()
         .map(|pending| pending.path.clone())
-        .or_else(|| {
-            s.changes
-                .selected_entry()
-                .map(|entry| entry.path.clone())
-        })
+        .or_else(|| s.changes.selected_entry().map(|entry| entry.path.clone()))
         .unwrap_or_else(|| "selected change".to_owned());
     if let Some(pending) = s.lane_board.pending_absorb.take() {
         dispatch_assignment(
@@ -2957,9 +2957,7 @@ fn render_lane(s: &State, i: usize) -> El {
                 },
             )
             .accepts_payload(|_: &State, payload: &DragPayload| {
-                payload.is::<FileDrag>()
-                    || payload.is::<HunkDrag>()
-                    || payload.is::<LineDrag>()
+                payload.is::<FileDrag>() || payload.is::<HunkDrag>() || payload.is::<LineDrag>()
             })
             .on_payload_drop_as({
                 let lane_id = card_lane_id.clone();

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use hallmark_app::assignment::{self, AssignmentBackend, assignment_mode, bytes_digest};
 use hallmark_app::changes::{self, RepoAction, RepoEvent};
 use hallmark_app::lane_board::AssignmentGranularity;
-use hallmark_core::{CapabilitySet, VcsCapabilities, VcsBackend};
+use hallmark_core::{CapabilitySet, VcsBackend, VcsCapabilities};
 use hallmark_git::{GitBackend, PartialStaging, process::block_on};
 use hallmark_review::risk::RiskConfig;
 use proptest::prelude::*;
@@ -38,24 +38,15 @@ fn worktree_bytes(root: &std::path::Path, path: &str) -> Vec<u8> {
 #[test]
 fn assignment_mode_is_capability_driven_and_never_assumes_git_index_for_jj() {
     assert_eq!(
-        assignment_mode(
-            Some(&CapabilitySet::vcs(VcsCapabilities::jj())),
-            true
-        ),
+        assignment_mode(Some(&CapabilitySet::vcs(VcsCapabilities::jj())), true),
         assignment::AssignmentMode::JjSplit
     );
     assert_eq!(
-        assignment_mode(
-            Some(&CapabilitySet::vcs(VcsCapabilities::jj())),
-            false
-        ),
+        assignment_mode(Some(&CapabilitySet::vcs(VcsCapabilities::jj())), false),
         assignment::AssignmentMode::Denied
     );
     assert_eq!(
-        assignment_mode(
-            Some(&CapabilitySet::vcs(VcsCapabilities::git())),
-            false
-        ),
+        assignment_mode(Some(&CapabilitySet::vcs(VcsCapabilities::git())), false),
         assignment::AssignmentMode::GitIndex
     );
 }
@@ -63,7 +54,9 @@ fn assignment_mode_is_capability_driven_and_never_assumes_git_index_for_jj() {
 #[test]
 fn conflicting_assignment_surfaces_conflict_resolver_explanations() {
     let fixture = hallmark_test::git::GitFixture::new().expect("fixture");
-    let conflict = fixture.conflict_fixture("assignment-conflict").expect("conflict");
+    let conflict = fixture
+        .conflict_fixture("assignment-conflict")
+        .expect("conflict");
     let backend = Arc::new(GitBackend::new());
     let repo = block_on(backend.open(conflict.repo.path())).expect("open conflict repo");
     let path = "shared.txt";
@@ -225,16 +218,16 @@ proptest! {
 fn hunk_and_line_assign_unassign_preserve_working_tree_and_index() {
     let fixture = hallmark_test::git::GitFixture::new().expect("fixture");
     let repo = fixture.init("assignment-partial").expect("init");
-    let original: String = (0..40)
-        .map(|index| format!("line {index}\n"))
-        .collect();
-    repo.write_text("src/lane.rs", &original).expect("base file");
+    let original: String = (0..40).map(|index| format!("line {index}\n")).collect();
+    repo.write_text("src/lane.rs", &original)
+        .expect("base file");
     repo.commit_all("base").expect("base commit");
 
     let mut modified = original.clone();
     modified.insert_str(0, "pub fn first_hunk() {}\n");
     modified.push_str("pub fn second_hunk() {}\n");
-    repo.write_text("src/lane.rs", &modified).expect("two hunks");
+    repo.write_text("src/lane.rs", &modified)
+        .expect("two hunks");
     let before = worktree_bytes(repo.path(), "src/lane.rs");
 
     let backend = Arc::new(GitBackend::new());

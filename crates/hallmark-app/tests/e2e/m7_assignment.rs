@@ -56,20 +56,26 @@ fn capture_inline(builder: &HeadlessApp, name: &str, steps: InputScript) -> Head
         .script_file(dir.join("script.json"))
         .frames(90)
         .every(5);
-    let run = app.capture(&dir).unwrap_or_else(|e| panic!("capture {name}: {e}"));
+    let run = app
+        .capture(&dir)
+        .unwrap_or_else(|e| panic!("capture {name}: {e}"));
     assert_snapshot(&run, SCENARIO, name);
     run
 }
 
 /// Two distant hunks in one file, with the first hunk starting on an added line.
-fn two_hunk_repo(fixture: &hallmark_test::git::GitFixture, name: &str) -> (std::path::PathBuf, String) {
+fn two_hunk_repo(
+    fixture: &hallmark_test::git::GitFixture,
+    name: &str,
+) -> (std::path::PathBuf, String) {
     let repo = fixture.init(name).expect("init repo");
     repo.write_text("README.md", "Hallmark assignment fixture\n")
         .expect("README");
     let original: String = (0..40)
         .map(|index| format!("fn line_{index}() {{}}\n"))
         .collect();
-    repo.write_text("src/lane.rs", &original).expect("base file");
+    repo.write_text("src/lane.rs", &original)
+        .expect("base file");
     repo.commit_all("base: fixture").expect("base commit");
     let mut modified = String::from("pub fn first_hunk() {}\n");
     modified.push_str(&original);
@@ -300,7 +306,9 @@ fn m7_assignment_jj_uses_split_and_restore_without_git_index() {
         eprintln!("SKIP [planned] M7 jj assignment E2E: jj is not on PATH");
         return;
     };
-    fixture.write_text("README.md", "Hallmark jj assignment fixture\n").expect("README");
+    fixture
+        .write_text("README.md", "Hallmark jj assignment fixture\n")
+        .expect("README");
     fixture
         .write_text("src/lane.rs", "pub fn base() {}\n")
         .expect("base file");
@@ -339,7 +347,8 @@ fn m7_assignment_jj_uses_split_and_restore_without_git_index() {
     );
     let log = fixture.log().expect("jj log");
     assert!(
-        log.iter().any(|line| line.contains("Assign src/lane.rs to lane")),
+        log.iter()
+            .any(|line| line.contains("Assign src/lane.rs to lane")),
         "jj split should create a change describing the assigned lane: {log:?}"
     );
     assert_eq!(

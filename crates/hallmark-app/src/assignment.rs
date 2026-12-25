@@ -175,7 +175,12 @@ impl AssignmentRecord {
     /// Plain-language description of this assignment.
     #[must_use]
     pub fn label(&self) -> String {
-        assignment_label(&self.path, self.granularity, self.hunk_index, self.line_index)
+        assignment_label(
+            &self.path,
+            self.granularity,
+            self.hunk_index,
+            self.line_index,
+        )
     }
 }
 
@@ -237,11 +242,9 @@ pub fn working_tree_bytes(root: &Path, path: &str) -> Result<Option<Vec<u8>>, St
     if !full.exists() {
         return Ok(None);
     }
-    std::fs::read(&full).map(Some).map_err(|e| {
-        format!(
-            "cannot read working-tree bytes for {path}: {e}"
-        )
-    })
+    std::fs::read(&full)
+        .map(Some)
+        .map_err(|e| format!("cannot read working-tree bytes for {path}: {e}"))
 }
 
 /// FNV-1a digest used to verify exact working-tree bytes before and after an assignment.
@@ -264,19 +267,31 @@ mod tests {
     fn assignment_mode_reads_capability_flags_not_backend_names() {
         assert_eq!(assignment_mode(None, false), AssignmentMode::GitIndex);
         assert_eq!(
-            assignment_mode(Some(&CapabilitySet::vcs(hallmark_core::VcsCapabilities::git())), false),
+            assignment_mode(
+                Some(&CapabilitySet::vcs(hallmark_core::VcsCapabilities::git())),
+                false
+            ),
             AssignmentMode::GitIndex
         );
         assert_eq!(
-            assignment_mode(Some(&CapabilitySet::vcs(hallmark_core::VcsCapabilities::jj())), true),
+            assignment_mode(
+                Some(&CapabilitySet::vcs(hallmark_core::VcsCapabilities::jj())),
+                true
+            ),
             AssignmentMode::JjSplit
         );
         assert_eq!(
-            assignment_mode(Some(&CapabilitySet::vcs(hallmark_core::VcsCapabilities::jj())), false),
+            assignment_mode(
+                Some(&CapabilitySet::vcs(hallmark_core::VcsCapabilities::jj())),
+                false
+            ),
             AssignmentMode::Denied
         );
         assert_eq!(
-            assignment_mode(Some(&CapabilitySet::vcs(hallmark_core::VcsCapabilities::none())), true),
+            assignment_mode(
+                Some(&CapabilitySet::vcs(hallmark_core::VcsCapabilities::none())),
+                true
+            ),
             AssignmentMode::Denied
         );
     }

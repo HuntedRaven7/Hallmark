@@ -454,17 +454,17 @@ impl State {
                     record.lane_title,
                     record.backend.label()
                 );
-                let already_listed = self
-                    .lane_board
-                    .staged
-                    .get(&record.lane_id)
-                    .is_some_and(|entries| {
-                        entries.iter().any(|entry| {
-                            entry == &record.path
-                                || entry.starts_with(&format!("{} hunk ", record.path))
-                                || entry.starts_with(&format!("{} line ", record.path))
-                        })
-                    });
+                let already_listed =
+                    self.lane_board
+                        .staged
+                        .get(&record.lane_id)
+                        .is_some_and(|entries| {
+                            entries.iter().any(|entry| {
+                                entry == &record.path
+                                    || entry.starts_with(&format!("{} hunk ", record.path))
+                                    || entry.starts_with(&format!("{} line ", record.path))
+                            })
+                        });
                 if !already_listed {
                     self.lane_board
                         .staged
@@ -490,7 +490,9 @@ impl State {
                 if let Some(key) = key {
                     self.assignments.remove(&key);
                 } else {
-                    self.assignments.records.retain(|record| record.path != path);
+                    self.assignments
+                        .records
+                        .retain(|record| record.path != path);
                 }
                 let hunk_prefix = format!("{path} hunk ");
                 let line_prefix = format!("{path} line ");
@@ -514,8 +516,7 @@ impl State {
             changes::RepoEvent::Conflicts(explanations) => {
                 self.assignments.set_conflicts(explanations);
                 self.pending_status = None;
-                self.changes
-                    .last_error = Some("Assignment blocked by conflicts".to_owned());
+                self.changes.last_error = Some("Assignment blocked by conflicts".to_owned());
                 self.dispatch(changes::RepoAction::Refresh);
                 self.set_status(
                     "Assignment blocked by conflicts — resolve in the conflict resolver",

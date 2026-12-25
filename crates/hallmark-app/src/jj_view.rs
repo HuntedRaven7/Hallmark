@@ -29,7 +29,7 @@ use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
 
 use crate::State;
 use crate::assignment::{
-    self, AssignmentBackend, AssignmentRecord, assignment_label, working_tree_bytes,
+    AssignmentBackend, AssignmentRecord, assignment_label, working_tree_bytes,
 };
 use crate::changes::{self, ChangeSection, RepoEvent, RepoSnapshot};
 use crate::command::CommandId;
@@ -364,6 +364,9 @@ pub fn perform(
             .map(|op| Some(format!("Undid: {}", op.description)))
             .map_err(|e| e.to_string()),
         JjAction::CreateBookmark => create_bookmark_at_working_copy(backend, repo).map(Some),
+        JjAction::Assign { .. } | JjAction::Unassign { .. } => {
+            unreachable!("assignment actions return before the general dispatch")
+        }
     };
     match result {
         Ok(last_action) => match load_jj(backend, repo) {
@@ -498,7 +501,9 @@ fn jj_unassign(
         Err(err) => return RepoEvent::Error(err),
     };
     let result = match granularity {
-        AssignmentGranularity::File => block_on(backend.restore(repo, &[path.to_owned()])).map(|_| ()),
+        AssignmentGranularity::File => {
+            block_on(backend.restore(repo, &[path.to_owned()])).map(|_| ())
+        }
         AssignmentGranularity::Hunk | AssignmentGranularity::Line => {
             block_on(backend.undo(repo, None)).map(|_| ())
         }

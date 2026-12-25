@@ -947,17 +947,19 @@ fn assign_git_selection(
         Err(err) => return assignment_failure(backend, repo, &root, err),
     };
     // Never stage over an unresolved conflict: surface the conflict resolver instead.
-    let unmerged = hallmark_git::status::status_at(&root).ok().is_some_and(|status| {
-        status.entries.iter().any(|entry| {
-            entry.path == path
-                && (entry.staged == StageStatus::Unmerged
-                    || entry.unstaged == StageStatus::Unmerged)
-        })
-    });
-    let marked = ConflictResolver::new(Arc::clone(backend.pool()))
-        .marker_conflicts(&root, None)
+    let unmerged = hallmark_git::status::status_at(&root)
         .ok()
-        .is_some_and(|views| views.iter().any(|view| view.path == path));
+        .is_some_and(|status| {
+            status.entries.iter().any(|entry| {
+                entry.path == path
+                    && (entry.staged == StageStatus::Unmerged
+                        || entry.unstaged == StageStatus::Unmerged)
+            })
+        });
+    let marked =
+        block_on(ConflictResolver::new(Arc::clone(backend.pool())).marker_conflicts(&root, None))
+            .ok()
+            .is_some_and(|views| views.iter().any(|view| view.path == path));
     if unmerged || marked {
         let conflicts = assignment_conflicts(backend, repo, &root);
         return if conflicts.is_empty() {

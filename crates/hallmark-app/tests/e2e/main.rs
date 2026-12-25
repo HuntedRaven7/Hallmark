@@ -8,13 +8,13 @@
 
 mod common;
 mod m0_shell;
-mod m7_assignment;
 mod m1_git;
 mod m2_jj;
 mod m3_github;
 mod m4_forges;
 mod m5_ux;
 mod m6_agent;
+mod m7_assignment;
 mod m7_desktop_chrome;
 mod m7_focus_pane;
 mod m7_keyboard_a11y;
