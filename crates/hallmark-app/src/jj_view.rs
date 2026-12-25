@@ -14,11 +14,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use hallmark_core::{
-    Bookmark, CapabilitySet, Change, ChangeId, Diff, FileStatus, HunkSelection, Repo, RepoId,
-    VcsBackend, VcsCapabilities, VcsCapability,
+    Bookmark, CapabilitySet, Change, ChangeId, Diff, FileStatus, HunkSelection, OperationId, Repo,
+    RepoId, VcsBackend, VcsCapabilities, VcsCapability,
 };
 use hallmark_git::process::block_on;
 use hallmark_git::status::{StageStatus, Status, StatusEntry};
+use hallmark_jj::history_edit::{AbsorbRequest, SquashRequest};
 use hallmark_jj::{
     BookmarkView, JjBackend, SplitRequest, SplitSelection, UndoEntry, find_git_root, find_jj_root,
 };
@@ -95,6 +96,12 @@ pub enum JjAction {
     RestoreFile(String),
     RestoreAll,
     UndoLast,
+    /// Restore to the parent of a specific [`UndoEntry`] operation via `restore_to_operation`.
+    RestoreToOperation(OperationId),
+    /// Squash `@` into its parent, optionally restricted to `paths` (#129).
+    Squash(Vec<String>),
+    /// Absorb `@` changes into mutable ancestors, optionally restricted to `paths` (#129).
+    Absorb(Vec<String>),
     CreateBookmark,
     /// Assign a file/hunk/line to a lane via `jj split` (#119).
     Assign {
@@ -111,6 +118,70 @@ pub enum JjAction {
         key: Option<String>,
         granularity: AssignmentGranularity,
     },
+    /// Move an existing local jj bookmark onto `@`.
+    MoveBookmark(String),
+}
+
+/// Plain-language explanation shown in the jj lane board and notice banner (#129).
+pub const NO_STAGING_EXPLANATION: &str = "jj snapshots edits into @ automatically — no staging area; split, restore, squash or absorb instead";
+
+/// Plain-language explanation for a capability-gated or Git-only action.
+#[must_use]
+pub fn capability_explanation(cap: VcsCapability) -> &'static str {
+    match cap {
+        VcsCapability::StagingIndex | VcsCapability::PartialStaging => {
+            "jj has no staging area — edits are snapshotted into @; use split, restore, squash or absorb"
+        }
+        VcsCapability::Stash => "Git stash is not available in jj — use split or a new change",
+        VcsCapability::Branches => "Git branches are not available in jj — use bookmarks",
+        VcsCapability::Bookmarks => "Bookmark operations require the bookmarks capability",
+        VcsCapability::OpLog => "Operation-log undo requires the op_log capability",
+        VcsCapability::Squash => "Squash requires the squash capability",
+        VcsCapability::Absorb => "Absorb requires the absorb capability",
+        VcsCapability::Split => "Split requires the split capability",
+        VcsCapability::Undo => "Undo requires the undo capability",
+        _ => "Action unavailable under the active capability profile",
+    }
+}
+
+/// Whether `cap` is enabled in the active jj capability profile.
+#[must_use]
+pub fn supports(caps: Option<&CapabilitySet>, cap: VcsCapability) -> bool {
+    caps.is_some_and(|caps| caps.supports_vcs(cap))
+}
+
+/// Short `@` lane title including the working-copy change id.
+#[must_use]
+pub fn active_lane_label(meta: &JjMeta) -> String {
+    let short: String = meta.change_id.chars().take(8).collect();
+    if short.is_empty() {
+        "@".to_owned()
+    } else {
+        format!("@ {short}")
+    }
+}
+
+/// Lanes derived from the jj working-copy change and local bookmarks (#129).
+///
+/// `@` is always first and active; every local bookmark maps to a named lane.
+#[must_use]
+pub fn lanes_from_meta(meta: &JjMeta) -> Vec<(String, String)> {
+    let mut lanes = vec![("@".to_owned(), active_lane_label(meta))];
+    for bookmark in meta
+        .bookmark_view
+        .local
+        .iter()
+        .chain(meta.bookmarks.iter().filter(|b| b.remote.is_none()))
+    {
+        if lanes
+            .iter()
+            .any(|(id, _)| id.as_str() == bookmark.name.as_str())
+        {
+            continue;
+        }
+        lanes.push((bookmark.name.clone(), bookmark.name.clone()));
+    }
+    lanes
 }
 
 /// Detect an existing `.jj/` workspace without ever creating one.
@@ -363,7 +434,37 @@ pub fn perform(
         JjAction::UndoLast => block_on(backend.undo(repo, None))
             .map(|op| Some(format!("Undid: {}", op.description)))
             .map_err(|e| e.to_string()),
+        JjAction::RestoreToOperation(op) => block_on(backend.restore_to_operation(repo, &op))
+            .map(|operation| Some(format!("Restored to: {}", operation.description)))
+            .map_err(|e| e.to_string()),
+        JjAction::Squash(paths) => block_on(backend.squash(
+            repo,
+            SquashRequest {
+                from: Some("@".to_owned()),
+                paths,
+                ..SquashRequest::default()
+            },
+        ))
+        .map(|change| Some(format!("Squashed @ into {}", change.id.as_str())))
+        .map_err(|e| e.to_string()),
+        JjAction::Absorb(paths) => block_on(backend.absorb(
+            repo,
+            AbsorbRequest {
+                paths,
+                ..AbsorbRequest::default()
+            },
+        ))
+        .map(|changes| {
+            Some(format!(
+                "Absorbed @ into {} ancestor change(s)",
+                changes.len()
+            ))
+        })
+        .map_err(|e| e.to_string()),
         JjAction::CreateBookmark => create_bookmark_at_working_copy(backend, repo).map(Some),
+        JjAction::MoveBookmark(name) => block_on(backend.move_bookmark(repo, &name, "@"))
+            .map(|_| Some(format!("Moved bookmark '{name}' to @")))
+            .map_err(|e| e.to_string()),
         JjAction::Assign { .. } | JjAction::Unassign { .. } => {
             unreachable!("assignment actions return before the general dispatch")
         }
@@ -573,7 +674,15 @@ pub fn handle_changes_command(s: &mut State, tx: &mut Tx, id: CommandId) {
         | "changes.unstage_hunk"
         | "changes.unstage_line"
         | "changes.stage_all" => {
-            s.set_status("jj has no staging area — edits are snapshotted into @");
+            let caps = s.jj_view.capabilities.or(s.changes.capabilities);
+            let detail = if supports(caps.as_ref(), VcsCapability::Split) {
+                "use split, restore, squash or absorb instead"
+            } else {
+                capability_explanation(VcsCapability::StagingIndex)
+            };
+            s.set_status(format!(
+                "jj has no staging area — edits are snapshotted into @; {detail}"
+            ));
         }
         _ => {}
     }
@@ -586,7 +695,25 @@ fn selected_path(s: &State) -> Option<String> {
         .map(|e| e.path.clone())
 }
 
+fn gate(s: &mut State, cap: VcsCapability) -> bool {
+    if supports(
+        s.jj_view
+            .capabilities
+            .as_ref()
+            .or(s.changes.capabilities.as_ref()),
+        cap,
+    ) {
+        true
+    } else {
+        s.set_status(capability_explanation(cap));
+        false
+    }
+}
+
 pub fn split_file(s: &mut State, _: &mut Tx) {
+    if !gate(s, VcsCapability::Split) {
+        return;
+    }
     let Some(path) = selected_path(s) else {
         s.set_status("Select a file in @ to split".to_owned());
         return;
@@ -597,6 +724,9 @@ pub fn split_file(s: &mut State, _: &mut Tx) {
 }
 
 pub fn split_hunk(s: &mut State, _: &mut Tx) {
+    if !gate(s, VcsCapability::Split) {
+        return;
+    }
     let Some(selection) = s.changes.hunk_selection(s, true) else {
         s.set_status("Select a file with diff hunks to split".to_owned());
         return;
@@ -610,6 +740,9 @@ pub fn split_hunk(s: &mut State, _: &mut Tx) {
 }
 
 pub fn split_line(s: &mut State, _: &mut Tx) {
+    if !gate(s, VcsCapability::Split) {
+        return;
+    }
     let Some(selection) = s.changes.hunk_selection(s, false) else {
         s.set_status("Select a diff line to split into its own change".to_owned());
         return;
@@ -623,6 +756,9 @@ pub fn split_line(s: &mut State, _: &mut Tx) {
 }
 
 pub fn restore_file(s: &mut State, _: &mut Tx) {
+    if !gate(s, VcsCapability::WorkingCopyChange) {
+        return;
+    }
     let Some(path) = selected_path(s) else {
         s.set_status("Select a file in @ to restore".to_owned());
         return;
@@ -653,6 +789,9 @@ pub fn cancel_restore(s: &mut State, _: &mut Tx) {
 }
 
 pub fn restore_all(s: &mut State, _: &mut Tx) {
+    if !gate(s, VcsCapability::WorkingCopyChange) {
+        return;
+    }
     s.jj_view.pending_restore = None;
     s.pending_status = Some("Restored working copy to its parent".to_owned());
     s.dispatch_jj(JjAction::RestoreAll);
@@ -660,11 +799,113 @@ pub fn restore_all(s: &mut State, _: &mut Tx) {
 
 pub fn undo_last(s: &mut State, _: &mut Tx) {
     s.jj_view.pending_restore = None;
+    if !supports(
+        s.jj_view
+            .capabilities
+            .as_ref()
+            .or(s.changes.capabilities.as_ref()),
+        VcsCapability::Undo,
+    ) {
+        s.set_status(capability_explanation(VcsCapability::Undo));
+        return;
+    }
     s.pending_status = Some("Undoing last jj operation".to_owned());
     s.dispatch_jj(JjAction::UndoLast);
 }
 
+/// Undoes one specific [`UndoEntry`] by restoring its parent operation (#129).
+///
+/// The parent operation is the repository state immediately before `entry` ran, so
+/// `restore_to_operation` removes only that operation and everything recorded after it.
+pub fn undo_entry(s: &mut State, entry: &UndoEntry) {
+    if !supports(
+        s.jj_view
+            .capabilities
+            .as_ref()
+            .or(s.changes.capabilities.as_ref()),
+        VcsCapability::OpLog,
+    ) {
+        s.set_status(capability_explanation(VcsCapability::OpLog));
+        return;
+    }
+    if !entry.restorable {
+        s.set_status("jj root operation cannot be restored".to_owned());
+        return;
+    }
+    let Some(parent) = entry.operation.parents.first().cloned() else {
+        s.set_status("This jj operation has no parent to restore".to_owned());
+        return;
+    };
+    s.jj_view.pending_restore = None;
+    let message = entry.menu_label();
+    s.pending_status = Some(message.clone());
+    s.set_status(message);
+    s.dispatch_jj(JjAction::RestoreToOperation(parent));
+}
+
+/// Undoes the most recent restorable entry from the jj operation log (#129).
+pub fn undo_latest_entry(s: &mut State, tx: &mut Tx) {
+    let Some(entry) = s
+        .jj_view
+        .meta
+        .undo_entries
+        .iter()
+        .find(|entry| entry.restorable && !entry.operation.parents.is_empty())
+        .cloned()
+    else {
+        undo_last(s, tx);
+        return;
+    };
+    undo_entry(s, &entry);
+}
+
+pub fn squash_at_working_copy(s: &mut State, _: &mut Tx) {
+    if !supports(
+        s.jj_view
+            .capabilities
+            .as_ref()
+            .or(s.changes.capabilities.as_ref()),
+        VcsCapability::Squash,
+    ) {
+        s.set_status(capability_explanation(VcsCapability::Squash));
+        return;
+    }
+    s.jj_view.pending_restore = None;
+    let message = "Squashed working copy @ into its parent".to_owned();
+    s.pending_status = Some(message.clone());
+    s.set_status(message);
+    s.dispatch_jj(JjAction::Squash(Vec::new()));
+}
+
+pub fn absorb_at_working_copy(s: &mut State, _: &mut Tx) {
+    if !supports(
+        s.jj_view
+            .capabilities
+            .as_ref()
+            .or(s.changes.capabilities.as_ref()),
+        VcsCapability::Absorb,
+    ) {
+        s.set_status(capability_explanation(VcsCapability::Absorb));
+        return;
+    }
+    s.jj_view.pending_restore = None;
+    let message = "Absorbed working copy @ into ancestor changes".to_owned();
+    s.pending_status = Some(message.clone());
+    s.set_status(message);
+    s.dispatch_jj(JjAction::Absorb(Vec::new()));
+}
+
 pub fn bookmark_at_working_copy(s: &mut State, _: &mut Tx) {
+    if !supports(
+        s.jj_view
+            .capabilities
+            .as_ref()
+            .or(s.changes.capabilities.as_ref()),
+        VcsCapability::Bookmarks,
+    ) {
+        s.set_status(capability_explanation(VcsCapability::Bookmarks));
+        return;
+    }
     s.pending_status = Some("Creating jj bookmark at @".to_owned());
     s.dispatch_jj(JjAction::CreateBookmark);
 }
@@ -1110,5 +1351,69 @@ mod tests {
         assert!(!is_working_copy_change(Some(&git)));
         assert_eq!(section_label(Some(&git)), "Unstaged");
         assert_eq!(section_label(None), "Unstaged");
+    }
+
+    #[test]
+    fn jj_capabilities_enable_history_editing_and_bookmarks_without_index() {
+        let jj = CapabilitySet::vcs(VcsCapabilities::jj());
+        for cap in [
+            VcsCapability::WorkingCopyChange,
+            VcsCapability::Bookmarks,
+            VcsCapability::OpLog,
+            VcsCapability::Split,
+            VcsCapability::Squash,
+            VcsCapability::Absorb,
+            VcsCapability::Undo,
+        ] {
+            assert!(supports(Some(&jj), cap), "jj should support {cap}");
+        }
+        for cap in [
+            VcsCapability::StagingIndex,
+            VcsCapability::PartialStaging,
+            VcsCapability::Stash,
+            VcsCapability::Branches,
+        ] {
+            assert!(!supports(Some(&jj), cap), "jj must not expose {cap}");
+        }
+        assert!(NO_STAGING_EXPLANATION.contains("no staging area"));
+        assert!(capability_explanation(VcsCapability::StagingIndex).contains("split"));
+    }
+
+    #[test]
+    fn jj_lanes_map_working_copy_and_local_bookmarks() {
+        let mut meta = JjMeta {
+            change_id: "abcdef1234567890".to_owned(),
+            description: "working copy: two files".to_owned(),
+            ..JjMeta::default()
+        };
+        assert_eq!(active_lane_label(&meta), "@ abcdef12");
+        assert_eq!(
+            lanes_from_meta(&meta),
+            vec![("@".to_owned(), "@ abcdef12".to_owned())]
+        );
+
+        meta.bookmarks = vec![
+            hallmark_core::Bookmark {
+                name: "feature".to_owned(),
+                target: Some(hallmark_core::CommitId::new("111122223333")),
+                remote: None,
+                is_tracked: false,
+            },
+            hallmark_core::Bookmark {
+                name: "origin/main".to_owned(),
+                target: None,
+                remote: Some("origin".to_owned()),
+                is_tracked: true,
+            },
+        ];
+        meta.bookmark_view = BookmarkView::from_bookmarks(meta.bookmarks.clone());
+        let lanes = lanes_from_meta(&meta);
+        assert_eq!(
+            lanes,
+            vec![
+                ("@".to_owned(), "@ abcdef12".to_owned()),
+                ("feature".to_owned(), "feature".to_owned()),
+            ]
+        );
     }
 }
