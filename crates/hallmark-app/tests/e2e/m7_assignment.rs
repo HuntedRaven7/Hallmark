@@ -359,7 +359,9 @@ fn m7_assignment_jj_uses_split_and_restore_without_git_index() {
     );
 
     // Assign then unassign within one session so the assignment ledger can reverse the split.
-    let roundtrip = JjFixture::new().expect("roundtrip jj fixture");
+    let roundtrip = JjFixture::new()
+        .expect("roundtrip jj fixture")
+        .expect("jj available");
     roundtrip
         .write_text("README.md", "Hallmark jj assignment fixture\n")
         .expect("README");
