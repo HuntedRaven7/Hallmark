@@ -896,7 +896,6 @@ fn position_of(commits: &[CommitInfo], short_id: &str) -> Result<usize, String> 
 /// approval, the guided conflict resolver and the `undo.rs` undo record with drag rewrites.
 /// Detach actions (uncommit file, undo commit, split) re-apply the detached diff at the end
 /// of the todo so content is preserved in the working tree for further rubbing.
-#[must_use]
 pub fn plan_card_action(
     commits: &[CommitInfo],
     action: &CommitCardAction,
@@ -1019,10 +1018,11 @@ pub fn plan_card_action(
         CommitCardAction::Split { .. } => "Split commit",
         _ => unreachable!(),
     };
-    let published = target
-        .published
-        .then(|| vec![target.short_id.clone()])
-        .unwrap_or_default();
+    let published = if target.published {
+        vec![target.short_id.clone()]
+    } else {
+        Vec::new()
+    };
     let requires_confirmation = !published.is_empty();
     let explanation = card_explanation(&description, &published, &todo);
     let squash_message = match action {
