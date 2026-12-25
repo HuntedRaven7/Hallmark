@@ -247,7 +247,7 @@ fn m7_timeline_jj_op_log_preview_and_revert() {
     block_on(backend.describe(&repo, "working copy: two lines")).expect("describe working copy");
     block_on(backend.create_bookmark(&repo, "main", None)).expect("create bookmark");
     block_on(backend.git_export(&repo)).expect("git export");
-    block_on(backend.new_change(&repo, Some("jj timeline change".to_owned()))).expect("new change");
+    block_on(backend.new_change(&repo, Some("jj timeline change"))).expect("new change");
     let before_log = fixture.log().expect("jj log before revert");
 
     let builder = app()

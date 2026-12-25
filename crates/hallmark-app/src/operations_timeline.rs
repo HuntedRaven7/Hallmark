@@ -820,7 +820,7 @@ pub fn revert_entry(s: &mut State, entry: &TimelineEntry) -> Result<RevertResult
             .map_err(|e| e.to_string())?;
             actions.push(format!(
                 "Restored jj repository to operation {}",
-                &op.description
+                op.description
             ));
         }
         TimelineBackend::Session => {
@@ -830,23 +830,19 @@ pub fn revert_entry(s: &mut State, entry: &TimelineEntry) -> Result<RevertResult
     }
     if let Some(metadata) = &entry.session_metadata {
         let restore = match s.sessions.find_mut(&metadata.session_id) {
-            Some(session) => {
-                if metadata.is_safe_to_restore(session, &s.session_store) {
-                    session.title = metadata.title.clone();
-                    session.selected_lane = metadata.selected_lane;
-                    session.target_branch = metadata.target_branch.clone();
-                    s.session_store
-                        .assignments
-                        .retain(|a| a.session_id != metadata.session_id);
-                    s.session_store
-                        .assignments
-                        .extend(metadata.assignments.iter().cloned());
-                    true
-                } else {
-                    false
-                }
+            Some(session) if metadata.is_safe_to_restore(session, &s.session_store) => {
+                session.title = metadata.title.clone();
+                session.selected_lane = metadata.selected_lane;
+                session.target_branch = metadata.target_branch.clone();
+                s.session_store
+                    .assignments
+                    .retain(|a| a.session_id != metadata.session_id);
+                s.session_store
+                    .assignments
+                    .extend(metadata.assignments.iter().cloned());
+                true
             }
-            None => false,
+            _ => false,
         };
         if !restore {
             warnings.push(
