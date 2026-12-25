@@ -147,6 +147,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             editor.lane_title
         ))
         .modal(true, |st: &mut State| st.commit_editor.close())
+        .active_descendant("commit-editor-message")
         .w(520.0)
         .padding(space::S3)
         .gap(space::S2)

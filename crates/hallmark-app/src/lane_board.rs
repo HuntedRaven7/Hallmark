@@ -883,6 +883,7 @@ fn start_commit(s: &mut State, _tx: &mut Tx) {
             |lane| lane.title.clone(),
         );
     crate::commit::open_for_lane(s, &lane_id, &title);
+    tx.focus("commit-editor-message", true);
 }
 
 fn push_lane(s: &mut State, tx: &mut Tx) {

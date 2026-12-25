@@ -96,17 +96,34 @@ fn m7_lane_header_metrics_and_order_toggle() {
 #[test]
 fn m7_pr_buttons_respect_capability_and_approval_gates() {
     let builder = tabs_app(5);
-    let gate = capture_script(&builder, SCENARIO, "pr-gate", "m7_lane_pr_gate.json", 50, 5);
-    assert_snapshot(&gate, SCENARIO, "pr-gate");
-    let tree = gate.tree().expect("PR gate tree");
+    let view = capture_script(&builder, SCENARIO, "pr-view", "m7_lane_pr_view.json", 40, 5);
+    assert_snapshot(&view, SCENARIO, "pr-view");
     assert!(
-        tree.assert_any_text("View PR #3").is_ok(),
+        view.tree()
+            .expect("PR view tree")
+            .assert_any_text("View PR #3")
+            .is_ok(),
         "approved forge capability opens the linked PR: {}",
-        crate::common::tree_text(&gate)
+        crate::common::tree_text(&view)
     );
+
+    let denied = capture_script(
+        &builder,
+        SCENARIO,
+        "pr-create-denied",
+        "m7_lane_pr_create_denied.json",
+        40,
+        5,
+    );
+    assert_snapshot(&denied, SCENARIO, "pr-create-denied");
     assert!(
-        tree.assert_any_text("Create PR unavailable").is_ok(),
-        "PR lane cannot create another PR"
+        denied
+            .tree()
+            .expect("PR create tree")
+            .assert_any_text("Create PR unavailable")
+            .is_ok(),
+        "PR lane cannot create another PR: {}",
+        crate::common::tree_text(&denied)
     );
 }
 

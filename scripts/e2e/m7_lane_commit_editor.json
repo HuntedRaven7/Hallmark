@@ -1,6 +1,5 @@
 [
   {"t": 0.10, "type": "tap", "key": "lane-start-commit-0"},
-  {"t": 0.20, "type": "focus_key", "key": "commit-editor-message"},
   {"t": 0.25, "type": "type", "text": "feat: lane rails"},
   {"t": 0.35, "type": "key", "name": "t", "cmd": true, "alt": true, "shift": true}
 ]
