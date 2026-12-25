@@ -250,6 +250,7 @@ Commands are grouped by category in registration order.
 | Previous operation in timeline | `mod+alt+m` | `⌥⌘M` | `Ctrl+Alt+M` | `timeline.previous` |
 | Preview selected operation snapshot | `mod+alt+q` | `⌥⌘Q` | `Ctrl+Alt+Q` | `timeline.preview` |
 | Undo selected operation | `mod+alt+z` | `⌥⌘Z` | `Ctrl+Alt+Z` | `timeline.undo` |
+| Cycle timeline session filter | `mod+alt+d` | `⌥⌘D` | `Ctrl+Alt+D` | `timeline.filter_next` |
 
 ## Split
 

@@ -273,6 +273,22 @@ Hallmark describes undoable operations in plain language (for example, "Undo: di
 to reflog entries (`Operation`), and jj operations map to its operation-log DAG with
 restore-to support.
 
+### Operations Timeline (M7)
+
+Open the **Operations Timeline** from the navigation rail (`mod+alt+t`) to see plain-language
+operations with timestamps and the affected session (#128). Git entries combine the HEAD reflog,
+byte-exact discard snapshots and automatic stash backups; jj entries come from `jj op log` and
+restore via `jj op restore`. Workspace actions such as hunk assignment and absorb are also
+recorded with the session they affected.
+
+- Filter the timeline with the **All sessions** / session buttons above the list or `mod+alt+d`
+  to cycle the session filter.
+- Navigate entries with `mod+alt+i` / `mod+alt+m` (or click a row), then `mod+alt+q` to inspect
+  the snapshot preview: affected files, unified diff and any safety warnings.
+- Press `mod+alt+z` or click **Revert selected operation** for one-click undo. Where safe, Hallmark
+  restores HEAD, index, working tree and session metadata. When uncommitted changes or an
+  in-progress merge/rebase would be lost, the revert is refused with a plain-language warning.
+
 ## Focus pane (M7 workspace)
 
 The **Focus** view (`mod+5`, or the Focus button in the navigation rail) is the third column of

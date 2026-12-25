@@ -509,6 +509,13 @@ pub fn commands() -> Vec<Command> {
             chord: mod_alt_key(ChordKey::Char('z')),
             run: undo_timeline,
         },
+        Command {
+            id: "timeline.filter_next",
+            title: "Cycle timeline session filter",
+            category: "Timeline",
+            chord: mod_alt_key(ChordKey::Char('d')),
+            run: |s, _tx| crate::operations_timeline::cycle_filter(s),
+        },
         // Split view and tab groups (#132) keyboard controls.
         Command {
             id: "split.horizontal",
@@ -1023,6 +1030,7 @@ fn assign_to_lane(s: &mut State, tx: &mut Tx) {
         ));
         return;
     };
+    let before = crate::operations_timeline::capture_active_session_metadata(s);
     changes::stage_file(s, tx);
     if let Some(lane_id) = active_lane_id(s) {
         let staged = s.lane_board.staged.entry(lane_id).or_default();
@@ -1030,6 +1038,13 @@ fn assign_to_lane(s: &mut State, tx: &mut Tx) {
             staged.push(path.clone());
         }
     }
+    crate::operations_timeline::record_session_operation(
+        s,
+        format!("Assigned 1 hunk to {lane}"),
+        format!("Assigned {path} to {lane}"),
+        vec![path.clone()],
+        before,
+    );
     let message = format!("Assigned {path} to lane {lane} (keyboard alternative to drag)");
     s.lane_board.last_keyboard_alternative = Some("assignment.to_lane".to_owned());
     s.pending_status = Some(message.clone());
@@ -1108,9 +1123,20 @@ fn confirm_absorb(s: &mut State, _tx: &mut Tx) {
         s.set_status("Absorb target is no longer available");
         return;
     };
-    let message = format!(
-        "Absorb confirmed into {} (keyboard alternative to drag)",
-        commit.short_id
+    let short_id = commit.short_id.clone();
+    let subject = commit.subject.clone();
+    let message = format!("Absorb confirmed into {short_id} (keyboard alternative to drag)");
+    let before = crate::operations_timeline::capture_active_session_metadata(s);
+    let path = s
+        .changes
+        .selected_entry()
+        .map_or_else(|| "selected change".to_owned(), |entry| entry.path.clone());
+    crate::operations_timeline::record_session_operation(
+        s,
+        format!("Absorbed changes into {short_id}"),
+        format!("Absorbed {path} into {short_id} {subject}"),
+        vec![path],
+        before,
     );
     s.lane_board.absorb_target = None;
     s.lane_board.last_keyboard_alternative = Some("absorb.confirm".to_owned());
@@ -1166,29 +1192,15 @@ fn cancel_edit_mode(s: &mut State, _tx: &mut Tx) {
 }
 
 fn move_timeline(s: &mut State, delta: isize) {
-    let entries = timeline_entries(s);
-    let next = (s.lane_board.timeline_selected as isize + delta).rem_euclid(entries.len() as isize)
-        as usize;
-    s.lane_board.timeline_selected = next;
-    s.set_status(format!("Timeline {}: {}", next + 1, entries[next]));
+    crate::operations_timeline::move_selection(s, delta);
 }
 
 fn preview_timeline(s: &mut State, _tx: &mut Tx) {
-    let entries = timeline_entries(s);
-    let index = s.lane_board.timeline_selected.min(entries.len() - 1);
-    s.set_status(format!("Timeline preview: {}", entries[index]));
+    crate::operations_timeline::preview_selected(s);
 }
 
 fn undo_timeline(s: &mut State, tx: &mut Tx) {
-    let before = s.changes.undo_stack.len();
-    changes::undo_discard(s, tx);
-    let message = if s.changes.undo_stack.len() < before {
-        "Undo: restored last discard snapshot".to_owned()
-    } else {
-        "Undo: no discard snapshot to restore".to_owned()
-    };
-    s.pending_status = Some(message.clone());
-    s.set_status(message);
+    crate::operations_timeline::revert_selected(s, tx);
 }
 
 fn open_split(s: &mut State, _tx: &mut Tx, axis: SplitAxis) {
