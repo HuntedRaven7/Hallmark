@@ -267,13 +267,8 @@ fn hunk_and_line_assign_unassign_preserve_working_tree_and_index() {
         assert_eq!(staged_paths(repo.path()), vec!["src/lane.rs".to_owned()]);
         let staged_diff = block_on(partial.staged_diff(repo.path())).expect("staged diff");
         let staged_text = format!("{:?}", staged_diff);
-        if granularity == AssignmentGranularity::Hunk {
-            assert!(staged_text.contains("pub fn first_hunk()"));
-            assert!(!staged_text.contains("pub fn second_hunk()"));
-        } else {
-            assert!(staged_text.contains("pub fn first_hunk()"));
-            assert!(!staged_text.contains("pub fn second_hunk()"));
-        }
+        assert!(staged_text.contains("pub fn first_hunk()"));
+        assert!(!staged_text.contains("pub fn second_hunk()"));
 
         let unassigned = changes::perform(
             Some(&backend),

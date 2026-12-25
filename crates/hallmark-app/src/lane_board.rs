@@ -1187,7 +1187,11 @@ fn unassign(s: &mut State, _tx: &mut Tx) {
         .find(|candidate| selected.as_deref() == Some(candidate.path.as_str()))
         .or_else(|| s.assignments.records.last())
         .cloned();
-    let Some(path) = selected.or_else(|| record.as_ref().map(|record| record.path.clone())) else {
+    let Some(path) = record
+        .as_ref()
+        .map(|record| record.path.clone())
+        .or(selected)
+    else {
         s.set_status("Unassign: no change selected");
         return;
     };

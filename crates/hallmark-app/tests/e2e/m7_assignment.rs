@@ -159,7 +159,8 @@ fn m7_assignment_drags_file_hunk_and_line_with_exact_worktree_preservation() {
     let unassigned_text = tree_text(&unassigned);
     assert!(
         unassigned_text.contains("Unassigned src/lane.rs"),
-        "command palette unassignment should restore the Unassigned list: {unassigned_text}"
+        "command palette unassignment should restore the Unassigned list: {}",
+        tree_text(&unassigned)
     );
     assert!(
         staged_diff(&repo).is_empty(),
@@ -252,7 +253,8 @@ fn m7_assignment_command_palette_assign_and_unassign_roundtrip() {
     );
     assert!(
         tree_text(&restored).contains("Unassigned src/lane.rs"),
-        "unassign should restore the Unassigned column"
+        "unassign should restore the Unassigned column: {}",
+        tree_text(&restored)
     );
     assert!(staged_diff(&repo).is_empty());
     assert_eq!(
