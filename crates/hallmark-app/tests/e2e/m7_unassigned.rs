@@ -33,7 +33,8 @@ fn rich_repo(fixture: &GitFixture) -> PathBuf {
         .expect("ci config");
     repo.write_binary("assets/logo.bin", &[0, 1, 2, 3])
         .expect("base binary");
-    repo.write_text("data/large.txt", "base\n").expect("base large");
+    repo.write_text("data/large.txt", "base\n")
+        .expect("base large");
     repo.commit_all("base: unassigned fixture")
         .expect("base commit");
 
