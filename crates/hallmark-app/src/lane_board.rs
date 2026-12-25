@@ -2725,7 +2725,7 @@ mod tests {
             suppression: None,
         });
         s.lane_board.expanded = Some("src/app.rs".to_owned());
-        assert_eq!(card_rows(&s).len(), 6);
+        assert_eq!(card_rows(&s).len(), 7);
         assert!(matches!(
             card_rows(&s)[1],
             CardRow::Hunk { file: 0, hunk: 0 }
