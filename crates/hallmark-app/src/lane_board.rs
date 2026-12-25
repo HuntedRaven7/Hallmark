@@ -81,7 +81,9 @@ pub const COMMIT_ROW_HEIGHT: f32 = 24.0;
 /// Maximum changed files shown under an expanded commit card.
 pub const MAX_EXPANDED_FILES: usize = 8;
 /// Maximum change/bookmark/op-log rows rendered in a jj lane's commit rail (#129).
-pub const MAX_JJ_RAIL_ROWS: usize = 5;
+pub const MAX_JJ_RAIL_ROWS: usize = 4;
+/// Height of the jj lane's bounded commit/bookmark/op-log rail.
+pub const JJ_COMMIT_RAIL_HEIGHT: f32 = 108.0;
 
 /// Column currently focused on the lane board.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1784,7 +1786,7 @@ fn jj_action_button(
         row()
             .key(key)
             .h(20.0)
-            .w(40.0)
+            .w(70.0)
             .px(space::S1)
             .items_center()
             .radius(p.radius_sm)
@@ -1841,76 +1843,90 @@ fn render_jj_lane_actions(s: &State, i: usize) -> El {
                 ),
         )
         .child(
-            row()
+            col()
                 .key(format!("jj-lane-buttons-{i}"))
-                .h(22.0)
                 .w_full()
                 .gap(space::S1)
-                .items_center()
-                .child(jj_action_button(
-                    s,
-                    format!("jj-split-file-{i}"),
-                    "Split file",
-                    VcsCapability::Split,
-                    jj_view::split_file,
-                    &p,
-                ))
-                .child(jj_action_button(
-                    s,
-                    format!("jj-split-hunk-{i}"),
-                    "Split hunk",
-                    VcsCapability::Split,
-                    jj_view::split_hunk,
-                    &p,
-                ))
-                .child(jj_action_button(
-                    s,
-                    format!("jj-split-line-{i}"),
-                    "Split line",
-                    VcsCapability::Split,
-                    jj_view::split_line,
-                    &p,
-                ))
-                .child(jj_action_button(
-                    s,
-                    format!("jj-restore-{i}"),
-                    "Restore",
-                    VcsCapability::WorkingCopyChange,
-                    jj_view::restore_file,
-                    &p,
-                ))
-                .child(jj_action_button(
-                    s,
-                    format!("jj-squash-{i}"),
-                    "Squash",
-                    VcsCapability::Squash,
-                    jj_view::squash_at_working_copy,
-                    &p,
-                ))
-                .child(jj_action_button(
-                    s,
-                    format!("jj-absorb-{i}"),
-                    "Absorb",
-                    VcsCapability::Absorb,
-                    jj_view::absorb_at_working_copy,
-                    &p,
-                ))
-                .child(jj_action_button(
-                    s,
-                    format!("jj-bookmark-{i}"),
-                    "Bookmark",
-                    VcsCapability::Bookmarks,
-                    jj_view::bookmark_at_working_copy,
-                    &p,
-                ))
-                .child(jj_action_button(
-                    s,
-                    format!("jj-undo-{i}"),
-                    "Undo op",
-                    VcsCapability::OpLog,
-                    jj_view::undo_latest_entry,
-                    &p,
-                )),
+                .child(
+                    row()
+                        .key(format!("jj-lane-buttons-row-0-{i}"))
+                        .h(20.0)
+                        .w_full()
+                        .gap(space::S1)
+                        .items_center()
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-split-file-{i}"),
+                            "Split file",
+                            VcsCapability::Split,
+                            jj_view::split_file,
+                            &p,
+                        ))
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-split-hunk-{i}"),
+                            "Split hunk",
+                            VcsCapability::Split,
+                            jj_view::split_hunk,
+                            &p,
+                        ))
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-split-line-{i}"),
+                            "Split line",
+                            VcsCapability::Split,
+                            jj_view::split_line,
+                            &p,
+                        ))
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-restore-{i}"),
+                            "Restore",
+                            VcsCapability::WorkingCopyChange,
+                            jj_view::restore_file,
+                            &p,
+                        )),
+                )
+                .child(
+                    row()
+                        .key(format!("jj-lane-buttons-row-1-{i}"))
+                        .h(20.0)
+                        .w_full()
+                        .gap(space::S1)
+                        .items_center()
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-squash-{i}"),
+                            "Squash",
+                            VcsCapability::Squash,
+                            jj_view::squash_at_working_copy,
+                            &p,
+                        ))
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-absorb-{i}"),
+                            "Absorb",
+                            VcsCapability::Absorb,
+                            jj_view::absorb_at_working_copy,
+                            &p,
+                        ))
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-bookmark-{i}"),
+                            "Bookmark",
+                            VcsCapability::Bookmarks,
+                            jj_view::bookmark_at_working_copy,
+                            &p,
+                        ))
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-undo-{i}"),
+                            "Undo op",
+                            VcsCapability::OpLog,
+                            jj_view::undo_latest_entry,
+                            &p,
+                        )),
+                ),
         )
 }
 
@@ -2481,17 +2497,17 @@ fn render_jj_commit_rail(s: &State, lane_index: usize, lane_title: &str) -> El {
     let vertical_line = col()
         .key(format!("jj-rail-line-{lane_index}"))
         .w(10.0)
-        .h(COMMIT_RAIL_HEIGHT)
+        .h(JJ_COMMIT_RAIL_HEIGHT)
         .items_center()
         .child(
             el().key(format!("jj-rail-stroke-{lane_index}"))
                 .w(2.0)
-                .h(COMMIT_RAIL_HEIGHT - 8.0)
+                .h(JJ_COMMIT_RAIL_HEIGHT - 8.0)
                 .fill(p.accent_subtle),
         );
     let mut rows = col()
         .key(format!("jj-rail-rows-{lane_index}"))
-        .h(COMMIT_RAIL_HEIGHT)
+        .h(JJ_COMMIT_RAIL_HEIGHT)
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
@@ -2507,7 +2523,7 @@ fn render_jj_commit_rail(s: &State, lane_index: usize, lane_title: &str) -> El {
             "jj change, bookmark and operation rail for lane {lane_title}"
         ))
         .w_full()
-        .h(COMMIT_RAIL_HEIGHT)
+        .h(JJ_COMMIT_RAIL_HEIGHT)
         .gap(space::S1)
         .child(vertical_line)
         .child(rows)
