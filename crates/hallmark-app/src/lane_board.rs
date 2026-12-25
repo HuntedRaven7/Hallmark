@@ -1387,7 +1387,8 @@ pub fn open_new_session_prompt(s: &mut State, tx: &mut Tx) {
             (pending.granularity, pending.hunk_index, pending.line_index)
         });
     let name = default_session_name(s);
-    s.lane_board.name_edit = rune::TextEdit::new(&name);
+    s.lane_board.name_edit.replace_text(&name);
+    s.lane_board.name_edit.set_caret(name.len());
     s.rail_panel = Some(RailPanel::LaneBoard);
     s.lane_board.new_session_prompt = Some(NewSessionPrompt {
         name,
@@ -1430,6 +1431,7 @@ pub fn confirm_new_session(s: &mut State, tx: &mut Tx) {
         Session::from_unassigned_changes(repo_id, s.workspace_bar.target_label(), name.clone(), 0);
     match tabs::open_session(s, tx, session) {
         Ok(_) => {
+            tx.focus("unassigned-new-session", false);
             s.lane_board.new_session_prompt = None;
             dispatch_assignment(
                 s,
@@ -1452,8 +1454,9 @@ pub fn confirm_new_session(s: &mut State, tx: &mut Tx) {
     }
 }
 
-pub fn cancel_new_session(s: &mut State, _tx: &mut Tx) {
+pub fn cancel_new_session(s: &mut State, tx: &mut Tx) {
     if s.lane_board.new_session_prompt.take().is_some() {
+        tx.focus("unassigned-new-session", false);
         s.set_status("New branch / session cancelled");
     }
 }
