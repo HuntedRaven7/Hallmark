@@ -11,7 +11,7 @@ use hallmark_app::operations_timeline::{
 };
 use hallmark_app::session::{Session, SessionKind};
 use hallmark_app::session_store::AssignmentRecord;
-use hallmark_core::RepoId;
+use hallmark_core::{RepoId, VcsBackend};
 use hallmark_git::process::block_on;
 use hallmark_git::{DiscardApproval, GitBackend, UndoEntryKind};
 use hallmark_test::git::GitFixture;
@@ -120,12 +120,12 @@ proptest! {
         prop_assert!(result.message.contains("Assigned 2 hunks to my-feature"));
         if diverge {
             prop_assert!(result.warnings.iter().any(|w| w.contains("session metadata changed")));
-            prop_assert_eq!(live.title, format!("{title} edited"));
+            prop_assert_eq!(live.title.as_str(), format!("{title} edited"));
             prop_assert_eq!(s.session_store.assignments.len(), 1);
         } else {
-            prop_assert_eq!(live.title, before.title);
+            prop_assert_eq!(live.title.as_str(), before.title.as_str());
             prop_assert_eq!(live.selected_lane, before.selected_lane);
-            prop_assert_eq!(live.target_branch, before.target_branch);
+            prop_assert_eq!(&live.target_branch, &before.target_branch);
             let paths: Vec<&str> = s.session_store.assignments.iter().map(|a| a.path.as_str()).collect();
             prop_assert_eq!(paths, vec![path_a.as_str(), path_b.as_str()]);
         }
