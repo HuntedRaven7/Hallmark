@@ -1017,6 +1017,7 @@ fn assign_git_selection(
 }
 
 /// Reverse a Git assignment using the exact staged selection captured at assignment time.
+#[allow(clippy::too_many_arguments)]
 fn unassign_git_selection(
     backend: &GitBackend,
     repo: &RepoId,

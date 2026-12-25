@@ -145,6 +145,7 @@ pub struct AssignmentRecord {
 impl AssignmentRecord {
     /// Create a record with a derived stable key.
     #[must_use]
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         lane_id: impl Into<String>,
         lane_title: impl Into<String>,

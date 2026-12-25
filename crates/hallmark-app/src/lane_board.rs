@@ -1288,18 +1288,6 @@ pub fn risk_badges(s: &State, path: &str) -> Vec<(String, Color)> {
     badges
 }
 
-fn selection_for(
-    path: &str,
-    granularity: AssignmentGranularity,
-    hunk_index: Option<usize>,
-    line_index: Option<usize>,
-) -> Option<HunkSelection> {
-    assignment::selection_for(granularity, hunk_index, line_index).map(|mut selection| {
-        selection.path = path.to_owned();
-        selection
-    })
-}
-
 /// Worktree root of an isolated lane, when its lane is backed by a linked worktree (#119).
 fn lane_worktree_path(s: &State, lane_id: &str) -> Option<PathBuf> {
     active_session(s)?
@@ -3470,6 +3458,18 @@ mod tests {
     use crate::command::CommandRegistry;
     use crate::shell::{RailPanel, default_commands};
     use rune::KeyPlatform;
+
+    fn selection_for(
+        path: &str,
+        granularity: AssignmentGranularity,
+        hunk_index: Option<usize>,
+        line_index: Option<usize>,
+    ) -> Option<HunkSelection> {
+        assignment::selection_for(granularity, hunk_index, line_index).map(|mut selection| {
+            selection.path = path.to_owned();
+            selection
+        })
+    }
 
     fn registry() -> CommandRegistry {
         let mut all = default_commands();
