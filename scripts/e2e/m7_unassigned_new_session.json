@@ -1,8 +1,112 @@
 [
-  {"t": 0.10, "type": "key", "name": "l", "cmd": true, "alt": true},
-  {"t": 0.25, "type": "key", "name": "b", "cmd": true, "alt": true, "shift": true},
-  {"t": 0.45, "focus_key": "unassigned-new-session-name"},
-  {"t": 0.55, "type": "key", "name": "a", "cmd": true},
-  {"t": 0.65, "type": "type", "text": "feature-from-unassigned"},
-  {"t": 1.10, "type": "tap", "key": "unassigned-start-session"}
+  {
+    "t": 0.1,
+    "type": "key",
+    "name": "l",
+    "cmd": true,
+    "alt": true
+  },
+  {
+    "t": 0.25,
+    "type": "key",
+    "name": "b",
+    "cmd": true,
+    "alt": true,
+    "shift": true
+  },
+  {
+    "t": 0.4,
+    "focus_key": "unassigned-new-session-name"
+  },
+  {
+    "t": 0.46,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.468,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.476,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.484,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.492,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.5,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.508,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.516,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.524,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.532,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.54,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.548,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.556,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.564,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.572,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.58,
+    "type": "key",
+    "name": "Backspace"
+  },
+  {
+    "t": 0.65,
+    "type": "type",
+    "text": "feature-from-unassigned",
+    "every": 0.03
+  },
+  {
+    "t": 1.5,
+    "type": "tap",
+    "key": "unassigned-start-session"
+  }
 ]
