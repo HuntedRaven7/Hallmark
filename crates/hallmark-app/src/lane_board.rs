@@ -2649,7 +2649,7 @@ mod tests {
     }
 
     fn change_entry(path: &str, status: hallmark_core::FileStatus) -> crate::changes::ChangeEntry {
-        ChangeEntry {
+        crate::changes::ChangeEntry {
             path: path.to_owned(),
             section: ChangeSection::Unstaged,
             status,

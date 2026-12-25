@@ -31,6 +31,9 @@ fn rich_repo(fixture: &GitFixture) -> PathBuf {
         .expect("smoke test");
     repo.write_text(".github/workflows/ci.yml", "name: CI\non: push\n")
         .expect("ci config");
+    repo.write_binary("assets/logo.bin", &[0, 1, 2, 3])
+        .expect("base binary");
+    repo.write_text("data/large.txt", "base\n").expect("base large");
     repo.commit_all("base: unassigned fixture")
         .expect("base commit");
 
@@ -199,6 +202,26 @@ fn m7_unassigned_drags_assign_file_and_absorb_hunk_into_commit() {
         .expect("git reset");
     assert!(status.success(), "git reset failed");
 
+    let preview = capture_script(
+        &builder,
+        SCENARIO,
+        "drag-absorb-preview",
+        "m7_unassigned_drag_hunk_preview.json",
+        90,
+        5,
+    );
+    assert_snapshot(&preview, SCENARIO, "drag-absorb-preview");
+    let preview_tree = preview.tree().expect("absorb preview tree");
+    preview_tree
+        .assert_key("assignment-expand-0")
+        .expect("file card expands hunk/line cards");
+    let preview_text = tree_text(&preview);
+    assert!(
+        preview_text.contains("Absorb hunk 1 of src/lane.rs")
+            && preview_text.contains("confirm with mod+alt+shift+enter"),
+        "hunk drag should preview absorb into a commit: {preview_text}"
+    );
+
     let absorbed = capture_script(
         &builder,
         SCENARIO,
@@ -208,14 +231,7 @@ fn m7_unassigned_drags_assign_file_and_absorb_hunk_into_commit() {
         5,
     );
     assert_snapshot(&absorbed, SCENARIO, "drag-absorb");
-    let tree = absorbed.tree().expect("absorb tree");
-    tree.assert_key("assignment-expand-0")
-        .expect("file card expands hunk/line cards");
     let text = tree_text(&absorbed);
-    assert!(
-        text.contains("Absorb hunk 1 of src/lane.rs"),
-        "hunk drag should preview absorb into a commit: {text}"
-    );
     assert!(
         text.contains("Absorb confirmed into"),
         "confirm chord should apply the absorb preview: {text}"
@@ -244,12 +260,18 @@ fn m7_unassigned_keyboard_equivalents_and_new_session_prompt() {
     assert_snapshot(&keyboard, SCENARIO, "keyboard-alt-l");
     let text = tree_text(&keyboard);
     assert!(
-        text.contains("Line 1 of hunk 1 in src/lane.rs"),
-        "line card press should select a line anchor: {text}"
-    );
-    assert!(
-        text.contains("Staged") || text.contains("staged"),
+        text.contains("Staged 1 hunk selection(s)"),
         "alt+l should stage the selected line via changes.rs: {text}"
+    );
+    let diff = std::process::Command::new("git")
+        .current_dir(&repo)
+        .args(["diff", "--cached"])
+        .output()
+        .expect("git diff --cached");
+    let staged_diff = String::from_utf8_lossy(&diff.stdout);
+    assert!(
+        staged_diff.contains("pub fn first_hunk()"),
+        "alt+l should stage the selected line: {staged_diff}"
     );
 
     let status = std::process::Command::new("git")
