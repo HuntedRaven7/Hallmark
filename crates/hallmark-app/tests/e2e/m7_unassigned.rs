@@ -316,8 +316,15 @@ fn m7_unassigned_keyboard_equivalents_and_new_session_prompt() {
     );
     assert_snapshot(&session, SCENARIO, "new-session");
     let tree = session.tree().expect("new session tree");
-    tree.assert_key("unassigned-new-session")
-        .expect("new session button returns after prompt closes");
+    tree.assert_key("changes-view")
+        .expect("new session transitions to the Changes view");
+    assert!(
+        !tree
+            .keys()
+            .iter()
+            .any(|key| key == "unassigned-new-session-dialog"),
+        "new session prompt must close after confirmation"
+    );
     let text = tree_text(&session);
     assert!(
         text.contains("Started session") && text.contains("new-branch-"),
