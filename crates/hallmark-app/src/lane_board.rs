@@ -20,13 +20,17 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use hallmark_core::{CapabilitySet, ForgeCapabilities, ForgeCapability, VcsCapabilities};
+use hallmark_core::{
+    CapabilitySet, ForgeCapabilities, ForgeCapability, OperationId, VcsCapabilities, VcsCapability,
+    VcsKind,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::State;
 use crate::a11y;
 use crate::changes;
 use crate::command::Command;
+use crate::jj_view;
 use crate::pre_push::PushDecisionKind;
 use crate::session::{
     self, Session, SessionCapabilities, SessionKind, SessionLane, session_capabilities,
@@ -76,6 +80,10 @@ pub const COMMIT_RAIL_HEIGHT: f32 = 134.0;
 pub const COMMIT_ROW_HEIGHT: f32 = 24.0;
 /// Maximum changed files shown under an expanded commit card.
 pub const MAX_EXPANDED_FILES: usize = 8;
+/// Maximum change/bookmark/op-log rows rendered in a jj lane's commit rail (#129).
+pub const MAX_JJ_RAIL_ROWS: usize = 4;
+/// Height of the jj lane's bounded commit/bookmark/op-log rail.
+pub const JJ_COMMIT_RAIL_HEIGHT: f32 = 108.0;
 
 /// Column currently focused on the lane board.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,6 +209,70 @@ pub struct LaneHeaderInfo {
     pub push_enabled: bool,
     pub create_pr_enabled: bool,
     pub view_pr_enabled: bool,
+}
+
+/// One row of a jj lane's commit rail: working-copy change, bookmark or operation-log entry (#129).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JjRailItem {
+    /// The mutable `@` change, shown as the active lane.
+    WorkingCopy { label: String, detail: String },
+    /// A local jj bookmark with its target change id.
+    Bookmark { name: String, change_id: String },
+    /// A jj operation-log entry whose parent can be restored via `restore_to_operation`.
+    OpLog {
+        id: String,
+        label: String,
+        parent: Option<OperationId>,
+        restorable: bool,
+    },
+}
+
+impl JjRailItem {
+    /// Primary short text displayed on the rail row.
+    #[must_use]
+    pub fn text(&self) -> String {
+        match self {
+            Self::WorkingCopy { label, .. } => label.clone(),
+            Self::Bookmark { name, change_id } => {
+                format!("bookmark {name} ({change_id})")
+            }
+            Self::OpLog { id, label, .. } => format!("op {id} · {label}"),
+        }
+    }
+
+    /// Secondary detail (file count, change id or undo availability).
+    #[must_use]
+    pub fn detail(&self) -> String {
+        match self {
+            Self::WorkingCopy { detail, .. } => detail.clone(),
+            Self::Bookmark { name, .. } => format!("jj bookmark {name}"),
+            Self::OpLog { restorable, .. } => {
+                if *restorable {
+                    "restore_to_operation".to_owned()
+                } else {
+                    "root operation".to_owned()
+                }
+            }
+        }
+    }
+
+    /// Plain-language accessible label for the row.
+    #[must_use]
+    pub fn accessible_label(&self) -> String {
+        match self {
+            Self::WorkingCopy { label, detail } => {
+                format!("Active jj working-copy lane {label}; {detail}")
+            }
+            Self::Bookmark { name, change_id } => {
+                format!(
+                    "jj bookmark {name} at change {change_id}; keyboard alternative: alt+left / alt+right to switch lanes"
+                )
+            }
+            Self::OpLog { label, .. } => {
+                format!("{label}; keyboard alternative: mod+alt+z to undo last operation")
+            }
+        }
+    }
 }
 
 /// Typed drag payload for reordering lanes between or within stacks.
@@ -666,10 +738,19 @@ fn active_session(s: &State) -> Option<&Session> {
 /// explicit — no UI action infers support from a provider name alone.
 #[must_use]
 pub fn effective_capabilities(s: &State, session: &Session) -> CapabilitySet {
-    let vcs = s
-        .changes
-        .capabilities
-        .map_or_else(VcsCapabilities::git, |caps| caps.vcs);
+    let vcs = if session.vcs == VcsKind::Jj {
+        // Intersect the jj profile with repository caps so a jj session never inherits
+        // Git staging/index flags, while explicit capability disables are still honoured.
+        let profile = VcsCapabilities::jj();
+        intersect_vcs(
+            profile,
+            s.changes.capabilities.map_or(profile, |caps| caps.vcs),
+        )
+    } else {
+        s.changes
+            .capabilities
+            .map_or_else(VcsCapabilities::git, |caps| caps.vcs)
+    };
     let forge = s
         .tabs
         .states
@@ -688,12 +769,95 @@ pub fn effective_capabilities(s: &State, session: &Session) -> CapabilitySet {
     CapabilitySet { vcs, forge }
 }
 
+fn intersect_vcs(a: VcsCapabilities, b: VcsCapabilities) -> VcsCapabilities {
+    let mut out = VcsCapabilities::none();
+    for cap in VcsCapability::all() {
+        out.set(*cap, a.get(*cap) && b.get(*cap));
+    }
+    out
+}
+
 /// Capability gate for the active session's lane actions.
 #[must_use]
 pub fn active_capabilities(s: &State) -> SessionCapabilities {
     active_session(s).map_or_else(SessionCapabilities::default, |session| {
         session_capabilities(session, effective_capabilities(s, session))
     })
+}
+
+/// Active VCS capability profile for the lane board (jj when a jj workspace is open).
+#[must_use]
+pub fn board_capabilities(s: &State) -> Option<&CapabilitySet> {
+    s.jj_view
+        .capabilities
+        .as_ref()
+        .or(s.changes.capabilities.as_ref())
+}
+
+/// Whether the lane board uses the capability-driven jj change/bookmark presentation (#129).
+///
+/// No action guesses from a backend name: this requires `WorkingCopyChange` without
+/// `StagingIndex`, plus an open jj workspace or jj session.
+#[must_use]
+pub fn is_jj_board(s: &State) -> bool {
+    jj_view::is_working_copy_change(board_capabilities(s))
+        && (s.jj.is_some()
+            || s.jj_view.loaded
+            || active_session(s).is_some_and(|session| session.vcs == VcsKind::Jj))
+}
+
+/// Rows of the jj lane commit rail: `@`, local bookmarks and operation-log entries (#129).
+#[must_use]
+pub fn jj_rail_items(s: &State) -> Vec<JjRailItem> {
+    let meta = &s.jj_view.meta;
+    let file_count = s
+        .changes
+        .entries
+        .iter()
+        .filter(|entry| entry.section == changes::ChangeSection::Unstaged)
+        .count();
+    let mut items = vec![JjRailItem::WorkingCopy {
+        label: jj_view::active_lane_label(meta),
+        detail: format!("{file_count} file(s) in @"),
+    }];
+    for bookmark in meta
+        .bookmark_view
+        .local
+        .iter()
+        .chain(meta.bookmarks.iter().filter(|b| b.remote.is_none()))
+    {
+        if items.len() >= MAX_JJ_RAIL_ROWS {
+            break;
+        }
+        if items.iter().any(|item| match item {
+            JjRailItem::Bookmark { name, .. } => name.as_str() == bookmark.name.as_str(),
+            _ => false,
+        }) {
+            continue;
+        }
+        let change_id: String = bookmark
+            .target
+            .as_ref()
+            .map(|oid| oid.as_str().chars().take(8).collect())
+            .unwrap_or_default();
+        items.push(JjRailItem::Bookmark {
+            name: bookmark.name.clone(),
+            change_id,
+        });
+    }
+    for entry in &meta.undo_entries {
+        if items.len() >= MAX_JJ_RAIL_ROWS {
+            break;
+        }
+        let short: String = entry.operation.id.as_str().chars().take(8).collect();
+        items.push(JjRailItem::OpLog {
+            id: short,
+            label: entry.menu_label(),
+            parent: entry.operation.parents.first().cloned(),
+            restorable: entry.restorable,
+        });
+    }
+    items
 }
 
 /// Commits of the active session ordered according to [`LaneBoardState::commit_order`].
@@ -970,6 +1134,10 @@ fn unapply_lane(s: &mut State, _tx: &mut Tx) {
 }
 
 fn start_commit(s: &mut State, tx: &mut Tx) {
+    if is_jj_board(s) {
+        s.set_status(jj_view::NO_STAGING_EXPLANATION);
+        return;
+    }
     s.lane_board.selected_card = 0;
     let lane_id = s
         .lane_board
@@ -1117,6 +1285,11 @@ fn previous_unassigned(s: &mut State, _tx: &mut Tx) {
 }
 
 fn assign_to_lane(s: &mut State, tx: &mut Tx) {
+    if is_jj_board(s) {
+        // Stage-like assignment maps to jj split rather than a Git index.
+        jj_view::split_file(s, tx);
+        return;
+    }
     let lane = active_lane(s).unwrap_or_else(|| "focused lane".to_owned());
     let Some(path) = s.changes.selected_entry().map(|entry| entry.path.clone()) else {
         s.set_status(format!(
@@ -1146,12 +1319,23 @@ fn assign_to_lane(s: &mut State, tx: &mut Tx) {
 }
 
 fn assign_to_new_lane(s: &mut State, tx: &mut Tx) {
+    if is_jj_board(s) {
+        s.set_status(
+            "jj has no Git branches — split the selection or create a bookmark at @ instead",
+        );
+        return;
+    }
     crate::tabs::create_session(s, tx, session::SessionKind::BranchLane);
     s.lane_board.last_keyboard_alternative = Some("assignment.to_new_lane".to_owned());
     assign_to_lane(s, tx);
 }
 
 fn unassign(s: &mut State, tx: &mut Tx) {
+    if is_jj_board(s) {
+        // Unassigning from @ maps to jj restore.
+        jj_view::restore_file(s, tx);
+        return;
+    }
     let Some(path) = s.changes.selected_entry().map(|entry| entry.path.clone()) else {
         s.set_status("Unassign: no change selected");
         return;
@@ -1164,6 +1348,13 @@ fn unassign(s: &mut State, tx: &mut Tx) {
 }
 
 fn absorb_into_commit(s: &mut State, _tx: &mut Tx) {
+    if is_jj_board(s) {
+        s.lane_board.last_keyboard_alternative = Some("absorb.into_commit".to_owned());
+        s.set_status(
+            "jj absorbs changes into mutable ancestors — use Absorb in the lane actions (capability-gated)",
+        );
+        return;
+    }
     let len = s.reorder.commits.len();
     if len == 0 {
         s.set_status("Absorb into commit: no commit cards available");
@@ -1207,7 +1398,11 @@ fn move_absorb_target(s: &mut State, _tx: &mut Tx, delta: isize) {
     ));
 }
 
-fn confirm_absorb(s: &mut State, _tx: &mut Tx) {
+fn confirm_absorb(s: &mut State, tx: &mut Tx) {
+    if is_jj_board(s) {
+        jj_view::absorb_at_working_copy(s, tx);
+        return;
+    }
     let Some(index) = s.lane_board.absorb_target else {
         s.set_status("No absorb target selected");
         return;
@@ -1349,23 +1544,42 @@ fn toggle_split_sync(s: &mut State, _tx: &mut Tx) {
 #[must_use]
 pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     let p = s.theme.paint();
-    let lanes: Vec<(String, String)> = s
-        .sessions
-        .active_id()
-        .and_then(|id| s.sessions.find(id))
-        .map(|session| {
-            session
-                .lanes
-                .iter()
-                .map(|lane| (lane.id.clone(), lane.title.clone()))
-                .chain(if session.lanes.is_empty() {
-                    Some((String::new(), "main".to_owned()))
-                } else {
-                    None
-                })
-                .collect()
-        })
-        .unwrap_or_else(|| vec![(String::new(), "main".to_owned())]);
+    let jj = is_jj_board(s);
+    let lanes: Vec<(String, String)> = if jj {
+        let session_lanes: Vec<(String, String)> = s
+            .sessions
+            .active()
+            .map(|session| {
+                session
+                    .lanes
+                    .iter()
+                    .map(|lane| (lane.id.clone(), lane.title.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if session_lanes.is_empty() {
+            jj_view::lanes_from_meta(&s.jj_view.meta)
+        } else {
+            session_lanes
+        }
+    } else {
+        s.sessions
+            .active_id()
+            .and_then(|id| s.sessions.find(id))
+            .map(|session| {
+                session
+                    .lanes
+                    .iter()
+                    .map(|lane| (lane.id.clone(), lane.title.clone()))
+                    .chain(if session.lanes.is_empty() {
+                        Some((String::new(), "main".to_owned()))
+                    } else {
+                        None
+                    })
+                    .collect()
+            })
+            .unwrap_or_else(|| vec![(String::new(), "main".to_owned())])
+    };
     let active_lane_title = lanes
         .get(
             s.sessions
@@ -1435,7 +1649,11 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     let unassigned = col()
         .key("lane-board-unassigned")
         .role("listbox")
-        .label("Unassigned changes")
+        .label(if jj {
+            "Working copy (@) files"
+        } else {
+            "Unassigned changes"
+        })
         .w(220.0)
         .min_w(0.0)
         .h_full()
@@ -1444,10 +1662,14 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
         .fill(p.card)
         .border(1.0, p.separator)
         .child(
-            text(format!("Unassigned ({})", s.changes.entries.len()))
-                .key("lane-board-unassigned-title")
-                .font(type_::SECTION)
-                .color(p.text),
+            text(if jj {
+                format!("Working copy @ ({})", s.changes.entries.len())
+            } else {
+                format!("Unassigned ({})", s.changes.entries.len())
+            })
+            .key("lane-board-unassigned-title")
+            .font(type_::SECTION)
+            .color(p.text),
         )
         .child(
             col()
@@ -1466,8 +1688,20 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                         .virtual_rows(
                             s.changes.entries.len(),
                             26.0,
-                            |_s: &State, i| Cow::Owned(format!("assignment-row-{i}")),
-                            render_unassigned_row,
+                            move |s: &State, i| {
+                                if is_jj_board(s) {
+                                    Cow::Owned(format!("jj-file-row-{i}"))
+                                } else {
+                                    Cow::Owned(format!("assignment-row-{i}"))
+                                }
+                            },
+                            move |s: &State, i| {
+                                if is_jj_board(s) {
+                                    render_jj_file_row(s, i)
+                                } else {
+                                    render_unassigned_row(s, i)
+                                }
+                            },
                         ),
                 ),
         );
@@ -1544,16 +1778,24 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                 .color(p.text_secondary)
                 .truncate_fade(),
         );
-    for (i, (title, chord)) in [
-        ("Assign to lane", "mod+alt+enter"),
-        ("Absorb into commit", "alt+shift+e"),
-        ("Enter edit mode", "alt+shift+q"),
-        ("Reorder lane", "mod+alt+left / right"),
-        ("Operations timeline", "mod+alt+i"),
-    ]
-    .iter()
-    .enumerate()
-    {
+    let hints: [(&str, &str); 5] = if jj {
+        [
+            ("Split file into change", "mod+alt+enter"),
+            ("Absorb into ancestors", "alt+shift+e"),
+            ("Restore @ file", "mod+alt+shift+u"),
+            ("Reorder lane", "mod+alt+left / right"),
+            ("Undo jj operation", "mod+alt+z"),
+        ]
+    } else {
+        [
+            ("Assign to lane", "mod+alt+enter"),
+            ("Absorb into commit", "alt+shift+e"),
+            ("Enter edit mode", "alt+shift+q"),
+            ("Reorder lane", "mod+alt+left / right"),
+            ("Operations timeline", "mod+alt+i"),
+        ]
+    };
+    for (i, (title, chord)) in hints.iter().enumerate() {
         focus = focus.child(
             text(format!("{title}: {chord}"))
                 .key(format!("lane-board-hint-{i}"))
@@ -1585,6 +1827,227 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                 .child(unassigned)
                 .child(lane_col)
                 .child(focus),
+        )
+}
+
+/// Working-copy `@` file row in a jj lane board: no stage or hunk drag handles (#129).
+fn render_jj_file_row(s: &State, i: usize) -> El {
+    let p = s.theme.paint();
+    let Some(entry) = s.changes.entries.get(i) else {
+        return row().key(format!("jj-file-row-{i}")).h(26.0).w_full();
+    };
+    let selected = s.lane_board.selected_unassigned == i;
+    let path = entry.path.clone();
+    a11y::interactive(
+        row()
+            .key(format!("jj-file-row-{i}"))
+            .h(26.0)
+            .grow(1.0)
+            .min_w(0.0)
+            .px(space::S2)
+            .gap(space::S2)
+            .items_center()
+            .radius(p.radius_sm)
+            .fill(if selected {
+                p.accent_selection_bg
+            } else {
+                Color::TRANSPARENT
+            })
+            .border(
+                1.0,
+                if selected {
+                    p.accent_selection_border
+                } else {
+                    p.separator
+                },
+            )
+            .checked(selected)
+            .child(
+                text(entry.status_label())
+                    .font(type_::MONO_CAPTION)
+                    .color(p.accent),
+            )
+            .child(
+                text(entry.path.as_str())
+                    .key(format!("jj-file-name-{i}"))
+                    .font(type_::MONO_CAPTION)
+                    .color(p.text)
+                    .truncate_fade(),
+            )
+            .on_press(move |st: &mut State, _tx: &mut Tx| {
+                st.lane_board.selected_unassigned = i;
+                st.changes.select_index(i);
+                st.set_status(format!(
+                    "Working copy @: {} — mod+alt+enter splits this file into its own change",
+                    path
+                ));
+            }),
+        "option",
+        format!(
+            "Working-copy @ file {} {}; keyboard alternative: mod+alt+enter to split into a change",
+            entry.status_label(),
+            entry.path
+        ),
+        &p,
+    )
+}
+
+/// Capability-gated button for a jj-native history-editing action (#129).
+fn jj_action_button(
+    s: &State,
+    key: String,
+    label: &'static str,
+    cap: VcsCapability,
+    run: fn(&mut State, &mut Tx),
+    p: &PaintTokens,
+) -> El {
+    let enabled = jj_view::supports(board_capabilities(s), cap);
+    let explanation = jj_view::capability_explanation(cap);
+    a11y::interactive(
+        row()
+            .key(key)
+            .h(20.0)
+            .w(70.0)
+            .px(space::S1)
+            .items_center()
+            .radius(p.radius_sm)
+            .fill(if enabled { p.control } else { p.bg })
+            .border(1.0, if enabled { p.card_border } else { p.separator })
+            .child(
+                text(label)
+                    .font(type_::MONO_CAPTION)
+                    .color(if enabled { p.text } else { p.text_disabled })
+                    .truncate_fade(),
+            )
+            .on_press(move |st: &mut State, tx: &mut Tx| {
+                if !jj_view::supports(
+                    st.jj_view
+                        .capabilities
+                        .as_ref()
+                        .or(st.changes.capabilities.as_ref()),
+                    cap,
+                ) {
+                    st.set_status(jj_view::capability_explanation(cap));
+                    return;
+                }
+                run(st, tx);
+            }),
+        "button",
+        format!("{label} — {explanation}"),
+        p,
+    )
+}
+
+/// Replaces the Git staged drop zone with jj's auto-snapshot explanation and
+/// capability-gated split/restore/squash/absorb/bookmark/undo controls (#129).
+fn render_jj_lane_actions(s: &State, i: usize) -> El {
+    let p = s.theme.paint();
+    col()
+        .key(format!("jj-lane-actions-{i}"))
+        .w_full()
+        .gap(space::S1)
+        .child(
+            row()
+                .key(format!("jj-lane-notice-{i}"))
+                .h(22.0)
+                .w_full()
+                .px(space::S2)
+                .items_center()
+                .fill(p.accent_subtle)
+                .border(1.0, p.accent_selection_border)
+                .child(
+                    text(jj_view::NO_STAGING_EXPLANATION)
+                        .key(format!("jj-lane-notice-text-{i}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text)
+                        .truncate_fade(),
+                ),
+        )
+        .child(
+            col()
+                .key(format!("jj-lane-buttons-{i}"))
+                .w_full()
+                .gap(space::S1)
+                .child(
+                    row()
+                        .key(format!("jj-lane-buttons-row-0-{i}"))
+                        .h(20.0)
+                        .w_full()
+                        .gap(space::S1)
+                        .items_center()
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-split-file-{i}"),
+                            "Split file",
+                            VcsCapability::Split,
+                            jj_view::split_file,
+                            &p,
+                        ))
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-split-hunk-{i}"),
+                            "Split hunk",
+                            VcsCapability::Split,
+                            jj_view::split_hunk,
+                            &p,
+                        ))
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-split-line-{i}"),
+                            "Split line",
+                            VcsCapability::Split,
+                            jj_view::split_line,
+                            &p,
+                        ))
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-restore-{i}"),
+                            "Restore",
+                            VcsCapability::WorkingCopyChange,
+                            jj_view::restore_file,
+                            &p,
+                        )),
+                )
+                .child(
+                    row()
+                        .key(format!("jj-lane-buttons-row-1-{i}"))
+                        .h(20.0)
+                        .w_full()
+                        .gap(space::S1)
+                        .items_center()
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-squash-{i}"),
+                            "Squash",
+                            VcsCapability::Squash,
+                            jj_view::squash_at_working_copy,
+                            &p,
+                        ))
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-absorb-{i}"),
+                            "Absorb",
+                            VcsCapability::Absorb,
+                            jj_view::absorb_at_working_copy,
+                            &p,
+                        ))
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-bookmark-{i}"),
+                            "Bookmark",
+                            VcsCapability::Bookmarks,
+                            jj_view::bookmark_at_working_copy,
+                            &p,
+                        ))
+                        .child(jj_action_button(
+                            s,
+                            format!("jj-undo-{i}"),
+                            "Undo op",
+                            VcsCapability::OpLog,
+                            jj_view::undo_latest_entry,
+                            &p,
+                        )),
+                ),
         )
 }
 
@@ -1742,10 +2205,23 @@ fn lane_action_button(
 
 fn render_lane(s: &State, i: usize) -> El {
     let p = s.theme.paint();
+    let jj = is_jj_board(s);
     let session = active_session(s);
     let lane = session.and_then(|session| session.lanes.get(i));
-    let lane_id = lane.map_or_else(|| "main".to_owned(), |lane| lane.id.clone());
-    let title = lane.map_or_else(|| "main".to_owned(), |lane| lane.title.clone());
+    let lane_id = lane.map_or_else(
+        || {
+            if jj {
+                "@".to_owned()
+            } else {
+                "main".to_owned()
+            }
+        },
+        |lane| lane.id.clone(),
+    );
+    let title = lane.map_or_else(
+        || jj_view::active_lane_label(&s.jj_view.meta),
+        |lane| lane.title.clone(),
+    );
     let info = session.map_or_else(
         || active_header_info(s),
         |session| lane_header_info(s, session),
@@ -1794,13 +2270,23 @@ fn render_lane(s: &State, i: usize) -> El {
                         .min_w(0.0)
                         .truncate_fade(),
                 )
-                .child(
+                .child(if jj {
+                    text("jj change")
+                        .key(format!("lane-ahead-behind-{i}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text_secondary)
+                } else {
                     text(format!("^{}v{}", info.ahead, info.behind))
                         .key(format!("lane-ahead-behind-{i}"))
                         .font(type_::MONO_CAPTION)
-                        .color(p.text_secondary),
-                )
-                .child(
+                        .color(p.text_secondary)
+                })
+                .child(if jj {
+                    text(format!("{} op(s)", s.jj_view.meta.undo_entries.len()))
+                        .key(format!("lane-unpushed-{i}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text_secondary)
+                } else {
                     text(format!("{} unpushed", info.unpushed))
                         .key(format!("lane-unpushed-{i}"))
                         .font(type_::MONO_CAPTION)
@@ -1808,8 +2294,8 @@ fn render_lane(s: &State, i: usize) -> El {
                             p.accent
                         } else {
                             p.text_secondary
-                        }),
-                ),
+                        })
+                }),
         )
         .child(
             row()
@@ -1819,15 +2305,22 @@ fn render_lane(s: &State, i: usize) -> El {
                 .gap(space::S2)
                 .items_center()
                 .child(
-                    text(info.pr_badge.as_str())
-                        .key(format!("lane-pr-badge-{i}"))
-                        .font(type_::MONO_CAPTION)
-                        .color(if info.pr_number.is_some() {
-                            p.accent
-                        } else {
-                            p.text_secondary
-                        })
-                        .truncate_fade(),
+                    text(if jj {
+                        match s.jj_view.meta.bookmark_view.local.first() {
+                            Some(bookmark) => format!("bookmark: {}", bookmark.name),
+                            None => "bookmarks: none".to_owned(),
+                        }
+                    } else {
+                        info.pr_badge.clone()
+                    })
+                    .key(format!("lane-pr-badge-{i}"))
+                    .font(type_::MONO_CAPTION)
+                    .color(if jj || info.pr_number.is_some() {
+                        p.accent
+                    } else {
+                        p.text_secondary
+                    })
+                    .truncate_fade(),
                 )
                 .child(
                     text(info.ci_status)
@@ -1848,14 +2341,45 @@ fn render_lane(s: &State, i: usize) -> El {
                         .truncate_fade(),
                 )
                 .child(
-                    text(s.lane_board.commit_order.label())
-                        .key(format!("lane-order-{i}"))
+                    text(if jj {
+                        "jj op log".to_owned()
+                    } else {
+                        s.lane_board.commit_order.label().to_owned()
+                    })
+                    .key(format!("lane-order-{i}"))
+                    .font(type_::MONO_CAPTION)
+                    .color(p.text_secondary)
+                    .truncate_fade(),
+                ),
+        )
+        .child(if jj {
+            let mut actions = row()
+                .key(format!("lane-actions-{i}"))
+                .h(22.0)
+                .w_full()
+                .gap(space::S1)
+                .items_center()
+                .child(lane_action_button(
+                    format!("lane-push-{i}"),
+                    "Push",
+                    "lane.push",
+                    lane_id.clone(),
+                    info.push_enabled,
+                    44.0,
+                    &p,
+                ));
+            if info.push_enabled
+                && jj_view::supports(board_capabilities(s), VcsCapability::Bookmarks)
+            {
+                actions = actions.child(
+                    text("bookmarks & op log")
                         .font(type_::MONO_CAPTION)
                         .color(p.text_secondary)
                         .truncate_fade(),
-                ),
-        )
-        .child(
+                );
+            }
+            actions
+        } else {
             row()
                 .key(format!("lane-actions-{i}"))
                 .h(22.0)
@@ -1906,8 +2430,8 @@ fn render_lane(s: &State, i: usize) -> El {
                     !s.reorder.commits.is_empty(),
                     44.0,
                     &p,
-                )),
-        );
+                ))
+        });
 
     let drop_lane_id = lane_id.clone();
     let drop_title = title.clone();
@@ -2031,27 +2555,36 @@ fn render_lane(s: &State, i: usize) -> El {
             &p,
         ));
 
-    a11y::interactive(
-        col()
-            .key(format!("lane-card-{i}"))
-            .h(LANE_CARD_HEIGHT)
-            .w_full()
-            .padding(space::S2)
-            .gap(space::S1)
-            .radius(p.radius_md)
-            .fill(if selected { p.card_hover } else { p.card })
-            .border(
-                1.0,
-                if selected {
-                    p.accent_selection_border
-                } else {
-                    p.card_border
-                },
-            )
-            .child(header)
+    let mut card = col()
+        .key(format!("lane-card-{i}"))
+        .h(LANE_CARD_HEIGHT)
+        .w_full()
+        .padding(space::S2)
+        .gap(space::S1)
+        .radius(p.radius_md)
+        .fill(if selected { p.card_hover } else { p.card })
+        .border(
+            1.0,
+            if selected {
+                p.accent_selection_border
+            } else {
+                p.card_border
+            },
+        )
+        .child(header);
+    if jj {
+        // No Git staged drop zone or "Start a commit..." section in a jj workspace (#129).
+        card = card
+            .child(render_jj_lane_actions(s, i))
+            .child(render_jj_commit_rail(s, i, &title));
+    } else {
+        card = card
             .child(drop_zone)
             .child(staged_row)
-            .child(render_commit_rail(s, i, &title)),
+            .child(render_commit_rail(s, i, &title));
+    }
+    a11y::interactive(
+        card,
         "group",
         format!(
             "Lane card {title}; keyboard alternative: alt+left / alt+right to switch, mod+alt+left / mod+alt+right to reorder"
@@ -2062,6 +2595,10 @@ fn render_lane(s: &State, i: usize) -> El {
 
 /// Adds a file or hunk dropped from Unassigned into a lane's staged commit zone (#118).
 fn stage_dropped_path(s: &mut State, lane_id: &str, lane_title: &str, path: String) {
+    if is_jj_board(s) {
+        s.set_status(jj_view::NO_STAGING_EXPLANATION);
+        return;
+    }
     let caps = active_capabilities(s);
     if !(caps.stage_files || caps.split) {
         s.set_status(format!(
@@ -2083,6 +2620,119 @@ fn stage_dropped_path(s: &mut State, lane_id: &str, lane_title: &str, path: Stri
         staged.push(path.clone());
     }
     s.set_status(format!("Staged {path} in lane {lane_title} for commit"));
+}
+
+/// Commit rail for a jj lane showing `@` change id, local bookmarks and op-log entries (#129).
+///
+/// Selecting an op-log entry undoes it through [`jj_view::undo_entry`], which restores
+/// the entry's parent operation with `JjBackend::restore_to_operation`.
+fn render_jj_commit_rail(s: &State, lane_index: usize, lane_title: &str) -> El {
+    let p = s.theme.paint();
+    let items = jj_rail_items(s);
+    let vertical_line = col()
+        .key(format!("jj-rail-line-{lane_index}"))
+        .w(10.0)
+        .h(JJ_COMMIT_RAIL_HEIGHT)
+        .items_center()
+        .child(
+            el().key(format!("jj-rail-stroke-{lane_index}"))
+                .w(2.0)
+                .h(JJ_COMMIT_RAIL_HEIGHT - 8.0)
+                .fill(p.accent_subtle),
+        );
+    let mut rows = col()
+        .key(format!("jj-rail-rows-{lane_index}"))
+        .h(JJ_COMMIT_RAIL_HEIGHT)
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .gap(space::S1)
+        .scroll(ScrollSpec::default());
+    for (i, item) in items.iter().enumerate() {
+        rows = rows.child(render_jj_rail_item(s, lane_index, i, item));
+    }
+    row()
+        .key(format!("jj-rail-{lane_index}"))
+        .role("list")
+        .label(format!(
+            "jj change, bookmark and operation rail for lane {lane_title}"
+        ))
+        .w_full()
+        .h(JJ_COMMIT_RAIL_HEIGHT)
+        .gap(space::S1)
+        .child(vertical_line)
+        .child(rows)
+}
+
+fn render_jj_rail_item(s: &State, lane_index: usize, i: usize, item: &JjRailItem) -> El {
+    let p = s.theme.paint();
+    let key = format!("jj-rail-item-{lane_index}-{i}");
+    let text_el = text(item.text())
+        .key(format!("jj-rail-text-{lane_index}-{i}"))
+        .font(type_::MONO_CAPTION)
+        .color(p.text)
+        .truncate_fade();
+    let detail_el = text(item.detail())
+        .key(format!("jj-rail-detail-{lane_index}-{i}"))
+        .font(type_::MONO_CAPTION)
+        .color(p.text_secondary)
+        .truncate_fade();
+    let base = row()
+        .key(key)
+        .h(22.0)
+        .w_full()
+        .px(space::S2)
+        .gap(space::S2)
+        .items_center()
+        .fill(if matches!(item, JjRailItem::WorkingCopy { .. }) {
+            p.accent_subtle
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(
+            1.0,
+            if matches!(item, JjRailItem::WorkingCopy { .. }) {
+                p.accent_selection_border
+            } else {
+                Color::TRANSPARENT
+            },
+        )
+        .child(text_el)
+        .child(el().grow(1.0).min_w(0.0))
+        .child(detail_el);
+    match item {
+        JjRailItem::OpLog { id, restorable, .. } => {
+            let op_short = id.clone();
+            let restorable = *restorable;
+            let label = item.accessible_label();
+            a11y::interactive(
+                base.on_press(move |st: &mut State, _tx: &mut Tx| {
+                    if !restorable {
+                        st.set_status("jj root operation cannot be restored".to_owned());
+                        return;
+                    }
+                    let entry = st
+                        .jj_view
+                        .meta
+                        .undo_entries
+                        .iter()
+                        .find(|entry| entry.operation.id.as_str().starts_with(&op_short))
+                        .cloned();
+                    match entry {
+                        Some(entry) => jj_view::undo_entry(st, &entry),
+                        None => st.set_status("jj operation no longer available".to_owned()),
+                    }
+                }),
+                "button",
+                label,
+                &p,
+            )
+        }
+        _ => base
+            .role("option")
+            .label(item.accessible_label())
+            .checked(matches!(item, JjRailItem::WorkingCopy { .. })),
+    }
 }
 
 fn render_commit_rail(s: &State, lane_index: usize, lane_title: &str) -> El {
@@ -2889,6 +3539,210 @@ mod tests {
             elements
                 .iter()
                 .any(|e| e.key.as_deref() == Some("lane-commit-rail-stroke-0"))
+        );
+    }
+
+    fn jj_test_state() -> State {
+        use hallmark_core::{Bookmark, CommitId, Operation, OperationId, OperationKind};
+        use hallmark_jj::UndoEntry;
+
+        let mut s = State::new(0);
+        let caps = CapabilitySet::vcs(VcsCapabilities::jj());
+        s.jj_view.capabilities = Some(caps);
+        s.changes.capabilities = Some(caps);
+        s.jj_view.loaded = true;
+        s.jj_view.meta.change_id = "abcdef1234567890".to_owned();
+        s.jj_view.meta.description = "working copy: two files".to_owned();
+        s.jj_view.meta.bookmarks = vec![Bookmark {
+            name: "feature".to_owned(),
+            target: Some(CommitId::new("112233445566")),
+            remote: None,
+            is_tracked: false,
+        }];
+        s.jj_view.meta.bookmark_view =
+            hallmark_jj::BookmarkView::from_bookmarks(s.jj_view.meta.bookmarks.clone());
+        s.jj_view.meta.undo_entries = vec![UndoEntry {
+            operation: Operation {
+                id: OperationId::new("deadbeef12345678".to_owned()),
+                kind: OperationKind::Split,
+                description: "split a.txt".to_owned(),
+                timestamp: 1_700_000_000,
+                author: None,
+                affected: Vec::new(),
+                parents: vec![OperationId::new("cafebabe12345678".to_owned())],
+            },
+            label: "split a.txt from working copy".to_owned(),
+            restorable: true,
+        }];
+        s.changes.entries.push(crate::changes::ChangeEntry {
+            path: "a.txt".to_owned(),
+            section: crate::changes::ChangeSection::Unstaged,
+            status: hallmark_core::FileStatus::Modified,
+            staged: hallmark_git::status::StageStatus::Unmodified,
+            unstaged: hallmark_git::status::StageStatus::Modified,
+            binary: false,
+            conflicted: false,
+            rename_from: None,
+            additions: 2,
+            deletions: 1,
+            lines: 3,
+            bytes: 42,
+            too_large: false,
+        });
+        let session = Session::from_jj_workspace(
+            s.repo_id
+                .clone()
+                .unwrap_or_else(|| hallmark_core::RepoId::new("jj:test")),
+            &s.jj_view.meta.change_id,
+            &s.jj_view.meta.description,
+            &s.jj_view.meta.bookmarks,
+            1_700_000_000,
+        );
+        let _ = s.sessions.add(session);
+        s.rail_panel = Some(RailPanel::LaneBoard);
+        s
+    }
+
+    #[test]
+    fn jj_board_hides_fake_staging_ui_and_shows_changes_bookmarks_op_log() {
+        let s = jj_test_state();
+        assert!(is_jj_board(&s), "jj capabilities select the jj lane board");
+        let items = jj_rail_items(&s);
+        assert_eq!(items.len(), 3, "working copy, bookmark and op-log row");
+        assert!(matches!(items[0], JjRailItem::WorkingCopy { .. }));
+        assert!(matches!(&items[1], JjRailItem::Bookmark { name, .. } if name == "feature"));
+        assert!(
+            matches!(
+                &items[2],
+                JjRailItem::OpLog {
+                    parent: Some(_),
+                    restorable: true,
+                    ..
+                }
+            ),
+            "op-log undo uses the UndoEntry parent"
+        );
+
+        let rt = crate::headless_runtime(s);
+        let elements = rt.elements();
+        let keys: Vec<&str> = elements.iter().filter_map(|e| e.key.as_deref()).collect();
+        for key in [
+            "lane-drop-zone-0",
+            "lane-staged-0",
+            "lane-start-commit-0",
+            "lane-create-pr-0",
+            "lane-toggle-order-0",
+            "lane-toggle-files-0",
+            "assignment-row-0",
+            "assignment-drag-handle-0",
+            "hunk-drag-handle-0",
+        ] {
+            assert!(
+                !keys.contains(&key),
+                "jj lane board must not render Git staging element {key}"
+            );
+        }
+        for key in [
+            "lane-board",
+            "jj-file-row-0",
+            "jj-lane-notice-0",
+            "jj-lane-actions-0",
+            "jj-split-file-0",
+            "jj-split-hunk-0",
+            "jj-split-line-0",
+            "jj-restore-0",
+            "jj-squash-0",
+            "jj-absorb-0",
+            "jj-bookmark-0",
+            "jj-undo-0",
+            "jj-rail-0",
+            "jj-rail-item-0-0",
+            "jj-rail-item-0-1",
+            "jj-rail-item-0-2",
+        ] {
+            assert!(keys.contains(&key), "missing jj lane board element {key}");
+        }
+        let texts: Vec<String> = elements
+            .iter()
+            .filter_map(|e| e.text.as_deref().map(str::to_owned))
+            .collect();
+        assert!(
+            texts.iter().any(|t| t.contains("no staging area")),
+            "plain-language auto-snapshot explanation missing"
+        );
+        assert!(
+            texts.iter().any(|t| t.contains("@ abcdef12")),
+            "active @ lane with change id missing: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t.contains("bookmark feature")),
+            "jj bookmark missing from commit rail: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t.contains("Undo: split a.txt")),
+            "operation-log entry missing from commit rail: {texts:?}"
+        );
+        for fake in ["Start a commit...", "Drop files or hunks here", "Staged ("] {
+            assert!(
+                !texts.iter().any(|t| t.contains(fake)),
+                "fake staging UI text {fake:?} rendered in jj lane board"
+            );
+        }
+    }
+
+    #[test]
+    fn jj_capability_gates_history_editing_and_explains_git_only_actions() {
+        let mut s = jj_test_state();
+        let mut tx = Tx::default();
+        shell::execute(&mut s, &mut tx, "assignment.to_new_lane");
+        assert!(
+            s.status.contains("no Git branches"),
+            "Git branch creation is explained as unavailable in jj"
+        );
+        shell::execute(&mut s, &mut tx, "absorb.into_commit");
+        assert!(
+            s.status.contains("absorbs changes into mutable ancestors"),
+            "Git-style commit absorb is explained for jj"
+        );
+        s.changes.select_index(0);
+        s.jj_view.capabilities = Some(CapabilitySet::vcs(VcsCapabilities {
+            split: false,
+            ..VcsCapabilities::jj()
+        }));
+        assign_to_lane(&mut s, &mut tx);
+        assert!(
+            s.status.contains("split capability"),
+            "assignment routes to jj split rather than Git staging: {}",
+            s.status
+        );
+        assert!(
+            s.lane_board.staged.is_empty(),
+            "no fake Git staging entries created"
+        );
+
+        jj_view::split_file(&mut s, &mut tx);
+        assert!(
+            s.status.contains("split capability"),
+            "disabled Split capability gives a clear explanation"
+        );
+        s.jj_view.capabilities = Some(CapabilitySet::vcs(VcsCapabilities {
+            absorb: false,
+            ..VcsCapabilities::jj()
+        }));
+        jj_view::absorb_at_working_copy(&mut s, &mut tx);
+        assert!(
+            s.status.contains("absorb capability"),
+            "disabled Absorb capability gives a clear explanation"
+        );
+        s.jj_view.capabilities = Some(CapabilitySet::vcs(VcsCapabilities {
+            op_log: false,
+            ..VcsCapabilities::jj()
+        }));
+        let entry = s.jj_view.meta.undo_entries[0].clone();
+        jj_view::undo_entry(&mut s, &entry);
+        assert!(
+            s.status.contains("op_log capability"),
+            "disabled op_log capability gives a clear explanation"
         );
     }
 }

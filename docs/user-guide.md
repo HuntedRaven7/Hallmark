@@ -428,6 +428,21 @@ every lane action is a command in `CommandRegistry` and is available from the co
 - Both lane cards and commit rails use bounded, virtualized scrolling so 100+ commits and many
   lanes stay responsive; see `cargo bench -p hallmark-app --bench lane_board`.
 
+### jj lanes and sessions (#129)
+
+When the open workspace has jj capabilities (`working_copy_change` without `staging_index`),
+the lane board adapts instead of showing a fake Git staging area:
+
+- The `@` working-copy change is the active lane; local jj bookmarks become additional lanes.
+  jj snapshots every file edit into `@` automatically, explained in plain language on the board.
+- **Start a commit...**, **Staged**, and hunk/file staging drag handles are hidden. The lane
+  actions are **Split file / hunk / line**, **Restore**, **Squash**, **Absorb**, **Bookmark**,
+  and **Undo op**, each enabled only when its `VcsCapability` flag is set. A gated action
+  reports why it is unavailable rather than failing silently.
+- The jj commit rail shows the `@` change id, local bookmarks with their target change ids,
+  and operation-log entries. Selecting an operation undoes it by restoring its parent
+  operation (`UndoEntry` / `restore_to_operation`).
+
 ## Commit card actions (M7, #122)
 
 Expand a commit card (**Files** / `mod+alt+shift+f`) to see its changed files with `+`/`−` line

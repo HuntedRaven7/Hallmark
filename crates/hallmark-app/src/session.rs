@@ -439,6 +439,53 @@ impl Session {
         session
     }
 
+    /// Creates a jj workspace session mapping the mutable working-copy change and
+    /// local bookmarks onto lanes, with `@` as the active lane (#129).
+    ///
+    /// The leading lane always points at `@`; each local bookmark becomes a second
+    /// lane carrying its `refs/bookmarks/<name>` ref so the lane board never invents
+    /// a Git staging area or branch index.
+    #[must_use]
+    pub fn from_jj_workspace(
+        repo_id: RepoId,
+        change_id: &str,
+        description: &str,
+        bookmarks: &[Bookmark],
+        now: i64,
+    ) -> Self {
+        let short: String = change_id.chars().take(8).collect();
+        let active_title = if description.is_empty() {
+            if short.is_empty() {
+                "@".to_owned()
+            } else {
+                format!("@ {short}")
+            }
+        } else {
+            format!("@ {short} · {description}").trim_end().to_owned()
+        };
+        let mut session = Self::new(SessionKind::JjChange, active_title.clone(), repo_id, now);
+        session.vcs = VcsKind::Jj;
+        session.badges.dirty_worktree = true;
+        let mut active = SessionLane::new("@".to_owned(), active_title);
+        if !change_id.is_empty() {
+            active.change_id = Some(ChangeId::new(change_id));
+        }
+        session.lanes.push(active);
+        for bookmark in bookmarks
+            .iter()
+            .filter(|bookmark| bookmark.remote.is_none())
+        {
+            let mut lane = SessionLane::new(bookmark.name.clone(), bookmark.name.clone());
+            lane.ref_name = Some(RefName(format!("refs/bookmarks/{}", bookmark.name)));
+            lane.change_id = bookmark
+                .target
+                .as_ref()
+                .map(|oid| ChangeId::new(oid.as_str()));
+            session.lanes.push(lane);
+        }
+        session
+    }
+
     /// Creates an agent task / linked worktree session.
     ///
     /// `worktree` is optional so an agent task can be registered before its worktree is created.
@@ -1900,5 +1947,58 @@ mod tests {
                 prop_assert!(!full.push);
             }
         }
+    }
+
+    #[test]
+    fn jj_workspace_maps_working_copy_and_bookmarks_to_lanes() {
+        let bookmarks = vec![
+            Bookmark {
+                name: "feature".to_owned(),
+                target: Some(hallmark_core::CommitId::new("aaaa1111")),
+                remote: None,
+                is_tracked: false,
+            },
+            Bookmark {
+                name: "origin/main".to_owned(),
+                target: Some(hallmark_core::CommitId::new("bbbb2222")),
+                remote: Some("origin".to_owned()),
+                is_tracked: true,
+            },
+        ];
+        let session = Session::from_jj_workspace(
+            RepoId::new("jj:workspace"),
+            "abcdef1234567890",
+            "working copy: two files",
+            &bookmarks,
+            1_700_000_000,
+        );
+        assert_eq!(session.kind, SessionKind::JjChange);
+        assert_eq!(session.vcs, VcsKind::Jj);
+        assert_eq!(session.lanes.len(), 2, "only local bookmarks become lanes");
+        assert_eq!(session.lanes[0].id, "@");
+        assert!(session.lanes[0].title.starts_with("@ abcdef12"));
+        assert_eq!(
+            session.lanes[0].change_id.as_ref().map(ChangeId::as_str),
+            Some("abcdef1234567890")
+        );
+        assert_eq!(session.lanes[1].id, "feature");
+        assert_eq!(
+            session.lanes[1].ref_name.as_ref().map(RefName::as_str),
+            Some("refs/bookmarks/feature")
+        );
+
+        // Capability gates never advertise a staging index for a jj session, even when
+        // called with a Git capability profile.
+        for caps in [
+            CapabilitySet::vcs(VcsCapabilities::jj()),
+            CapabilitySet::vcs(VcsCapabilities::git()),
+            CapabilitySet::default(),
+        ] {
+            let gate = session_capabilities(&session, caps);
+            assert!(!gate.stage_files);
+            assert!(!gate.stage_hunks);
+        }
+        let gate = session_capabilities(&session, CapabilitySet::vcs(VcsCapabilities::jj()));
+        assert!(gate.split && gate.absorb && gate.squash && gate.undo);
     }
 }
