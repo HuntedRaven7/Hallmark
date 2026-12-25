@@ -258,9 +258,9 @@ impl State {
             if state.sessions.is_empty() {
                 let session = session::Session::from_jj_workspace(
                     repo.id.clone(),
-                    &meta.change_id,
-                    &meta.description,
-                    &meta.bookmarks,
+                    &state.jj_view.meta.change_id,
+                    &state.jj_view.meta.description,
+                    &state.jj_view.meta.bookmarks,
                     crate::session::unix_now(),
                 );
                 let _ = state.sessions.add(session);

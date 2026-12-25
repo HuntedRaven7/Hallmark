@@ -3326,7 +3326,7 @@ mod tests {
         }
         let texts: Vec<String> = elements
             .iter()
-            .filter_map(|e| e.text_content().map(str::to_owned))
+            .filter_map(|e| e.text.as_deref().map(str::to_owned))
             .collect();
         assert!(
             texts.iter().any(|t| t.contains("no staging area")),
