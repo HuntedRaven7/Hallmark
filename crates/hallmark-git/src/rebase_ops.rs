@@ -106,15 +106,18 @@ pub enum RewriteKind {
     Reorder { from: usize, to: usize },
     /// Combine two adjacent commits; `source` is folded into `target`.
     Squash { source: String, target: String },
+    /// A commit-card rubbing action (edit message, uncommit file, undo commit, split).
+    CommitCard { action: String },
 }
 
 impl RewriteKind {
     /// Plain-language name of the operation.
     #[must_use]
-    pub const fn label(&self) -> &'static str {
+    pub fn label(&self) -> &str {
         match self {
             Self::Reorder { .. } => "Reorder commits",
             Self::Squash { .. } => "Squash commits",
+            Self::CommitCard { action } => action.as_str(),
         }
     }
 }

@@ -280,6 +280,17 @@ impl State {
         // Startup-only synchronous load (never inside a frame) so the first frame and headless
         // E2E captures already contain the linear commit chain and worktree dashboard rows.
         if let Ok(commits) = block_on(backend.history_commits(&repo.id)) {
+            for commit in &commits {
+                if let Ok(out) = block_on(backend.pool().git(
+                    ["show", "--numstat", "--format=", "--no-ext-diff", &commit.oid],
+                    path,
+                )) {
+                    state.reorder.commit_stats.insert(
+                        commit.short_id.clone(),
+                        reorder::parse_numstat(&out.stdout_utf8()),
+                    );
+                }
+            }
             state.reorder.commits = commits;
         }
         if let Ok(out) = block_on(

@@ -428,6 +428,22 @@ every lane action is a command in `CommandRegistry` and is available from the co
 - Both lane cards and commit rails use bounded, virtualized scrolling so 100+ commits and many
   lanes stay responsive; see `cargo bench -p hallmark-app --bench lane_board`.
 
+## Commit card actions (M7, #122)
+
+Expand a commit card (**Files** / `mod+alt+shift+f`) to see its changed files with `+`/`−` line
+stats and rubbing actions: **Edit**, **Uncommit** (remove the selected file from the commit),
+**Undo** (drop the commit, leaving its changes uncommitted), **Squash** with the older commit,
+**Split** (leave an empty commit and uncommitted changes to drag into new commits), **Up** /
+**Down**, and **Move** to another lane. Every action has a command-palette equivalent (see
+[Keyboard shortcut reference](keyboard.md)).
+
+Drag a commit handle onto an adjacent commit to squash, or onto another lane's
+**"Start a commit..."** zone to move it there. Dragging never writes directly to the repository:
+each gesture opens a preview requiring confirmation. Rewriting published commits requires an
+explicit confirmation, and every applied rewrite surfaces a one-click plain-language undo from
+the Operations Timeline (`undo.rs`); conflicts from rebase/restack open the guided resolver
+without losing work.
+
 ## Where to go next
 
 - [Keyboard shortcut reference](keyboard.md) — every command and its platform-specific keys.

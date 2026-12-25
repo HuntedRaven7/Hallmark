@@ -164,6 +164,10 @@ pub struct LaneBoardState {
     pub staged: BTreeMap<String, Vec<String>>,
     /// Lane selected for the next `lane.start_commit` command.
     pub commit_lane: Option<String>,
+    /// Plain-language `undo.rs` label shown after each history rewrite (#122).
+    pub last_rewrite_undo: Option<String>,
+    /// Index of the selected file inside an expanded commit card (#122).
+    pub selected_commit_file: usize,
 }
 
 /// Typed drag payload for a file/hunk/line moved from the Unassigned column.
@@ -350,6 +354,74 @@ pub fn commands() -> Vec<Command> {
             category: "Commit",
             chord: mod_alt_shift_key(ChordKey::Escape),
             run: crate::commit::cancel,
+        },
+        // Commit card rubbing (#122): keyboard/palette equivalents for every card action.
+        Command {
+            id: "commit.edit_message",
+            title: "Edit message of selected commit",
+            category: "Commit card",
+            chord: mod_alt_shift_key(ChordKey::Char('e')),
+            run: crate::commit::open_edit_message,
+        },
+        Command {
+            id: "commit.uncommit_file",
+            title: "Uncommit selected file from commit",
+            category: "Commit card",
+            chord: mod_alt_shift_key(ChordKey::Char('d')),
+            run: crate::commit::uncommit_file,
+        },
+        Command {
+            id: "commit.undo_commit",
+            title: "Undo commit (leave changes uncommitted)",
+            category: "Commit card",
+            chord: mod_alt_shift_key(ChordKey::Char('z')),
+            run: crate::commit::undo_commit,
+        },
+        Command {
+            id: "commit.squash_previous",
+            title: "Squash selected commit with previous",
+            category: "Commit card",
+            chord: mod_alt_shift_key(ChordKey::Char('b')),
+            run: crate::commit::squash_with_previous,
+        },
+        Command {
+            id: "commit.split",
+            title: "Split selected commit (empty commit + changes)",
+            category: "Commit card",
+            chord: mod_alt_shift_key(ChordKey::Char('i')),
+            run: crate::commit::split_commit,
+        },
+        Command {
+            id: "commit.card_up",
+            title: "Move selected commit card up",
+            category: "Commit card",
+            chord: mod_alt_shift_key(ChordKey::Char('k')),
+            run: |s, tx| crate::commit::move_card(s, tx, -1),
+        },
+        Command {
+            id: "commit.card_down",
+            title: "Move selected commit card down",
+            category: "Commit card",
+            chord: mod_alt_shift_key(ChordKey::Char('j')),
+            run: |s, tx| crate::commit::move_card(s, tx, 1),
+        },
+        Command {
+            id: "commit.move_to_lane",
+            title: "Move selected commit to next lane",
+            category: "Commit card",
+            chord: mod_alt_shift_key(ChordKey::Char('l')),
+            run: |s, tx| {
+                let lane_index = active_session(s)
+                    .map_or(0, |session| (session.selected_lane + 1) % session.lanes.len().max(1));
+                crate::commit::move_to_lane(s, tx, lane_index);
+            },
+        },
+        Command {
+            id: "commit.undo_rewrite",
+            title: "One-click undo of last history rewrite",
+            category: "Commit card",
+            chord: mod_alt_shift_key(ChordKey::Char('q')),
+            run: crate::commit::undo_last_rewrite,
         },
         Command {
             id: "lane.next_card",
@@ -633,12 +705,33 @@ pub fn ordered_commits(s: &State) -> Vec<&hallmark_git::rebase_ops::CommitInfo> 
     }
 }
 
-/// Changed file paths displayed when a commit card is expanded (#118).
-///
-/// Derived from precomputed repository state (outgoing diff first, then staged diff/entries) so
-/// no repository I/O ever happens in a frame.
+/// `+`/`−` line stats recorded for a commit card by the off-thread history refresh (#122).
 #[must_use]
-pub fn commit_changed_files(s: &State, _short_id: &str) -> Vec<String> {
+pub fn commit_stats(s: &State, short_id: &str) -> crate::reorder::CommitStats {
+    s.reorder
+        .commit_stats
+        .get(short_id)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Changed file paths displayed when a commit card is expanded (#118, #122).
+///
+/// Uses precomputed per-commit numstat when available and falls back to precomputed repository
+/// state (outgoing diff, staged diff/entries) for demo sessions so no repository I/O happens
+/// in a frame.
+#[must_use]
+pub fn commit_changed_files(s: &State, short_id: &str) -> Vec<String> {
+    if let Some(stats) = s.reorder.commit_stats.get(short_id)
+        && !stats.files.is_empty()
+    {
+        return stats
+            .files
+            .iter()
+            .take(MAX_EXPANDED_FILES)
+            .cloned()
+            .collect();
+    }
     let mut paths = BTreeSet::new();
     for file in &s.pre_push.diff.files {
         if paths.insert(file.path.clone()) && paths.len() >= MAX_EXPANDED_FILES {
@@ -1280,32 +1373,59 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
                 .map_or(0, |session| session.selected_lane),
         )
         .map_or_else(|| "main".to_owned(), |(_, title)| title.clone());
+    let mut banner_row = row()
+        .key("lane-board-banner")
+        .h(26.0)
+        .w_full()
+        .px(space::S2)
+        .gap(space::S2)
+        .items_center()
+        .fill(p.header_bg)
+        .border(1.0, p.separator)
+        .child(
+            text(format!(
+                "Lane board · {} · {} · {}",
+                active_lane_title,
+                s.lane_board.focus_pane.label(),
+                if let Some(commit) = &s.lane_board.edit_mode_commit {
+                    format!("edit mode: {commit}")
+                } else if let Some(axis) = s.lane_board.split {
+                    format!("split: {}", axis.label())
+                } else {
+                    "single pane".to_owned()
+                }
+            ))
+            .font(type_::LABEL)
+            .color(p.header_text)
+            .grow(1.0)
+            .min_w(0.0)
+            .truncate_fade(),
+        );
+    if let Some(undo) = &s.lane_board.last_rewrite_undo {
+        banner_row = banner_row.child(a11y::interactive(
+            row()
+                .key("lane-undo-rewrite")
+                .h(20.0)
+                .w(190.0)
+                .px(space::S2)
+                .items_center()
+                .radius(p.radius_sm)
+                .fill(p.control)
+                .border(1.0, p.card_border)
+                .child(
+                    text(undo.as_str())
+                        .font(type_::MONO_CAPTION)
+                        .color(p.accent)
+                        .truncate_fade(),
+                )
+                .on_press(crate::commit::undo_last_rewrite),
+            "button",
+            format!("{undo} (keyboard alternative: mod+alt+shift+q)"),
+            &p,
+        ));
+    }
     let banner = a11y::interactive(
-        row()
-            .key("lane-board-banner")
-            .h(26.0)
-            .w_full()
-            .px(space::S2)
-            .gap(space::S2)
-            .items_center()
-            .fill(p.header_bg)
-            .border(1.0, p.separator)
-            .child(
-                text(format!(
-                    "Lane board · {} · {} · {}",
-                    active_lane_title,
-                    s.lane_board.focus_pane.label(),
-                    if let Some(commit) = &s.lane_board.edit_mode_commit {
-                        format!("edit mode: {commit}")
-                    } else if let Some(axis) = s.lane_board.split {
-                        format!("split: {}", axis.label())
-                    } else {
-                        "single pane".to_owned()
-                    }
-                ))
-                .font(type_::LABEL)
-                .color(p.header_text),
-            ),
+        banner_row,
         "status",
         format!("Lane board status for {active_lane_title}"),
         &p,
@@ -1839,8 +1959,22 @@ fn render_lane(s: &State, i: usize) -> El {
             })
             .on_payload_drop_as({
                 let title = drop_title.clone();
-                move |st: &mut State, drag: &CommitCardDrag, _pt, _tx| {
-                    st.set_status(format!("Dropped commit {} into {title}", drag.short_id));
+                move |st: &mut State, drag: &CommitCardDrag, tx: &mut Tx| {
+                    if let Some(pos) = st
+                        .reorder
+                        .commits
+                        .iter()
+                        .position(|c| c.short_id == drag.short_id)
+                    {
+                        st.lane_board.selected_card =
+                            if st.lane_board.commit_order == CommitOrder::OldestFirst {
+                                st.reorder.commits.len().saturating_sub(1 + pos)
+                            } else {
+                                pos
+                            };
+                    }
+                    st.set_status(format!("Move commit {} into lane {title}", drag.short_id));
+                    crate::commit::move_to_lane(st, tx, i);
                 }
             })
             .on_press({
@@ -1852,7 +1986,7 @@ fn render_lane(s: &State, i: usize) -> El {
             }),
         "button",
         format!(
-            "Start a commit... in lane {title}; keyboard alternative: mod+alt+enter to assign, mod+alt+c to start commit"
+            "Start a commit... in lane {title}; drop a commit here to move it to this lane; keyboard alternative: mod+alt+enter to assign, mod+alt+c to start commit, mod+alt+shift+l to move commit to lane"
         ),
         &p,
     );
@@ -2054,7 +2188,7 @@ fn render_commit_row(s: &State, lane_index: usize, card_index: usize) -> El {
                 }))
             }),
         &format!("commit {short_id} {subject}"),
-        "alt+shift+up / alt+shift+down to reorder, alt+shift+e to absorb",
+        "mod+alt+shift+j / mod+alt+shift+k to move, drop on adjacent commit to squash, drop on another lane to move, alt+shift+e to absorb",
         &p,
     );
     let button = a11y::interactive(
@@ -2140,12 +2274,32 @@ fn render_commit_row(s: &State, lane_index: usize, card_index: usize) -> El {
                     short_id
                 ));
             }
+        })
+        .on_payload_drop_as({
+            let short_id = short_id.clone();
+            move |st: &mut State, drag: &CommitCardDrag, _pt, _tx| {
+                st.lane_board.selected_card = card_index;
+                crate::reorder::preview_commit_drop(st, &drag.short_id, &short_id);
+            }
         });
     let mut out = col()
         .key(format!("commit-rail-row-{lane_index}-{card_index}"))
         .w_full()
         .child(cell);
     if expanded {
+        let stats = commit_stats(s, &short_id);
+        out = out.child(
+            text(format!(
+                "+{} −{} · {} file(s)",
+                stats.insertions,
+                stats.deletions,
+                stats.files.len()
+            ))
+            .key(format!("commit-stats-{lane_index}-{card_index}"))
+            .font(type_::MONO_CAPTION)
+            .color(p.success)
+            .px(space::S3),
+        );
         let mut files = col()
             .key(format!("commit-files-{lane_index}-{card_index}"))
             .role("list")
@@ -2163,18 +2317,164 @@ fn render_commit_row(s: &State, lane_index: usize, card_index: usize) -> El {
             );
         } else {
             for (k, path) in paths.iter().enumerate() {
-                files = files.child(
+                let row_path = path.clone();
+                files = files.child(a11y::interactive(
+                    row()
+                        .key(format!("commit-file-row-{lane_index}-{card_index}-{k}"))
+                        .h(16.0)
+                        .w_full()
+                        .items_center()
+                        .on_press(move |st: &mut State, _tx: &mut Tx| {
+                            st.lane_board.selected_card = card_index;
+                            st.lane_board.selected_commit_file = k;
+                            st.set_status(format!("Selected {row_path} for uncommit"));
+                        }),
+                    "option",
+                    format!("Changed file {path}; select for Uncommit file"),
+                    &p,
+                ).child(
                     text(path.as_str())
                         .key(format!("commit-file-{lane_index}-{card_index}-{k}"))
                         .font(type_::MONO_CAPTION)
-                        .color(p.text_secondary)
+                        .color(if s.lane_board.selected_commit_file == k {
+                            p.accent
+                        } else {
+                            p.text_secondary
+                        })
                         .truncate_fade(),
-                );
+                ));
             }
         }
         out = out.child(files);
+        let first_row = row()
+            .key(format!("commit-actions-{lane_index}-{card_index}-1"))
+            .w_full()
+            .gap(space::S1)
+            .items_center()
+            .px(space::S3)
+            .child(commit_action_button(
+                format!("commit-action-{lane_index}-{card_index}-edit"),
+                "Edit",
+                "commit.edit_message",
+                card_index,
+                true,
+                40.0,
+                &p,
+            ))
+            .child(commit_action_button(
+                format!("commit-action-{lane_index}-{card_index}-uncommit"),
+                "Uncommit",
+                "commit.uncommit_file",
+                card_index,
+                !paths.is_empty(),
+                60.0,
+                &p,
+            ))
+            .child(commit_action_button(
+                format!("commit-action-{lane_index}-{card_index}-undo"),
+                "Undo",
+                "commit.undo_commit",
+                card_index,
+                true,
+                42.0,
+                &p,
+            ))
+            .child(commit_action_button(
+                format!("commit-action-{lane_index}-{card_index}-squash"),
+                "Squash",
+                "commit.squash_previous",
+                card_index,
+                true,
+                50.0,
+                &p,
+            ));
+        let second_row = row()
+            .key(format!("commit-actions-{lane_index}-{card_index}-2"))
+            .w_full()
+            .gap(space::S1)
+            .items_center()
+            .px(space::S3)
+            .child(commit_action_button(
+                format!("commit-action-{lane_index}-{card_index}-split"),
+                "Split",
+                "commit.split",
+                card_index,
+                true,
+                40.0,
+                &p,
+            ))
+            .child(commit_action_button(
+                format!("commit-action-{lane_index}-{card_index}-up"),
+                "Up",
+                "commit.card_up",
+                card_index,
+                true,
+                32.0,
+                &p,
+            ))
+            .child(commit_action_button(
+                format!("commit-action-{lane_index}-{card_index}-down"),
+                "Down",
+                "commit.card_down",
+                card_index,
+                true,
+                44.0,
+                &p,
+            ))
+            .child(commit_action_button(
+                format!("commit-action-{lane_index}-{card_index}-move"),
+                "Move",
+                "commit.move_to_lane",
+                card_index,
+                true,
+                44.0,
+                &p,
+            ));
+        out = out.child(
+            col()
+                .key(format!("commit-actions-{lane_index}-{card_index}"))
+                .w_full()
+                .gap(space::S1)
+                .child(first_row)
+                .child(second_row),
+        );
     }
     out
+}
+
+fn commit_action_button(
+    key: String,
+    label: &'static str,
+    command: &'static str,
+    card_index: usize,
+    enabled: bool,
+    width: f32,
+    p: &PaintTokens,
+) -> El {
+    a11y::interactive(
+        row()
+            .key(key)
+            .h(18.0)
+            .w(width)
+            .px(space::S1)
+            .items_center()
+            .radius(p.radius_sm)
+            .fill(if enabled { p.control } else { p.bg })
+            .border(1.0, if enabled { p.card_border } else { p.separator })
+            .child(
+                text(label)
+                    .font(type_::MONO_CAPTION)
+                    .color(if enabled { p.text } else { p.text_disabled })
+                    .truncate_fade(),
+            )
+            .on_press(move |st: &mut State, tx: &mut Tx| {
+                st.lane_board.selected_card = card_index;
+                shell::execute(st, tx, command);
+            }),
+        "button",
+        format!("{label} ({command})"),
+        p,
+    )
 }
 
 #[cfg(test)]
@@ -2213,8 +2513,23 @@ mod tests {
             "Edit mode",
             "Timeline",
             "Split",
+            "Commit",
+            "Commit card",
         ] {
             assert!(categories.contains(&category), "missing {category} group");
+        }
+        for id in [
+            "commit.edit_message",
+            "commit.uncommit_file",
+            "commit.undo_commit",
+            "commit.squash_previous",
+            "commit.split",
+            "commit.card_up",
+            "commit.card_down",
+            "commit.move_to_lane",
+            "commit.undo_rewrite",
+        ] {
+            assert!(registry.get(id).is_some(), "missing commit card command {id}");
         }
         for command in commands() {
             let registered = registry.get(command.id).expect("command registered");
