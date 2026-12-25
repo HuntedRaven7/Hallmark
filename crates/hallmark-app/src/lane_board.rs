@@ -226,6 +226,9 @@ pub struct LaneBoardState {
     pub new_session_prompt: Option<NewSessionPrompt>,
     /// Paths explicitly opted into streaming huge-diff loading (#117).
     pub loaded_huge: BTreeSet<String>,
+    /// Confirmed new-session assignment applied on the next `poll` frame, never inside `on_press`.
+    #[serde(skip)]
+    pub pending_new_session_action: Option<NewSessionPrompt>,
 }
 
 /// Typed drag payload for a file/hunk/line moved from the Unassigned column.
@@ -1461,25 +1464,34 @@ pub fn confirm_new_session(s: &mut State, tx: &mut Tx) {
         Ok(_) => {
             tx.focus("unassigned-new-session", false);
             s.lane_board.new_session_prompt = None;
-            dispatch_assignment(
-                s,
-                &prompt.path,
-                prompt.section,
-                prompt.granularity,
-                prompt.hunk_index,
-                prompt.line_index,
-                &format!("new branch {name}"),
-            );
-            let message = format!(
-                "Started session \"{name}\" from unassigned {} ({}); staged for the new lane",
-                prompt.granularity.label(),
-                prompt.path
-            );
+            s.lane_board.pending_new_session_action = Some(prompt);
+            let message = format!("Started session \"{name}\" from unassigned changes");
             s.pending_status = Some(message.clone());
             s.set_status(message);
         }
         Err(err) => s.set_status(format!("Could not start session \"{name}\": {err}")),
     }
+}
+
+/// Applies the deferred staging action from a confirmed "Commit to new branch / Start session".
+pub fn apply_pending_new_session(s: &mut State, prompt: NewSessionPrompt) {
+    let name = prompt.name.clone();
+    let label = prompt.granularity.label().to_owned();
+    let path = prompt.path.clone();
+    dispatch_assignment(
+        s,
+        &prompt.path,
+        prompt.section,
+        prompt.granularity,
+        prompt.hunk_index,
+        prompt.line_index,
+        &format!("new branch {name}"),
+    );
+    let message = format!(
+        "Started session \"{name}\" from unassigned {label} ({path}); staged for the new lane"
+    );
+    s.pending_status = Some(message.clone());
+    s.set_status(message);
 }
 
 pub fn cancel_new_session(s: &mut State, tx: &mut Tx) {
@@ -3948,6 +3960,11 @@ mod tests {
         confirm_new_session(&mut s, &mut tx);
         assert_eq!(s.sessions.len(), before + 1);
         assert!(s.lane_board.new_session_prompt.is_none());
+        let pending = s
+            .lane_board
+            .pending_new_session_action
+            .take()
+            .expect("deferred new-session assignment");
         let active = s.sessions.active().expect("active session");
         assert_eq!(active.title, "feature-from-unassigned");
         assert_eq!(active.lanes.len(), 1);
@@ -3956,6 +3973,7 @@ mod tests {
             s.status
                 .contains("Started session \"feature-from-unassigned\"")
         );
+        apply_pending_new_session(&mut s, pending);
         assert!(s.status.contains("src/feature.rs"));
     }
 
