@@ -493,7 +493,9 @@ pub fn refresh(s: &mut State) {
 }
 
 fn sort_entries(entries: &mut Vec<TimelineEntry>) {
-    entries.sort_by(|a, b| b.timestamp.cmp(&a.timestamp).then_with(|| a.id.cmp(&b.id)));
+    // Stable sort preserves backend recency order (Git reflog / jj op-log) for same-second
+    // operations, which is essential for choosing the correct jj parent operation to restore.
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.timestamp));
     let mut seen = std::collections::BTreeSet::new();
     entries.retain(|entry| seen.insert(entry.id.clone()));
 }
@@ -935,8 +937,12 @@ pub fn revert_selected(s: &mut State, _tx: &mut Tx) {
             if s.backend.is_some() {
                 s.dispatch(changes::RepoAction::Refresh);
             }
-            if s.jj.is_some() {
-                s.dispatch_jj(jj_view::JjAction::Refresh);
+            if let (Some(jj), Some(repo)) = (s.jj.clone(), s.repo_id.clone())
+                && let Ok((_, meta)) = block_on(jj_view::load_jj(&jj, &repo))
+            {
+                // Best-effort metadata refresh: never overwrite the plain-language undo
+                // status even if the restored operation has no working-copy commit.
+                s.jj_view.meta = meta;
             }
             tabs::sync_badges(s);
         }
@@ -964,6 +970,61 @@ mod tests {
         assert!(diff.contains("-two\n"));
         assert!(diff.contains("+three\n"));
         assert_eq!(simple_diff("a.txt", "same\n", "same\n"), "");
+    }
+
+    #[test]
+    fn same_second_entries_preserve_backend_recency_order() {
+        let mut s = State::new(0);
+        s.timeline.journal.push(TimelineEntry {
+            id: "older-op".to_owned(),
+            description: "Undo: older".to_owned(),
+            detail: String::new(),
+            timestamp: 1_700_000_000,
+            session_id: None,
+            session_label: "Workspace".to_owned(),
+            backend: TimelineBackend::Jj,
+            source: TimelineSource::OpLog,
+            safe: true,
+            warning: None,
+            steps: Vec::new(),
+            snapshot: None,
+            session_metadata: None,
+            files: Vec::new(),
+            target_head: None,
+            current_head: None,
+            git_op: None,
+            jj_restore_op: Some(OperationId::new("parent".to_owned())),
+            jj_op: None,
+        });
+        s.timeline.journal.push(TimelineEntry {
+            id: "newer-op".to_owned(),
+            description: "Undo: newer".to_owned(),
+            detail: String::new(),
+            timestamp: 1_700_000_000,
+            session_id: None,
+            session_label: "Workspace".to_owned(),
+            backend: TimelineBackend::Jj,
+            source: TimelineSource::OpLog,
+            safe: true,
+            warning: None,
+            steps: Vec::new(),
+            snapshot: None,
+            session_metadata: None,
+            files: Vec::new(),
+            target_head: None,
+            current_head: None,
+            git_op: None,
+            jj_restore_op: None,
+            jj_op: None,
+        });
+        refresh(&mut s);
+        let ids: Vec<&str> = s
+            .timeline
+            .entries
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["older-op", "newer-op"]);
     }
 
     #[test]
