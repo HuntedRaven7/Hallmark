@@ -916,8 +916,26 @@ pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
 pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // History filter inputs mutate `TextEdit` directly; recompute only when their text changed.
     s.history.sync_filters();
+    // While a text field is focused, plain editing keys (and palette clipboard chords) reach
+    // the field; modified command chords still resolve through the registry.
     if tx.text_focused() && is_text_editing_key(ev) {
-        return false;
+        let plain_edit = matches!(
+            ev.key,
+            Key::Text(_)
+                | Key::Backspace
+                | Key::Delete
+                | Key::Left
+                | Key::Right
+                | Key::Home
+                | Key::End
+        ) && !ev.mods.alt
+            && !ev.mods.shift
+            && !ev.mods.cmd
+            && !ev.mods.ctrl
+            && !ev.mods.logo;
+        if s.palette.is_some() || plain_edit {
+            return false;
+        }
     }
     if ev.key == Key::Escape {
         if close_workspace_menus(s, tx) {
