@@ -255,6 +255,17 @@ impl State {
             .unwrap_or_else(|_| history::HistoryState::new(0));
             state.pending_status = Some(format!("Opened {} (jj working copy @)", repo.name));
             state.handle_event(changes::RepoEvent::Loaded(Box::new(snapshot)));
+            if state.sessions.is_empty() {
+                let session = session::Session::from_jj_workspace(
+                    repo.id.clone(),
+                    &meta.change_id,
+                    &meta.description,
+                    &meta.bookmarks,
+                    crate::session::unix_now(),
+                );
+                let _ = state.sessions.add(session);
+                tabs::sync_badges(&mut state);
+            }
             changes::sync_view(&mut state);
             state.restore_sessions();
             tabs::sync_badges(&mut state);

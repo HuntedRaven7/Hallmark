@@ -20,6 +20,7 @@ use crate::session_store::{AssignmentRecord, SessionStore};
 use crate::tabs;
 use hallmark_core::OperationId;
 use hallmark_git::{UndoEntryKind, process::block_on};
+use hallmark_jj::UndoEntry;
 
 /// Backend that produced a timeline entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -391,6 +392,45 @@ pub fn record_session_operation(
     refresh(s);
 }
 
+/// Maps one jj [`UndoEntry`] onto a timeline entry whose undo restores the entry's
+/// parent operation with `JjBackend::restore_to_operation` (#129).
+#[must_use]
+pub fn jj_timeline_entry(undo: &UndoEntry) -> TimelineEntry {
+    let op_id = undo.operation.id.clone();
+    let description = undo.menu_label();
+    let warning = if undo.restorable {
+        Some(
+            "restoring an earlier jj operation discards operations recorded after it".to_owned(),
+        )
+    } else {
+        Some("jj root operation cannot be restored".to_owned())
+    };
+    TimelineEntry {
+        id: op_id.0.clone(),
+        description,
+        detail: undo.label.clone(),
+        timestamp: undo.operation.timestamp,
+        session_id: None,
+        session_label: "Workspace".to_owned(),
+        backend: TimelineBackend::Jj,
+        source: TimelineSource::OpLog,
+        safe: undo.restorable,
+        warning,
+        steps: vec![
+            "Restore the jj repository to the parent operation".to_owned(),
+            "Update the working copy and bookmarks to that snapshot".to_owned(),
+        ],
+        snapshot: None,
+        session_metadata: None,
+        files: Vec::new(),
+        target_head: None,
+        current_head: None,
+        git_op: None,
+        jj_restore_op: undo.operation.parents.first().cloned(),
+        jj_op: Some(op_id),
+    }
+}
+
 /// Reloads backend `undo.rs` entries and merges them with the session journal.
 pub fn refresh(s: &mut State) {
     let mut entries = Vec::new();
@@ -445,41 +485,12 @@ pub fn refresh(s: &mut State) {
     }
     if let (Some(jj), Some(repo)) = (&s.jj, &s.repo_id) {
         for undo in block_on(jj.undo_history(repo, 40)).unwrap_or_default() {
-            let op_id = undo.operation.id.clone();
-            let description = undo.menu_label();
-            let (session_id, session_label) = attribute_session(s, &description, &undo.label, &[]);
-            let warning = if undo.restorable {
-                Some(
-                    "restoring an earlier jj operation discards operations recorded after it"
-                        .to_owned(),
-                )
-            } else {
-                Some("jj root operation cannot be restored".to_owned())
-            };
-            entries.push(TimelineEntry {
-                id: op_id.0.clone(),
-                description,
-                detail: undo.label.clone(),
-                timestamp: undo.operation.timestamp,
-                session_id,
-                session_label,
-                backend: TimelineBackend::Jj,
-                source: TimelineSource::OpLog,
-                safe: undo.restorable,
-                warning,
-                steps: vec![
-                    "Restore the jj repository to the parent operation".to_owned(),
-                    "Update the working copy and bookmarks to that snapshot".to_owned(),
-                ],
-                snapshot: None,
-                session_metadata: None,
-                files: Vec::new(),
-                target_head: None,
-                current_head: None,
-                git_op: None,
-                jj_restore_op: undo.operation.parents.first().cloned(),
-                jj_op: Some(op_id),
-            });
+            let mut entry = jj_timeline_entry(&undo);
+            let (session_id, session_label) =
+                attribute_session(s, &entry.description, &entry.detail, &[]);
+            entry.session_id = session_id;
+            entry.session_label = session_label;
+            entries.push(entry);
         }
     }
     entries.extend(s.timeline.journal.iter().cloned());
@@ -1097,5 +1108,57 @@ mod tests {
         );
         set_filter(&mut s, None);
         assert_eq!(s.timeline.filter, None);
+    }
+
+    #[test]
+    fn jj_undo_entry_maps_to_parent_operation_restore() {
+        use hallmark_core::{Operation, OperationId, OperationKind};
+
+        let undo = UndoEntry {
+            operation: Operation {
+                id: OperationId::new("op-new".to_owned()),
+                kind: OperationKind::Split,
+                description: "split a.txt".to_owned(),
+                timestamp: 1_700_000_000,
+                author: None,
+                affected: Vec::new(),
+                parents: vec![OperationId::new("op-parent".to_owned())],
+            },
+            label: "split a.txt from working copy".to_owned(),
+            restorable: true,
+        };
+        let entry = jj_timeline_entry(&undo);
+        assert_eq!(entry.backend, TimelineBackend::Jj);
+        assert_eq!(entry.source, TimelineSource::OpLog);
+        assert_eq!(entry.description, "Undo: split a.txt from working copy");
+        assert_eq!(
+            entry.jj_restore_op.as_ref().map(OperationId::as_str),
+            Some("op-parent"),
+            "undo restores the UndoEntry parent via restore_to_operation"
+        );
+        assert!(entry.safe);
+        assert!(entry.warning.as_deref().is_some_and(|w| w.contains("discards")));
+
+        let root_undo = UndoEntry {
+            operation: Operation {
+                id: OperationId::new("op-root".to_owned()),
+                kind: OperationKind::Checkout,
+                description: "initialize repo".to_owned(),
+                timestamp: 1_699_999_999,
+                author: None,
+                affected: Vec::new(),
+                parents: Vec::new(),
+            },
+            label: "initialize repo".to_owned(),
+            restorable: false,
+        };
+        let root = jj_timeline_entry(&root_undo);
+        assert!(!root.safe);
+        assert_eq!(root.jj_restore_op, None);
+        assert!(
+            root.warning
+                .as_deref()
+                .is_some_and(|w| w.contains("root operation"))
+        );
     }
 }
