@@ -116,8 +116,17 @@ fn m7_commit_card_squash_applies_and_shows_one_click_undo() {
         crate::common::tree_text(&squashed)
     );
 
+    // Undo is captured on a fresh, identically seeded fixture: the undo script squashes
+    // and then clicks the one-click undo button, which must restore the pre-squash HEAD.
+    let undo_fixture = GitFixture::new().expect("undo fixture");
+    let undo_repo = card_repo_fixture(&undo_fixture, "m7-card-squash-undo");
+    let undo_builder = repo_app(undo_repo.path(), None)
+        .arg("--hallmark-tabs")
+        .arg("2")
+        .arg("--hallmark-view")
+        .arg("lane-board");
     let undone = capture_script(
-        &builder,
+        &undo_builder,
         SCENARIO,
         "undo",
         "m7_commit_card_undo.json",
@@ -125,9 +134,12 @@ fn m7_commit_card_squash_applies_and_shows_one_click_undo() {
         5,
     );
     assert_snapshot(&undone, SCENARIO, "undo");
-    assert_eq!(repo.head().expect("head after undo"), before_head);
-    assert_eq!(repo.log().expect("log after undo").len(), commits_before);
-    assert_eq!(tree(&repo), before_tree);
+    assert_eq!(undo_repo.head().expect("head after undo"), before_head);
+    assert_eq!(
+        undo_repo.log().expect("log after undo").len(),
+        commits_before
+    );
+    assert_eq!(tree(&undo_repo), before_tree);
 }
 
 #[test]

@@ -14,8 +14,8 @@ use std::sync::Arc;
 use hallmark_core::{Conflict, ConflictResolution, RepoId};
 use hallmark_git::process::block_on;
 use hallmark_git::{
-    CherryPickOutcome, CherryPickPreview, CommitInfo, EmptyCommitPolicy, PublishedApproval,
-    RewriteKind, RewriteOutcome, RewritePreview,
+    CherryPickOutcome, CherryPickPreview, CommitInfo, DetachSpec, EmptyCommitPolicy,
+    PublishedApproval, RewriteKind, RewriteOutcome, RewritePreview,
 };
 use rune::tok::{space, type_};
 use rune::{Chord, ChordKey, ChordMod, DragPayload, El, Tx, col, el, row, text};
@@ -871,33 +871,6 @@ fn clear_path_snippet(commit: &CommitInfo, path: &str) -> String {
     )
 }
 
-/// Shell snippet re-applying `commit`'s change to `path` as uncommitted working-tree content.
-fn reapply_path_snippet(commit: &CommitInfo, path: &str) -> String {
-    let safe = shell_safe(path);
-    let exists = path_exists_in_parent(commit, path);
-    format!(
-        "if {exists}; then {} | git apply --3way; else git checkout {} -- \"{safe}\"; fi",
-        diff_snippet(commit, Some(path)),
-        commit.oid
-    )
-}
-
-/// Shell snippet producing the forward diff of `commit` (or its initial diff for a root commit).
-fn diff_snippet(commit: &CommitInfo, path: Option<&str>) -> String {
-    let path_arg = path.map_or_else(String::new, |p| format!(" -- \"{}\"", shell_safe(p)));
-    if commit.parents.is_empty() {
-        format!(
-            "git show --binary --format= --root {}{}",
-            commit.oid, path_arg
-        )
-    } else {
-        format!(
-            "git diff --binary {} {}{}",
-            commit.parents[0], commit.oid, path_arg
-        )
-    }
-}
-
 fn card_explanation(description: &str, published: &[String], todo: &[String]) -> String {
     let mut lines = vec![
         format!("Preview — {description}"),
@@ -1017,18 +990,6 @@ pub fn plan_card_action(
             todo.push(format!("pick {} {}", c.oid, sanitize_subject(&c.subject)));
         }
     }
-    if matches!(
-        action,
-        CommitCardAction::UncommitFile { .. }
-            | CommitCardAction::UndoCommit { .. }
-            | CommitCardAction::Split { .. }
-    ) {
-        let reapply = path.map_or_else(
-            || format!("{} | git apply --3way", diff_snippet(target, None)),
-            |path| reapply_path_snippet(target, path),
-        );
-        todo.push(format!("exec {reapply}"));
-    }
     let description = match action {
         CommitCardAction::EditMessage { message, .. } => format!(
             "Edit message of {} {}",
@@ -1062,10 +1023,22 @@ pub fn plan_card_action(
         CommitCardAction::EditMessage { message, .. } => Some(message.clone()),
         _ => None,
     };
+    let detach = matches!(
+        action,
+        CommitCardAction::UncommitFile { .. }
+            | CommitCardAction::UndoCommit { .. }
+            | CommitCardAction::Split { .. }
+    )
+    .then(|| DetachSpec {
+        from: target.parents.first().cloned(),
+        to: target.oid.clone(),
+        path: path.map(str::to_owned),
+    });
     Ok((
         RewritePreview {
             kind: RewriteKind::CommitCard {
                 action: label.to_owned(),
+                detach,
             },
             description,
             todo,
@@ -1587,11 +1560,16 @@ mod tests {
                     && l.contains("git checkout 2222222 -- \"src/a.rs\"")
                     && l.contains("git commit --amend --no-edit"))
         );
-        assert!(
-            uncommit
-                .todo
-                .last()
-                .is_some_and(|l| l.contains("git apply --3way") && l.contains("src/a.rs"))
+        assert_eq!(
+            uncommit.kind,
+            RewriteKind::CommitCard {
+                action: "Uncommit file".to_owned(),
+                detach: Some(DetachSpec {
+                    from: Some("2222222".to_owned()),
+                    to: "3333333".to_owned(),
+                    path: Some("src/a.rs".to_owned()),
+                }),
+            }
         );
 
         let (undo, _) = plan_card_action(
@@ -1602,10 +1580,16 @@ mod tests {
         )
         .expect("undo commit plan");
         assert!(undo.todo.iter().any(|l| l.starts_with("drop 2222222")));
-        assert!(
-            undo.todo
-                .last()
-                .is_some_and(|l| l.contains("git apply --3way"))
+        assert_eq!(
+            undo.kind,
+            RewriteKind::CommitCard {
+                action: "Undo commit".to_owned(),
+                detach: Some(DetachSpec {
+                    from: Some("1111111".to_owned()),
+                    to: "2222222".to_owned(),
+                    path: None,
+                }),
+            }
         );
 
         let (split, _) = plan_card_action(
@@ -1621,11 +1605,16 @@ mod tests {
                 .iter()
                 .any(|l| l.contains("git commit --allow-empty -m 'third'"))
         );
-        assert!(
-            split
-                .todo
-                .last()
-                .is_some_and(|l| l.contains("git apply --3way"))
+        assert_eq!(
+            split.kind,
+            RewriteKind::CommitCard {
+                action: "Split commit".to_owned(),
+                detach: Some(DetachSpec {
+                    from: Some("2222222".to_owned()),
+                    to: "3333333".to_owned(),
+                    path: None,
+                }),
+            }
         );
 
         let (squash, _) = plan_card_action(
