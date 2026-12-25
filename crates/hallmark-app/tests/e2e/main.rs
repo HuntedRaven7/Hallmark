@@ -24,5 +24,4 @@ mod m7_persist;
 mod m7_prepush;
 mod m7_tabs;
 mod m7_theme;
-mod m7_unassigned;
 mod m7_workspace_bar;

@@ -1,6 +1,0 @@
-[
-  {"t": 0.10, "type": "key", "name": "l", "cmd": true, "alt": true},
-  {"t": 0.25, "type": "tap", "key": "assignment-expand-0"},
-  {"t": 0.45, "type": "tap", "key": "assignment-line-0-0-0"},
-  {"t": 0.65, "type": "key", "name": "l", "alt": true}
-]
