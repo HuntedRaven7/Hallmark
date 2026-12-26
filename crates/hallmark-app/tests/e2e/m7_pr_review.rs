@@ -114,11 +114,12 @@ fn setup_repos(fixture: &GitFixture) -> (hallmark_test::git::GitRepo, std::path:
     main.commit_all("initial commit").expect("initial commit");
     main.push("origin", "main").expect("push main");
 
-    main.checkout_new("fix-cache").expect("PR branch");
+    main.git(["checkout", "-q", "-b", "fix/cache"])
+        .expect("PR branch");
     main.write_text("src/cache.rs", "pub fn cached() -> bool { true }\n")
         .expect("write PR file");
     main.commit_all("add cache").expect("PR commit");
-    main.push("origin", "fix-cache").expect("push PR branch");
+    main.push("origin", "fix/cache").expect("push PR branch");
     main.checkout("main").expect("back to main");
     main.write_text("README.md", "dirty main edit\n")
         .expect("dirty main README");
@@ -134,7 +135,7 @@ fn setup_repos(fixture: &GitFixture) -> (hallmark_test::git::GitRepo, std::path:
         "push",
         "-q",
         &fork_bare.display().to_string(),
-        "HEAD:refs/heads/fix-cache",
+        "HEAD:refs/heads/fix/cache",
     ])
     .expect("push fork branch");
     main.checkout("main").expect("back to main again");
@@ -170,7 +171,7 @@ async fn m7_pr_review_fork_checkout_comments_ci_and_cleanup() {
             "HALLMARK_PR_ACCOUNTS",
             "github/github.com/alice:alice,github/github.com/bob:bob",
         )
-        .env("HALLMARK_PR_SOURCE_BRANCH", "fix-cache")
+        .env("HALLMARK_PR_SOURCE_BRANCH", "fix/cache")
         .env("HALLMARK_PR_FORK_REPO", "contributor/widget")
         .env("HALLMARK_PR_FORK_URL", fork_bare.to_string_lossy().as_ref());
 
@@ -262,7 +263,7 @@ async fn m7_pr_review_maintainer_edit_and_preserve_on_close() {
         .env("HALLMARK_PR_NUMBER", "7")
         .env("HALLMARK_PR_REPO", "acme/widget")
         .env("HALLMARK_PR_ACCOUNT", ACCOUNT)
-        .env("HALLMARK_PR_SOURCE_BRANCH", "fix-cache")
+        .env("HALLMARK_PR_SOURCE_BRANCH", "fix/cache")
         .env("HALLMARK_PR_EDITABLE", "1");
 
     let review = capture_script(
@@ -280,7 +281,7 @@ async fn m7_pr_review_maintainer_edit_and_preserve_on_close() {
     let text = tree_text(&review);
     for expected in [
         "Same-repo PR · maintainer edit",
-        "pr/7 (origin/fix-cache)",
+        "pr/7 (origin/fix/cache)",
         "Worktree ready",
     ] {
         assert!(text.contains(expected), "missing {expected:?}: {text}");
@@ -297,7 +298,7 @@ async fn m7_pr_review_maintainer_edit_and_preserve_on_close() {
         ])
         .expect("upstream");
     let upstream = upstream_out.stdout_trimmed();
-    assert_eq!(upstream, "origin/fix-cache");
+    assert_eq!(upstream, "origin/fix/cache");
 
     let closed = capture_script(
         &app,
