@@ -1885,10 +1885,11 @@ mod tests {
             },
         ))
         .expect("absorb preview");
-        assert_eq!(preview.todo.len(), 3);
+        assert_eq!(preview.todo.len(), 4);
         assert!(preview.todo[0].starts_with("pick ") && preview.todo[0].contains("base"));
         assert!(preview.todo[1].starts_with(&format!("pick {target}")));
         assert!(preview.todo[2].starts_with("exec git apply --3way"));
+        assert!(preview.todo[3].contains("feat: above target"));
         assert_eq!(preview.rewritten.len(), 1);
         assert!(preview.rewritten[0].contains("feat: above target"));
         let diff = preview.absorb_diff.expect("exact diff");
