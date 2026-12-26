@@ -16,7 +16,7 @@ use crate::error::Result as GitResult;
 use crate::paths::slash_string;
 use crate::process::{CancelToken, CommandSpec, ProcessPool, ProcessPoolConfig};
 use crate::repos::{CloneOptions, CloneProgress, RecentRepo, RepoMatch, RepoRegistry};
-use crate::staging::{DiscardApproval, Staging, UndoSnapshot};
+use crate::staging::{DiscardApproval, Staging, UndoKind, UndoSnapshot};
 use crate::status::Status;
 use crate::watch::{RepoWatcher, WatchConfig};
 
@@ -205,7 +205,39 @@ impl GitBackend {
         self.staging.undo(&root, &git_dir, op).await
     }
 
-    fn repo_paths(&self, repo: &RepoId) -> GitResult<(PathBuf, PathBuf)> {
+    /// Capture an exact index and working-tree snapshot before a lane apply/unapply (#124).
+    pub async fn snapshot_paths(
+        &self,
+        repo: &RepoId,
+        kind: UndoKind,
+        description: Option<String>,
+        affected: &[String],
+    ) -> GitResult<UndoSnapshot> {
+        let (root, git_dir) = self.repo_paths(repo)?;
+        self.staging
+            .snapshot_paths(repo, &root, &git_dir, kind, description, affected)
+            .await
+    }
+
+    /// Restore a saved snapshot's exact bytes without consuming its Operations Timeline entry.
+    pub async fn restore_lane_snapshot(
+        &self,
+        repo: &RepoId,
+        op: &OperationId,
+    ) -> GitResult<UndoSnapshot> {
+        let (root, git_dir) = self.repo_paths(repo)?;
+        let raw = op.0.strip_prefix("hallmark-undo:").unwrap_or(&op.0);
+        let target = self
+            .staging
+            .snapshots(&git_dir)
+            .into_iter()
+            .find(|snapshot| snapshot.id == raw)
+            .ok_or_else(|| crate::error::GitError::SnapshotNotFound(op.0.clone()))?;
+        self.staging.restore_exact(&root, &git_dir, &target).await
+    }
+
+    /// Resolve the working-tree root and git dir of a registered repository.
+    pub fn repo_paths(&self, repo: &RepoId) -> GitResult<(PathBuf, PathBuf)> {
         let managed = self
             .registry
             .managed(repo)

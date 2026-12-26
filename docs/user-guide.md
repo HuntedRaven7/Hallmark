@@ -484,6 +484,24 @@ the lane board adapts instead of showing a fake Git staging area:
   and operation-log entries. Selecting an operation undoes it by restoring its parent
   operation (`UndoEntry` / `restore_to_operation`).
 
+## Apply and unapply lanes (M7, #124)
+
+GitButler-style virtual branch lanes share one working tree. **Apply** (`mod+alt+a`, or the
+**Apply** button on a lane card) materializes only that lane's staged or branch changes into the
+working tree; **Unapply** (`mod+alt+e`, or **Unapply** on the card) removes only that lane's
+changes by restoring the exact bytes saved before applying. Both actions show a confirmation
+listing the files that would be affected before changing anything.
+
+- Unapply refuses if the applied files have uncommitted overlapping edits, names the exact
+  conflicting files and leaves the working tree untouched.
+- When more than one lane is applied, a plain-language notice appears in the workspace bar and on
+  the lane board: stock `git switch` and Git index commands operate on one branch at a time and
+  can mix or lose lane changes. Use Hallmark's Apply / Unapply actions instead.
+- Every apply and unapply saves an exact index and working-tree snapshot plus a lane-tied stash
+  and is undoable from the [Operations Timeline](#operations-timeline-m7).
+- Apply/unapply uses Git branch, index and stash capabilities; jj sessions use `jj split` and
+  `jj restore` instead.
+
 ## Commit card actions (M7, #122)
 
 Expand a commit card (**Files** / `mod+alt+shift+f`) to see its changed files with `+`/`−` line
