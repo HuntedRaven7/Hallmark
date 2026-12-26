@@ -104,7 +104,7 @@ struct AgentCheckpointRecord {
     verification: Option<serde_json::Value>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct AgentCheckpointLedger {
     task_id: String,
     agent: String,
@@ -318,10 +318,10 @@ pub fn sync_badges(s: &mut State) {
         .find(&id)
         .map_or_else(String::new, |session| session.repo_id.as_str().to_owned());
     let findings = findings_badge_from_agent(&s.agent_review);
-    let permissions = s.agent_task.permission_badge(&repo);
-    let approvals = s.agent_task.approval_badge();
+    let permissions = s.agent_task.permission_for(&repo).cloned();
+    let approvals = (s.agent_task.approvals.pending > 0).then(|| s.agent_task.approvals.clone());
     let tab = s.tabs.state_mut(&id);
-    tab.agent_findings = findings;
+    tab.agent_findings = (findings.open > 0).then_some(findings);
     tab.agent_permissions = permissions;
     tab.agent_approvals = approvals;
 }
@@ -341,11 +341,13 @@ pub fn load_from_repo(s: &mut State, root: &Path) {
     let mut rows: Vec<AgentPermissionData> = Vec::new();
     if let Some(config) = permissions {
         for (repo, rules) in config.repos {
+            let grants = rules.grants.len();
+            let read_only = rules.is_read_only();
             rows.push(AgentPermissionData {
                 repo,
-                grants: rules.grants.len(),
+                grants,
                 grant_names: rules.grants.into_iter().collect(),
-                read_only: rules.is_read_only(),
+                read_only,
                 require_approval: rules.require_approval,
                 protected_actions: rules.approved_protected_actions.into_iter().collect(),
             });

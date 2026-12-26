@@ -605,7 +605,10 @@ fn select_diff_location(
     hunk_index: usize,
     line: Option<u64>,
 ) -> bool {
-    if !matches!(s.view, ViewId::Changes | ViewId::Review | ViewId::Focus) {
+    if !matches!(
+        s.view,
+        ViewId::Changes | ViewId::Review | ViewId::Focus | ViewId::AgentTask
+    ) {
         s.view = ViewId::Changes;
     }
     if s.view == ViewId::Focus {
