@@ -3532,7 +3532,7 @@ fn render_lane(s: &State, i: usize) -> El {
         "mod+alt+left / mod+alt+right to reorder, mod+shift+up / mod+shift+down to reorder in stack, alt+left / alt+right to switch",
         &p,
     );
-    let header = col()
+    let mut header = col()
         .key(format!("lane-header-{i}"))
         .w_full()
         .gap(space::S1)
@@ -3775,6 +3775,40 @@ fn render_lane(s: &State, i: usize) -> El {
                     &p,
                 ))
         });
+    let agent_badges = crate::agent_task_tab::lane_badges(s);
+    if !agent_badges.is_empty() {
+        let mut band = row()
+            .key(format!("lane-agent-badges-{i}"))
+            .h(18.0)
+            .w_full()
+            .gap(space::S2)
+            .items_center();
+        for (j, badge) in agent_badges.iter().enumerate() {
+            let press = badge.clone();
+            band = band.child(crate::theme::focus_ring(
+                row()
+                    .key(format!("lane-agent-badge-{i}-{j}"))
+                    .role("button")
+                    .label(press.label.clone())
+                    .h(16.0)
+                    .px(space::S1)
+                    .center_y()
+                    .radius(p.radius_sm)
+                    .fill(p.control)
+                    .border(1.0, p.card_border)
+                    .child(
+                        text(press.text.as_str())
+                            .font(type_::MONO_CAPTION)
+                            .color(press.tone.color(&p)),
+                    )
+                    .on_press(move |st: &mut State, tx: &mut Tx| {
+                        crate::agent_task_tab::activate_badge(st, tx, &press);
+                    }),
+                &p,
+            ));
+        }
+        header = header.child(band);
+    }
 
     let drop_lane_id = lane_id.clone();
     let drop_title = title.clone();
