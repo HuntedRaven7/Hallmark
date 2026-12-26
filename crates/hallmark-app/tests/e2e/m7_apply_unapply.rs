@@ -287,8 +287,22 @@ fn m7_apply_unapply_preserves_exact_bytes_refuses_overlap_and_undoes() {
         "refused unapply preserves exact working-tree bytes"
     );
 
-    // Restore applied bytes, then unapply with confirmation to get the exact original bytes back.
+    // Restore applied bytes, preview the affected files, then confirm unapply.
     fs::write(repo.path().join("src/lane.rs"), &assigned).expect("restore applied bytes");
+    let unapply_preview = capture_script(
+        &builder,
+        SCENARIO,
+        "repo-unapply-preview",
+        "m7_unapply_lane_preview.json",
+        90,
+        5,
+    );
+    assert_snapshot(&unapply_preview, SCENARIO, "repo-unapply-preview");
+    unapply_preview
+        .tree()
+        .expect("unapply preview tree")
+        .assert_text_contains("lane-apply-explanation", "src/lane.rs")
+        .expect("unapply explains affected files before acting");
     let unapplied = capture_script(
         &builder,
         SCENARIO,
@@ -299,9 +313,11 @@ fn m7_apply_unapply_preserves_exact_bytes_refuses_overlap_and_undoes() {
     );
     assert_snapshot(&unapplied, SCENARIO, "repo-unapply-confirm");
     let unapplied_tree = unapplied.tree().expect("unapply tree");
-    unapplied_tree
-        .assert_text_contains("lane-apply-explanation", "src/lane.rs")
-        .expect("unapply explains affected files before acting");
+    assert!(
+        unapplied_tree.assert_any_text("Unapplied lane").is_ok(),
+        "unapply status: {}",
+        tree_text(&unapplied)
+    );
     assert_eq!(
         fs::read_to_string(repo.path().join("src/lane.rs")).expect("restored bytes"),
         original,
@@ -370,6 +386,7 @@ fn m7_apply_scripts_are_valid_json() {
         "m7_apply_lane_cancel.json",
         "m7_apply_lane_confirm.json",
         "m7_unapply_lane_refuse.json",
+        "m7_unapply_lane_preview.json",
         "m7_unapply_lane_confirm.json",
     ] {
         let steps = crate::common::script(name);
