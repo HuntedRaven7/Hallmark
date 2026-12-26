@@ -138,7 +138,7 @@ Commands are grouped by category in registration order.
 | Next PR review section | `alt+7` | `⌥7` | `Alt+7` | `pr_review.next_section` |
 | Approve pull request | `alt+8` | `⌥8` | `Alt+8` | `pr_review.approve` |
 | Request changes on pull request | `alt+9` | `⌥9` | `Alt+9` | `pr_review.request_changes` |
-| Confirm PR review mutation | `mod+alt+h` | `⌥⌘H` | `Ctrl+Alt+H` | `pr_review.confirm` |
+| Confirm PR review mutation | `mod+alt+shift+6` | `⌥⇧⌘6` | `Ctrl+Alt+Shift+6` | `pr_review.confirm` |
 
 ## Worktrees
 

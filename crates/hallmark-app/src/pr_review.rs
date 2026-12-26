@@ -1808,9 +1808,10 @@ pub fn commands() -> Vec<Command> {
             id: "pr_review.confirm",
             title: "Confirm PR review mutation",
             category: "Review",
-            chord: Chord::new(ChordKey::Char('h'))
+            chord: Chord::new(ChordKey::Char('6'))
                 .with(ChordMod::Primary)
-                .with(ChordMod::Alt),
+                .with(ChordMod::Alt)
+                .with(ChordMod::Shift),
             run: confirm_mutation,
         },
     ]
@@ -3108,7 +3109,7 @@ pub fn overlay(s: &State, p: &PaintTokens) -> Option<El> {
                 )),
         )
         .child(
-            text("mod+alt+h to approve · Esc to cancel")
+            text("mod+alt+shift+6 to approve · Esc to cancel")
                 .key("pr-review-approval-hint")
                 .font(type_::MONO_CAPTION)
                 .color(p.text_secondary),
