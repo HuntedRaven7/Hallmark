@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::Command as ProcessCommand;
 
 use hallmark_core::{RefName, Worktree, WorktreeId, WorktreeStatus};
 use rune::tok::{space, type_};
@@ -20,7 +20,7 @@ use rune::{Chord, ChordKey, ChordMod, Cx, El, Tx, col, el, row, text};
 use serde::{Deserialize, Serialize};
 
 use crate::State;
-use crate::agent_review::{self, compare_agents_detailed};
+use crate::agent_review::{self, AgentCompareSide, compare_agents_detailed};
 use crate::badge_cues::{
     AgentApprovalData, AgentPermissionData, TabBadge, agent_approval_badge, agent_permission_badge,
     findings_badge_from_agent,
@@ -118,7 +118,7 @@ struct AgentCheckpointLedger {
 }
 
 fn run_git(cwd: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
+    let output = ProcessCommand::new("git")
         .current_dir(cwd)
         .env("GIT_TERMINAL_PROMPT", "0")
         .arg("-c")
