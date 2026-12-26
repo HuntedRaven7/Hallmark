@@ -2056,10 +2056,12 @@ fn confirm_absorb(s: &mut State, tx: &mut Tx) {
         s.set_status("Absorb into commit blocked: session lacks rebase capability");
         return;
     }
-    if !matches!(
-        s.reorder.rewrite_preview.as_ref().map(|p| &p.kind),
-        Some(hallmark_git::rebase_ops::RewriteKind::Absorb(_))
-    ) {
+    if s.backend.is_some()
+        && !matches!(
+            s.reorder.rewrite_preview.as_ref().map(|p| &p.kind),
+            Some(hallmark_git::rebase_ops::RewriteKind::Absorb(_))
+        )
+    {
         s.set_status("Absorb preview is still loading — try confirm again");
         return;
     }
