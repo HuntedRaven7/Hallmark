@@ -5352,50 +5352,83 @@ mod tests {
 
     #[test]
     fn lane_board_virtualizes_many_lanes_and_commits() {
+        const LANES: usize = 80;
+        const COMMITS: usize = 200;
+        const UNASSIGNED: usize = 120;
         let mut s = State::new(0);
         crate::tabs::seed_demo_sessions(&mut s, 4);
         if let Some(id) = s.sessions.active_id().cloned() {
-            for i in 0..60 {
+            for i in 0..LANES {
                 let _ = s.sessions.add_lane(
                     &id,
                     SessionLane::new(format!("many-lane-{i}"), format!("Lane {i}")),
                 );
             }
         }
-        s.reorder.commits = (0..120)
+        s.reorder.commits = (0..COMMITS)
             .map(|i| sample_commit(&format!("c{i:03}"), &format!("Commit {i}")))
             .collect();
+        s.changes.entries = (0..UNASSIGNED)
+            .map(|i| {
+                change_entry(
+                    &format!("src/file-{i}.rs"),
+                    hallmark_core::FileStatus::Modified,
+                )
+            })
+            .collect();
         s.rail_panel = Some(RailPanel::LaneBoard);
-        let rt = crate::headless_runtime(s);
-        let elements = rt.elements();
-        let lane_cards = elements
-            .iter()
-            .filter(|e| {
-                e.key
-                    .as_deref()
-                    .is_some_and(|k| k.starts_with("lane-card-"))
-            })
-            .count();
-        let commit_cards = elements
-            .iter()
-            .filter(|e| {
-                e.key
-                    .as_deref()
-                    .is_some_and(|k| k.starts_with("commit-card-"))
-            })
-            .count();
+        let mut rt = crate::headless_runtime(s);
+        for key in [
+            "lane-board-lanes-viewport",
+            "lane-board-lanes-rows",
+            "lane-board-unassigned-viewport",
+            "lane-board-unassigned-rows",
+            "lane-commit-viewport-0",
+            "lane-commit-rows-0",
+            "lane-commit-rail-stroke-0",
+        ] {
+            assert!(rt.find(key).is_some(), "missing ADR 0001 nesting key {key}");
+        }
+        let count_mounted = |rt: &rune::Runtime<State>, prefix: &str| {
+            rt.elements()
+                .iter()
+                .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with(prefix)))
+                .count()
+        };
+        let lane_cards = count_mounted(&rt, "lane-card-");
+        let commit_cards = count_mounted(&rt, "commit-card-");
+        let unassigned_rows = count_mounted(&rt, "assignment-row-");
         assert!(
-            lane_cards > 0 && lane_cards < 60,
+            lane_cards > 0 && lane_cards < LANES,
             "lanes bounded: {lane_cards}"
         );
         assert!(
-            commit_cards > 0 && commit_cards < 120,
+            commit_cards > 0 && commit_cards < COMMITS,
             "commits bounded: {commit_cards}"
         );
         assert!(
-            elements
-                .iter()
-                .any(|e| e.key.as_deref() == Some("lane-commit-rail-stroke-0"))
+            unassigned_rows > 0 && unassigned_rows < UNASSIGNED,
+            "unassigned rows bounded: {unassigned_rows}"
+        );
+        assert!(
+            rt.elements().len() < 1_500,
+            "total mounted elements bounded: {}",
+            rt.elements().len()
+        );
+
+        if let Some((x, y)) = rt.find("lane-board-lanes-viewport") {
+            rt.wheel(x, y, -4_000.0);
+            for _ in 0..60 {
+                rt.frame(1.0 / 60.0);
+            }
+        }
+        assert!(
+            count_mounted(&rt, "lane-card-") < LANES,
+            "lanes remain virtualized after scrolling"
+        );
+        assert!(
+            count_mounted(&rt, "commit-card-") < COMMITS,
+            "commit rails remain virtualized after scrolling"
         );
     }
 

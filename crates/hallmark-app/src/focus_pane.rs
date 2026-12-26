@@ -306,6 +306,9 @@ pub fn sync_view(s: &mut State) {
         .focus_pane
         .selected_lane
         .min(lane_views.len().saturating_sub(1));
+    if s.focus_pane.source == FocusSource::Outgoing {
+        crate::tabs::ensure_active_diff(s);
+    }
 
     let diff = selected_diff(s);
     let raw = unified_bytes(&diff);
@@ -1260,8 +1263,23 @@ mod tests {
         let mut s = focus_state();
         s.changes.unstaged_diff = diff;
         sync_view(&mut s);
+        assert_eq!(
+            s.diff_view.row_count(),
+            0,
+            "huge diff must not be materialized in diff_view"
+        );
         let model = s.focus_pane.huge_diff.as_ref().expect("streaming model");
         assert!(model.row_count() >= huge_diff::MIN_HUGE_DIFF_LINES);
+        assert!(model.row(model.row_count() / 2).is_some());
+        assert!(
+            model.within_targets(model.stats().last_window_load),
+            "streaming model must stay within frame and memory targets"
+        );
+        assert!(
+            model.memory_bytes() < 2 * 1024 * 1024,
+            "streaming index/window memory bounded: {}",
+            model.memory_bytes()
+        );
         assert!(s.focus_pane.streaming(&s));
         assert_eq!(s.focus_pane.viewport_key(&s), "focus-huge-diff-viewport");
         move_hunk(&mut s, 1);

@@ -95,7 +95,11 @@ Rust 1.100.1, `cargo bench ... --locked`):
 
 1. `cargo bench -p hallmark-git --bench huge_diff -- --iterations 3 --json <artifact> --check "$GITHUB_WORKSPACE/crates/hallmark-git/benches/baselines/linux.json"`
 2. `cargo bench -p hallmark-git --bench history --locked` (existing absolute topology/latency gate)
-3. Uploads the measured JSON as the `perf-report-linux` artifact.
+3. `cargo bench -p hallmark-app --bench lane_board --locked` (virtualized lane cards and
+   commit rails with 80 lanes / 150 commits).
+4. `cargo bench -p hallmark-app --bench tab_performance --locked` (36 tabs, 80 lanes,
+   150 commits, 72 tab switches, inactive diff eviction and 100k-row focus-pane streaming).
+5. Uploads the measured JSON as the `perf-report-linux` artifact.
 
 The stored baseline is `crates/hallmark-git/benches/baselines/linux.json`. Gate rules:
 
@@ -109,6 +113,31 @@ The stored baseline is `crates/hallmark-git/benches/baselines/linux.json`. Gate 
   shared GitHub runners while still failing gross O(N) frame-loop regressions.
 * New benchmark cases must be added to the baseline JSON before CI passes; this forces an
   explicit review of the performance envelope.
+
+### M7 lane board, tab memory and focus-pane streaming (#135)
+
+- **Bounded virtualization (ADR 0001 nesting)**: lane columns, unassigned cards, Git commit
+  rails, focus-pane columns and the tab strip use `.scroll(..)` / `.scroll_x()` viewports whose
+  child carries `.growth(GrowthSpec::default())` (vertical) plus `.virtual_rows(..)` or
+  `.virtual_cols(..)` with `.virtual_overscan(..)`. `cargo bench -p hallmark-app --bench lane_board`
+  and `crates/hallmark-app/src/lane_board.rs` unit tests assert that only visible lane cards,
+  commit cards and unassigned rows are mounted.
+- **Tab-bound memory eviction**: `tabs::save_active` and `tabs::load_active` call
+  `tabs::evict_inactive_caches`, which clears each inactive tab's `PrePushState` diff, outgoing
+  commits, risk report and verification store (`PrePushState::evict_expensive`). Lightweight
+  `TabState` selection, scroll offsets, reviewed marks and badge projections survive in
+  `TabsState::states`, and `tabs::inactive_diff_cache_bytes` stays zero with 30+ tabs.
+  `tabs::ensure_active_diff` rehydrates the active tab's outgoing diff off the frame loop when
+  needed, preserving marks via the digest.
+- **Huge diffs in the Focus pane**: `focus_pane::sync_view` switches to `HugeDiffModel` once
+  the selected diff reaches `MIN_HUGE_DIFF_LINES`, leaving `State::diff_view` empty;
+  `huge_diff::view_model` mounts only the visible `virtual_rows` window and its stats assert
+  `within_targets`.
+- **Regression checks**: `crates/hallmark-app/benches/tab_performance.rs` enforces construction,
+  72 tab switches, zero inactive diff bytes and bounded mounted elements; the headless E2E suite
+  `crates/hallmark-app/tests/e2e/m7_performance.rs` asserts PNG dimensions, zero layout warnings,
+  bounded mounted nodes and node counts after tab switching and huge-diff scrolling on all
+  three OSes (no committed host PNG baselines).
 
 ### Updating baselines
 
