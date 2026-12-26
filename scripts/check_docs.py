@@ -31,6 +31,7 @@ COMMAND_SOURCE_ORDER = [
     "crates/hallmark-app/src/worktree_dashboard.rs",
     "crates/hallmark-app/src/agent_review.rs",
     "crates/hallmark-app/src/tabs.rs",
+    "crates/hallmark-app/src/pr_review.rs",
     "crates/hallmark-app/src/lane_board.rs",
     "crates/hallmark-app/src/focus_pane.rs",
     "crates/hallmark-app/src/desktop.rs",

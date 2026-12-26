@@ -26,6 +26,7 @@ pub mod jj_view;
 pub mod lane_apply;
 pub mod lane_board;
 pub mod operations_timeline;
+pub mod pr_review;
 pub mod pre_push;
 pub mod reorder;
 pub mod session;
@@ -137,6 +138,14 @@ pub struct State {
     pub commit_editor: commit::CommitEditorState,
     /// Ledger of lane assignments and surfaced conflict explanations (#119).
     pub assignments: assignment::AssignmentState,
+    /// PR review session tab state: normalized detail, CI, threads and approval gates (#130).
+    pub pr_review: pr_review::PrReviewState,
+    /// Events emitted by off-thread PR review tasks (#130).
+    pub pr_review_events: Arc<Mutex<Vec<pr_review::PrReviewEvent>>>,
+    /// Composer fields for PR inline comments, suggestions and review summaries (#130).
+    pub pr_comment_edit: rune::TextEdit,
+    pub pr_suggestion_edit: rune::TextEdit,
+    pub pr_summary_edit: rune::TextEdit,
 }
 
 impl Default for State {
@@ -231,6 +240,11 @@ impl State {
             timeline: operations_timeline::OperationsTimelineState::default(),
             commit_editor: commit::CommitEditorState::default(),
             assignments: assignment::AssignmentState::default(),
+            pr_review: pr_review::PrReviewState::default(),
+            pr_review_events: Arc::new(Mutex::new(Vec::new())),
+            pr_comment_edit: rune::TextEdit::new(""),
+            pr_suggestion_edit: rune::TextEdit::new(""),
+            pr_summary_edit: rune::TextEdit::new(""),
         }
     }
 
@@ -397,6 +411,42 @@ impl State {
     pub fn take_events(&mut self) -> Vec<changes::RepoEvent> {
         let mut events = self.events.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *events)
+    }
+
+    /// Drains events emitted by off-thread PR review tasks (#130).
+    pub fn take_pr_review_events(&mut self) -> Vec<pr_review::PrReviewEvent> {
+        let mut events = self
+            .pr_review_events
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *events)
+    }
+
+    /// Queues a PR review action off-thread, or executes it synchronously in headless E2E mode.
+    pub fn dispatch_pr_review(&mut self, action: pr_review::PrReviewAction) {
+        if self.headless {
+            let event = block_on(pr_review::perform(action));
+            pr_review::handle_event(self, event);
+            return;
+        }
+        let sink = Arc::clone(&self.pr_review_events);
+        let waker = self.waker.clone();
+        let spawned = rune::task::spawn("hallmark-pr-review", move || {
+            let event = block_on(pr_review::perform(action));
+            sink.lock().unwrap_or_else(|e| e.into_inner()).push(event);
+            if let Some(waker) = &waker {
+                waker();
+            }
+        });
+        if spawned.is_err() {
+            pr_review::handle_event(
+                self,
+                pr_review::PrReviewEvent::Error {
+                    session_id: None,
+                    message: "Could not start PR review task".to_owned(),
+                },
+            );
+        }
     }
 
     /// Queues a repository operation on Rune's task pool, or executes it synchronously in

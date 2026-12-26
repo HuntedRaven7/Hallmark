@@ -134,6 +134,11 @@ Commands are grouped by category in registration order.
 | Suppress first risk flag with reason | `alt+x` | `⌥X` | `Alt+X` | `review.suppress_flag` |
 | Run configured verification | `mod+shift+v` | `⇧⌘V` | `Ctrl+Shift+V` | `review.run_verify` |
 | Push reviewed commits | `mod+shift+p` | `⇧⌘P` | `Ctrl+Shift+P` | `review.push` |
+| Review PR in session | `alt+6` | `⌥6` | `Alt+6` | `pr_review.open` |
+| Next PR review section | `alt+7` | `⌥7` | `Alt+7` | `pr_review.next_section` |
+| Approve pull request | `alt+8` | `⌥8` | `Alt+8` | `pr_review.approve` |
+| Request changes on pull request | `alt+9` | `⌥9` | `Alt+9` | `pr_review.request_changes` |
+| Confirm PR review mutation | `mod+alt+h` | `⌥⌘H` | `Ctrl+Alt+H` | `pr_review.confirm` |
 
 ## Worktrees
 

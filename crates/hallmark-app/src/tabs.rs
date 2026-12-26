@@ -623,6 +623,7 @@ fn view_label(view: ViewId) -> &'static str {
         ViewId::Worktrees => "worktrees",
         ViewId::Keymap => "keymap",
         ViewId::Focus => "focus",
+        ViewId::PullRequest => "pr_review",
     }
 }
 
@@ -634,6 +635,7 @@ fn view_from_label(label: &str) -> Option<ViewId> {
         "worktrees" => Some(ViewId::Worktrees),
         "keymap" => Some(ViewId::Keymap),
         "focus" => Some(ViewId::Focus),
+        "pr_review" => Some(ViewId::PullRequest),
         _ => None,
     }
 }
@@ -786,6 +788,16 @@ pub fn close_by_id(s: &mut State, tx: &mut Tx, id: &SessionId) {
     let Some(session) = s.sessions.find(id).cloned() else {
         return;
     };
+    // PR review tabs with an isolated worktree require explicit cleanup confirmation (#130).
+    if session.kind == SessionKind::PullRequest
+        && s.pr_review
+            .tabs
+            .get(id)
+            .is_some_and(|tab| tab.checkout.is_some())
+    {
+        crate::pr_review::request_close(s, tx, id);
+        return;
+    }
     match s.sessions.close(id) {
         Ok(outcome) => {
             s.tabs.states.remove(id);
@@ -1669,7 +1681,11 @@ fn new_menu(s: &State, p: &PaintTokens) -> El {
             SessionKind::BranchLane,
         ),
         ("tabs-new-stack", "New dependent stack", SessionKind::Stack),
-        ("tabs-new-pr", "New PR review", SessionKind::PullRequest),
+        (
+            "tabs-new-pr",
+            "Review PR in session",
+            SessionKind::PullRequest,
+        ),
         ("tabs-new-jj", "New jj change", SessionKind::JjChange),
         (
             "tabs-new-agent",
@@ -1695,7 +1711,11 @@ fn new_menu(s: &State, p: &PaintTokens) -> El {
                 )
                 .child(text(label).font(type_::BODY).color(p.text))
                 .on_press(move |st: &mut State, tx: &mut Tx| {
-                    create_session(st, tx, kind);
+                    if kind == SessionKind::PullRequest {
+                        crate::pr_review::open_in_session(st, tx);
+                    } else {
+                        create_session(st, tx, kind);
+                    }
                 }),
             p,
         ));
