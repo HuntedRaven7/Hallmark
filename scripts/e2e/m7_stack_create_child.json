@@ -1,0 +1,4 @@
+[
+  {"t": 0.05, "type": "wheel", "key": "lane-board-lanes-viewport", "dx": 0, "dy": -330},
+  {"t": 0.25, "type": "tap", "key": "lane-add-child-2"}
+]

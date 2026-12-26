@@ -1,0 +1,5 @@
+[
+  {"t": 0.05, "type": "wheel", "key": "lane-board-lanes-viewport", "dx": 0, "dy": -330},
+  {"t": 0.25, "type": "drag", "key": "lane-drag-handle-2", "to": "lane-drop-zone-1", "dur": 0.25},
+  {"t": 0.75, "type": "tap", "key": "stack-confirm"}
+]
