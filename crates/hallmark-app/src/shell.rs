@@ -910,9 +910,7 @@ pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
         return;
     };
     s.status_pinned = false;
-    if s.lane_board.split.is_some()
-        && crate::split_view::handle_shared_command(s, tx, command.id)
-    {
+    if s.lane_board.split.is_some() && crate::split_view::handle_shared_command(s, tx, command.id) {
         // Split view handles hunk navigation for the focused pane (and both panes when synced).
     } else if s.view == ViewId::Focus && crate::focus_pane::handle_shared_command(s, tx, id) {
         // Focus pane handles shared diff/review/file commands against its own selection.
