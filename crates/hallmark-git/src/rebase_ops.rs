@@ -1733,6 +1733,7 @@ impl GitBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::process::{ProcessPoolConfig, block_on};
 
     fn commits() -> Vec<CommitInfo> {
         vec![
