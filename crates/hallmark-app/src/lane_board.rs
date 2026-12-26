@@ -41,7 +41,8 @@ use crate::jj_view::JjAction;
 use crate::lane_apply::{self, AppliedLane, LaneApplyOperation, PendingLaneApply};
 use crate::pre_push::PushDecisionKind;
 use crate::session::{
-    self, Session, SessionCapabilities, SessionKind, SessionLane, session_capabilities,
+    self, Session, SessionAction, SessionCapabilities, SessionKind, SessionLane,
+    session_capabilities,
 };
 use crate::shell::{self, RailPanel};
 use crate::tabs;
@@ -205,6 +206,8 @@ pub struct PendingAbsorb {
     pub granularity: AssignmentGranularity,
     pub hunk_index: Option<usize>,
     pub line_index: Option<usize>,
+    /// Whether the selected change is already staged in the index.
+    pub staged: bool,
 }
 
 /// Serde-safe keyboard navigation state for the M7 lane board.
@@ -215,6 +218,8 @@ pub struct LaneBoardState {
     pub selected_unassigned: usize,
     pub selected_card: usize,
     pub absorb_target: Option<usize>,
+    /// Commit card currently highlighted by an absorb drag hover (#120).
+    pub absorb_drop_hover: Option<usize>,
     pub edit_mode_commit: Option<String>,
     pub split: Option<SplitAxis>,
     pub split_focus: usize,
@@ -1736,11 +1741,39 @@ fn start_absorb(
         granularity,
         hunk_index,
         line_index,
+        staged: section == ChangeSection::Staged,
     });
     s.lane_board.last_keyboard_alternative = Some("absorb.into_commit".to_owned());
     s.set_status(format!(
         "Absorb {description} into {} {} (confirm with mod+alt+shift+enter)",
         commit.short_id, commit.subject
+    ));
+    preview_absorb(s);
+}
+
+/// Computes the exact diff and restack plan for the pending absorb off thread (#120).
+fn preview_absorb(s: &mut State) {
+    let (Some(index), Some(pending)) = (
+        s.lane_board.absorb_target,
+        s.lane_board.pending_absorb.clone(),
+    ) else {
+        return;
+    };
+    let Some(commit) = s.reorder.commits.get(index).cloned() else {
+        return;
+    };
+    if s.backend.is_none() {
+        return;
+    }
+    s.dispatch_reorder(crate::reorder::ReorderAction::PreviewAbsorb(
+        hallmark_git::rebase_ops::AbsorbRequest {
+            oid: commit.oid,
+            path: pending.path,
+            staged: pending.staged,
+            hunk_index: pending.hunk_index,
+            line_index: pending.line_index,
+            description: pending.description,
+        },
     ));
 }
 
@@ -1975,11 +2008,13 @@ fn absorb_into_commit(s: &mut State, _tx: &mut Tx) {
         granularity: AssignmentGranularity::File,
         hunk_index: None,
         line_index: None,
+        staged: entry.section == ChangeSection::Staged,
     });
     s.set_status(format!(
         "Absorb {} into {} {} (confirm with mod+alt+shift+enter)",
         entry.path, commit.short_id, commit.subject
     ));
+    preview_absorb(s);
 }
 
 fn move_absorb_target(s: &mut State, _tx: &mut Tx, delta: isize) {
@@ -2000,6 +2035,9 @@ fn move_absorb_target(s: &mut State, _tx: &mut Tx, delta: isize) {
         "Absorb target: {} {}",
         commit.short_id, commit.subject
     ));
+    if s.lane_board.pending_absorb.is_some() {
+        preview_absorb(s);
+    }
 }
 
 fn confirm_absorb(s: &mut State, tx: &mut Tx) {
@@ -2017,46 +2055,53 @@ fn confirm_absorb(s: &mut State, tx: &mut Tx) {
         s.set_status("Absorb target is no longer available");
         return;
     };
-    let short_id = commit.short_id.clone();
-    let subject = commit.subject.clone();
-    let before = crate::operations_timeline::capture_active_session_metadata(s);
-    let path = s
-        .lane_board
-        .pending_absorb
-        .as_ref()
-        .map(|pending| pending.path.clone())
-        .or_else(|| s.changes.selected_entry().map(|entry| entry.path.clone()))
-        .unwrap_or_else(|| "selected change".to_owned());
-    if let Some(pending) = s.lane_board.pending_absorb.take() {
-        dispatch_assignment(
-            s,
-            &pending.path,
-            pending.section,
-            pending.granularity,
-            pending.hunk_index,
-            pending.line_index,
-            &format!("commit {short_id}"),
-            active_lane_id(s),
-            false,
-        );
+    let allowed = if active_session(s).is_some() {
+        active_capabilities(s).supports(SessionAction::Rebase)
+    } else if let Some(caps) = board_capabilities(s) {
+        caps.supports_vcs(VcsCapability::Rebase)
+    } else {
+        // Demo state without a repository backend: confirmation only updates UI state.
+        true
+    };
+    if !allowed {
+        s.set_status("Absorb into commit blocked: session lacks rebase capability");
+        return;
     }
-    crate::operations_timeline::record_session_operation(
-        s,
-        format!("Absorbed changes into {short_id}"),
-        format!("Absorbed {path} into {short_id} {subject}"),
-        vec![path],
-        before,
-    );
-    let message = format!("Absorb confirmed into {short_id} (keyboard alternative to drag)");
+    if s.backend.is_some()
+        && !matches!(
+            s.reorder.rewrite_preview.as_ref().map(|p| &p.kind),
+            Some(hallmark_git::rebase_ops::RewriteKind::Absorb(_))
+        )
+    {
+        s.set_status("Absorb preview is still loading — try confirm again");
+        return;
+    }
+    let short_id = commit.short_id.clone();
     s.lane_board.absorb_target = None;
+    s.lane_board.pending_absorb = None;
+    s.lane_board.absorb_drop_hover = None;
     s.lane_board.last_keyboard_alternative = Some("absorb.confirm".to_owned());
-    s.pending_status = Some(message.clone());
-    s.set_status(message);
+    s.set_status(format!(
+        "Absorb confirmed into {short_id} (keyboard alternative to drag)"
+    ));
+    if s.backend.is_none() {
+        // Demo sessions without a repository only record the confirmation.
+        return;
+    }
+    // Reuses PublishedApproval, conflict_resolve.rs and the undo.rs record through reorder.rs.
+    crate::reorder::apply_preview(s, tx);
 }
 
 fn cancel_absorb(s: &mut State, _tx: &mut Tx) {
+    if matches!(
+        s.reorder.rewrite_preview.as_ref().map(|p| &p.kind),
+        Some(hallmark_git::rebase_ops::RewriteKind::Absorb(_))
+    ) {
+        s.reorder.rewrite_preview = None;
+    }
     s.lane_board.absorb_target = None;
     s.lane_board.pending_absorb = None;
+    s.lane_board.absorb_drop_hover = None;
     s.set_status("Absorb preview cancelled");
 }
 
@@ -4137,15 +4182,27 @@ fn render_commit_row(s: &State, lane_index: usize, card_index: usize) -> El {
         ),
         &p,
     );
+    let absorb_highlight = s.lane_board.absorb_target.is_some_and(|i| {
+        s.reorder
+            .commits
+            .get(i)
+            .is_some_and(|target| target.oid == commit.oid)
+    });
+    let highlighted = absorb_highlight || s.lane_board.absorb_drop_hover == Some(card_index);
     let cell = row()
         .key(format!("commit-card-cell-{lane_index}-{card_index}"))
         .h(22.0)
         .w_full()
         .gap(space::S1)
         .items_center()
+        .fill(if highlighted {
+            p.accent_selection_bg
+        } else {
+            Color::TRANSPARENT
+        })
         .border(
             1.0,
-            if expanded {
+            if expanded || highlighted {
                 p.accent_selection_border
             } else {
                 Color::TRANSPARENT
@@ -4158,6 +4215,18 @@ fn render_commit_row(s: &State, lane_index: usize, card_index: usize) -> El {
                 || payload.is::<HunkDrag>()
                 || payload.is::<LineDrag>()
                 || payload.is::<CommitCardDrag>()
+        })
+        .on_payload_hover(move |st: &mut State, hover, _tx| {
+            let is_change = hover.payload().is::<FileDrag>()
+                || hover.payload().is::<HunkDrag>()
+                || hover.payload().is::<LineDrag>();
+            if is_change {
+                st.lane_board.absorb_drop_hover = if hover.left() {
+                    None
+                } else {
+                    Some(card_index)
+                };
+            }
         })
         .on_payload_drop_as({
             let short_id = short_id.clone();
