@@ -293,19 +293,23 @@ fn squash_with_previous_and_card_move_preserve_content_and_undo() {
     assert_eq!(content(&repo), before_content);
 }
 
-#[test]
-fn uncommit_file_undo_commit_and_split_preserve_content() {
-    let fixture = GitFixture::new().expect("fixture");
-    let repo = fixture.init("card-detach").expect("init");
+fn detach_repo(fixture: &GitFixture, name: &str) -> GitRepo {
+    let repo = fixture.init(name).expect("init");
     repo.write_text("a.txt", "a1\n").expect("write");
     repo.commit_all("first").expect("commit");
     repo.write_text("a.txt", "a2\n").expect("write");
     repo.write_text("b.txt", "b1\n").expect("write");
     repo.commit_all("second").expect("commit");
+    repo
+}
+
+#[test]
+fn uncommit_file_undo_commit_and_split_preserve_content() {
+    // Uncommit `b.txt`: HEAD loses b.txt, working tree keeps its content uncommitted.
+    let fixture = GitFixture::new().expect("fixture");
+    let repo = detach_repo(&fixture, "card-uncommit-file");
     let before_content = content(&repo);
     let mut rt = runtime(&repo);
-
-    // Uncommit `b.txt`: HEAD loses b.txt, working tree keeps its content uncommitted.
     select_subject(&mut rt, "second");
     rt.state.lane_board.selected_commit_file = rt
         .state
@@ -346,8 +350,11 @@ fn uncommit_file_undo_commit_and_split_preserve_content() {
     );
     assert_eq!(subjects(&repo).len(), 2);
 
-    // Undo commit leaves its remaining changes uncommitted without losing file bytes.
-    let mut rt = runtime(&repo);
+    // Undo commit drops the commit while leaving all of its file bytes uncommitted.
+    let undo_fixture = GitFixture::new().expect("undo fixture");
+    let undo_repo = detach_repo(&undo_fixture, "card-undo-commit");
+    let undo_before = content(&undo_repo);
+    let mut rt = runtime(&undo_repo);
     select_subject(&mut rt, "second");
     exec(&mut rt, "commit.undo_commit");
     assert!(
@@ -359,23 +366,23 @@ fn uncommit_file_undo_commit_and_split_preserve_content() {
     );
     exec(&mut rt, "reorder.apply");
     assert_eq!(
-        content(&repo),
-        before_content,
+        content(&undo_repo),
+        undo_before,
         "undo commit status={} error={:?} git_status={:?}",
         rt.state.status,
         rt.state.reorder.last_error,
-        repo.git(["status", "--porcelain"]).expect("status").stdout
+        undo_repo
+            .git(["status", "--porcelain"])
+            .expect("status")
+            .stdout
     );
-    assert!(
-        subjects(&repo).len() <= 1,
-        "undo commit should drop the commit: subjects={:?} status={} error={:?}",
-        subjects(&repo),
-        rt.state.status,
-        rt.state.reorder.last_error
-    );
+    assert_eq!(subjects(&undo_repo).len(), 1);
 
     // Split leaves an empty commit and uncommitted changes for dragging.
-    let mut rt = runtime(&repo);
+    let split_fixture = GitFixture::new().expect("split fixture");
+    let split_repo = detach_repo(&split_fixture, "card-split");
+    let split_before = content(&split_repo);
+    let mut rt = runtime(&split_repo);
     select_subject(&mut rt, "second");
     exec(&mut rt, "commit.split");
     assert!(
@@ -386,7 +393,14 @@ fn uncommit_file_undo_commit_and_split_preserve_content() {
             .is_some_and(|p| p.description.contains("Split"))
     );
     exec(&mut rt, "reorder.apply");
-    assert_eq!(content(&repo), before_content);
+    assert_eq!(
+        content(&split_repo),
+        split_before,
+        "split status={} error={:?}",
+        rt.state.status,
+        rt.state.reorder.last_error
+    );
+    assert_eq!(subjects(&split_repo)[0], "second");
     assert!(rt.state.lane_board.last_rewrite_undo.is_some());
 }
 
