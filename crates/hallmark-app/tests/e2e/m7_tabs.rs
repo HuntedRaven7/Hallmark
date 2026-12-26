@@ -318,7 +318,9 @@ fn m7_pr_and_agent_session_tabs_switch_and_jump() {
         "PR session tab should be marked selected"
     );
     assert!(
-        labels.iter().any(|l| l.contains("changes requested on your PR")),
+        labels
+            .iter()
+            .any(|l| l.contains("changes requested on your PR")),
         "PR session tab should describe review state"
     );
 

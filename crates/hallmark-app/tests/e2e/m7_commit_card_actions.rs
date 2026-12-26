@@ -64,7 +64,8 @@ fn rubbing_repo(fixture: &GitFixture, name: &str) -> GitRepo {
     repo.commit_all("feat: first commit").expect("first commit");
     repo.write_text("src/two.rs", "pub fn two() {}\n")
         .expect("write two");
-    repo.commit_all("feat: second commit").expect("second commit");
+    repo.commit_all("feat: second commit")
+        .expect("second commit");
     repo.write_text("a.txt", "a1\n").expect("write a");
     repo.write_text("b.txt", "b1\n").expect("write b");
     repo.commit_all("feat: two-file commit")
@@ -256,7 +257,10 @@ fn m7_commit_card_uncommit_split_reorder_and_edit_apply() {
         "uncommit preview explained: {}",
         crate::common::tree_text(&uncommitted)
     );
-    assert_eq!(repo.log().expect("log after uncommit").len(), before_log.len());
+    assert_eq!(
+        repo.log().expect("log after uncommit").len(),
+        before_log.len()
+    );
     assert_ne!(
         tree(&repo),
         before_tree,
@@ -323,7 +327,10 @@ fn m7_commit_card_uncommit_split_reorder_and_edit_apply() {
         split_result.by_key("lane-undo-rewrite").is_some(),
         "split exposes one-click undo"
     );
-    assert_eq!(split_repo.log().expect("log after split").len(), split_log.len());
+    assert_eq!(
+        split_repo.log().expect("log after split").len(),
+        split_log.len()
+    );
     assert_eq!(tree(&split_repo), split_tree, "split preserves final tree");
     for (path, expected) in split_files {
         assert_eq!(
@@ -353,7 +360,11 @@ fn m7_commit_card_uncommit_split_reorder_and_edit_apply() {
         "reorder preview explained: {}",
         crate::common::tree_text(&reordered)
     );
-    assert_eq!(tree(&reorder_repo), reorder_tree, "reorder preserves final tree");
+    assert_eq!(
+        tree(&reorder_repo),
+        reorder_tree,
+        "reorder preserves final tree"
+    );
     let after_subjects = subjects(&reorder_repo);
     assert_eq!(after_subjects.len(), before_subjects.len());
     assert_eq!(
