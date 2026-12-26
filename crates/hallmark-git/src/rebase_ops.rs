@@ -622,13 +622,28 @@ async fn apply_detached_diff(
     let apply = CommandSpec::git(["apply", "--3way"], root)?.with_stdin(patch.stdout);
     let out = run_with_output(pool, apply).await?;
     if out.success() {
-        let suffix = if stashed {
-            " — changes left uncommitted, prior dirty state stashed; press alt+z to undo"
-        } else {
-            " — changes left uncommitted; press alt+z to undo"
-        };
+        if stashed {
+            let pop = run_with_output(pool, CommandSpec::git(["stash", "pop"], root)?).await?;
+            if !pop.success() {
+                let conflicts = working_tree_conflicts(pool, root).await?;
+                if !conflicts.is_empty() {
+                    return Ok(RewriteOutcome::Conflict {
+                        description: description.to_owned(),
+                        conflicts,
+                        undo: undo.clone(),
+                    });
+                }
+                return Ok(RewriteOutcome::Applied {
+                    description: format!(
+                        "{description} — changes left uncommitted; prior work kept in stash (pop failed: {})",
+                        pop.stderr_utf8().trim()
+                    ),
+                    undo: undo.clone(),
+                });
+            }
+        }
         return Ok(RewriteOutcome::Applied {
-            description: format!("{description}{suffix}"),
+            description: format!("{description} — changes left uncommitted; press alt+z to undo"),
             undo: undo.clone(),
         });
     }

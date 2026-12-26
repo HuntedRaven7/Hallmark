@@ -358,7 +358,14 @@ fn uncommit_file_undo_commit_and_split_preserve_content() {
             .is_some_and(|p| p.description.contains("Undo commit"))
     );
     exec(&mut rt, "reorder.apply");
-    assert_eq!(content(&repo), before_content);
+    assert_eq!(
+        content(&repo),
+        before_content,
+        "undo commit status={} error={:?} git_status={:?}",
+        rt.state.status,
+        rt.state.reorder.last_error,
+        repo.git(["status", "--porcelain"]).expect("status").stdout
+    );
     assert!(
         subjects(&repo).len() <= 1,
         "undo commit should drop the commit: subjects={:?} status={} error={:?}",
