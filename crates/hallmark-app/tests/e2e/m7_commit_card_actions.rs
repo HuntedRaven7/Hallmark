@@ -34,13 +34,11 @@ fn tree(repo: &GitRepo) -> String {
 }
 
 fn subjects(repo: &GitRepo) -> Vec<String> {
-    repo.log()
+    repo.git(["log", "--reverse", "--format=%s"])
         .expect("log")
-        .into_iter()
-        .map(|line| {
-            line.split_once(' ')
-                .map_or(line.clone(), |(_, subject)| subject.to_owned())
-        })
+        .stdout
+        .lines()
+        .map(str::to_owned)
         .collect()
 }
 
