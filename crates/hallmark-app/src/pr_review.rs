@@ -736,6 +736,12 @@ fn from_pr_detail(
                 logs: None,
             })
             .collect(),
+        checks: {
+            let mut checks = pr.checks.clone();
+            // Actions check runs (numeric ids) support log fetching; status contexts follow.
+            checks.sort_by_key(|check| !check.id.bytes().all(|b| b.is_ascii_digit()));
+            checks
+        },
         threads: threads.iter().map(thread_row).collect(),
         since: Some(PrSinceReview {
             reviewer: since.reviewer.clone(),
@@ -2369,12 +2375,20 @@ fn load_check_logs(s: &mut State, check_id: &str) {
     let Some(tab) = s.pr_review.tabs.get(&id).cloned() else {
         return;
     };
+    let check_id = if check_id.bytes().all(|b| b.is_ascii_digit()) {
+        check_id
+    } else {
+        tab.checks
+            .iter()
+            .find(|check| !check.id.is_empty() && check.id.bytes().all(|b| b.is_ascii_digit()))
+            .map_or(check_id, |check| check.id.clone())
+    };
     let cfg = if s.headless {
         env_config()
     } else {
         EnvPrConfig::default()
     };
-    s.pr_review.selected_check = Some(check_id.to_owned());
+    s.pr_review.selected_check = Some(check_id.clone());
     s.dispatch_pr_review(PrReviewAction::LoadLogs {
         session_id: id,
         repo_slug: tab.repo_slug,
