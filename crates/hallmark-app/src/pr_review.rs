@@ -1385,19 +1385,20 @@ pub fn handle_event(s: &mut State, event: PrReviewEvent) {
             };
             if let Some(tab) = s.pr_review.tabs.get_mut(&session_id) {
                 let thread_id = comment.thread_id.clone().or_else(|| comment.path.clone());
-                if let Some(thread_id) = thread_id
-                    && let Some(thread) = tab.threads.iter_mut().find(|t| t.id == thread_id)
-                {
-                    thread.comments.push(row);
-                } else {
-                    tab.threads.push(PrThreadRow {
-                        id: comment.id.clone(),
-                        path: comment.path.clone().unwrap_or_default(),
-                        line: comment.line,
-                        resolved: false,
-                        outdated: false,
-                        comments: vec![row],
-                    });
+                if let Some(thread_id) = thread_id {
+                    if let Some(thread) = tab.threads.iter_mut().find(|t| t.id == thread_id) {
+                        thread.comments.push(row);
+                    } else {
+                        tab.threads.push(PrThreadRow {
+                            id: thread_id.clone(),
+                            path: comment.path.clone().unwrap_or_default(),
+                            line: comment.line,
+                            resolved: false,
+                            outdated: false,
+                            comments: vec![row],
+                        });
+                    }
+                    s.pr_review.selected_thread = Some(thread_id);
                 }
             }
             push_activity(s, "Comment posted");
@@ -2596,11 +2597,19 @@ fn section_detail(s: &State, tab: &PrReviewTab, p: &PaintTokens) -> El {
                     .gap(space::S1);
                 for (i, comment) in thread.comments.iter().take(3).enumerate() {
                     comments = comments.child(
-                        text(format!("{}: {}", comment.author, comment.body))
-                            .key(format!("pr-review-comment-{i}"))
-                            .font(type_::MONO_CAPTION)
-                            .color(p.text)
-                            .truncate_fade(),
+                        text(format!(
+                            "{}: {}",
+                            if comment.author.is_empty() {
+                                "reviewer"
+                            } else {
+                                &comment.author
+                            },
+                            comment.body
+                        ))
+                        .key(format!("pr-review-comment-{i}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text)
+                        .truncate_fade(),
                     );
                 }
                 body = body.child(comments);
