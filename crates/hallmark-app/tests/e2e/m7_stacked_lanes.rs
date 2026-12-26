@@ -91,12 +91,12 @@ fn m7_stacked_lanes_commands_and_plus_child_creation_approval() {
     let text = tree_text(&pending);
     assert!(text.contains("stack 1/1"), "stack order shown: {text}");
     assert!(
-        text.contains("stack/a/child-1"),
+        text.contains("stack-a-child-1"),
         "child branch name in approval: {text}"
     );
     assert!(
         !repo
-            .git_raw(["rev-parse", "stack/a/child-1"])
+            .git_raw(["rev-parse", "stack-a-child-1"])
             .expect("check unapproved branch")
             .status
             .success(),
@@ -120,7 +120,7 @@ fn m7_stacked_lanes_commands_and_plus_child_creation_approval() {
         .trim()
         .to_owned();
     let child = repo
-        .git(["rev-parse", "stack/a/child-1"])
+        .git(["rev-parse", "stack-a-child-1"])
         .expect("child branch created")
         .stdout
         .trim()
@@ -130,7 +130,7 @@ fn m7_stacked_lanes_commands_and_plus_child_creation_approval() {
         confirmed
             .tree()
             .expect("tree")
-            .assert_any_text("Created dependent branch stack/a/child-1")
+            .assert_any_text("Created dependent branch stack-a-child-1")
             .is_ok(),
         "creation status: {}",
         tree_text(&confirmed)

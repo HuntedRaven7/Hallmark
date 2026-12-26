@@ -412,13 +412,16 @@ pub fn next_child_name(s: &State, parent: &str) -> String {
     for session in s.sessions.sessions() {
         used.extend(session.lanes.iter().map(|lane| lane.id.clone()));
     }
+    // Flatten slashes so `refs/heads/stack/a-child-1` never collides with the existing
+    // `refs/heads/stack/a` ref (Git forbids directory/file ref conflicts).
+    let prefix = parent.replace('/', "-");
     for seq in 1..=999 {
-        let name = format!("{parent}/child-{seq}");
+        let name = format!("{prefix}-child-{seq}");
         if !used.contains(&name) {
             return name;
         }
     }
-    format!("{parent}/child-{}", unix_now())
+    format!("{prefix}-child-{}", unix_now())
 }
 
 /// Computes a deterministic, acyclic plan for moving `branch` relative to `target`.
@@ -1246,7 +1249,7 @@ mod tests {
             s.stacked_lanes.pending,
             Some(PendingStackAction::CreateChild {
                 parent: "stack/b".to_owned(),
-                name: "stack/b/child-1".to_owned(),
+                name: "stack-b-child-1".to_owned(),
             })
         );
         let refs_before = repo
@@ -1263,13 +1266,13 @@ mod tests {
         let refs_after = repo
             .git(["branch", "--format=%(refname:short)"])
             .expect("refs");
-        assert!(refs_after.stdout.contains("stack/b/child-1"));
+        assert!(refs_after.stdout.contains("stack-b-child-1"));
         assert!(
             s.stacked_lanes
                 .local_graph
                 .as_ref()
                 .expect("refreshed graph")
-                .branch("stack/b/child-1")
+                .branch("stack-b-child-1")
                 .is_some()
         );
     }
