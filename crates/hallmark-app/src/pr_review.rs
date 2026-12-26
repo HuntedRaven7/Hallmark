@@ -716,31 +716,28 @@ fn from_pr_detail(
                 patch: file.patch.clone(),
             })
             .collect(),
-        checks: pr
-            .checks
-            .iter()
-            .enumerate()
-            .map(|(i, check)| PrCheckRow {
-                id: if check.id.is_empty() {
-                    format!("check-{i}")
-                } else {
-                    check.id.clone()
-                },
-                name: check.name.clone(),
-                status: format!("{:?}", check.status),
-                required: false,
-                duration_secs: match (check.started_at, check.completed_at) {
-                    (Some(start), Some(end)) => Some((end - start).max(0)),
-                    _ => None,
-                },
-                logs: None,
-            })
-            .collect(),
         checks: {
-            let mut checks = pr.checks.clone();
+            let mut runs = pr.checks.clone();
             // Actions check runs (numeric ids) support log fetching; status contexts follow.
-            checks.sort_by_key(|check| !check.id.bytes().all(|b| b.is_ascii_digit()));
-            checks
+            runs.sort_by_key(|check| !check.id.bytes().all(|b| b.is_ascii_digit()));
+            runs.iter()
+                .enumerate()
+                .map(|(i, check)| PrCheckRow {
+                    id: if check.id.is_empty() {
+                        format!("check-{i}")
+                    } else {
+                        check.id.clone()
+                    },
+                    name: check.name.clone(),
+                    status: format!("{:?}", check.status),
+                    required: false,
+                    duration_secs: match (check.started_at, check.completed_at) {
+                        (Some(start), Some(end)) => Some((end - start).max(0)),
+                        _ => None,
+                    },
+                    logs: None,
+                })
+                .collect()
         },
         threads: threads.iter().map(thread_row).collect(),
         since: Some(PrSinceReview {
@@ -2375,13 +2372,13 @@ fn load_check_logs(s: &mut State, check_id: &str) {
     let Some(tab) = s.pr_review.tabs.get(&id).cloned() else {
         return;
     };
-    let check_id = if check_id.bytes().all(|b| b.is_ascii_digit()) {
-        check_id
+    let check_id: String = if check_id.bytes().all(|b| b.is_ascii_digit()) {
+        check_id.to_owned()
     } else {
         tab.checks
             .iter()
             .find(|check| !check.id.is_empty() && check.id.bytes().all(|b| b.is_ascii_digit()))
-            .map_or(check_id, |check| check.id.clone())
+            .map_or_else(|| check_id.to_owned(), |check| check.id.clone())
     };
     let cfg = if s.headless {
         env_config()
@@ -2393,7 +2390,7 @@ fn load_check_logs(s: &mut State, check_id: &str) {
         session_id: id,
         repo_slug: tab.repo_slug,
         remote_url: tab.remote_url,
-        check_id: check_id.to_owned(),
+        check_id,
         account: s
             .pr_review
             .active_account
