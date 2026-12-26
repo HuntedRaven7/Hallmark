@@ -1288,7 +1288,7 @@ fn create_child_branch(s: &mut State, _tx: &mut Tx) {
         .lane_board
         .commit_lane
         .take()
-        .or_else(active_lane)
+        .or_else(|| active_lane(s))
         .or_else(|| s.workspace_bar.target_branch.clone())
         .unwrap_or_else(|| "main".to_owned());
     crate::stacked_lanes::request_create_child(s, &parent);
