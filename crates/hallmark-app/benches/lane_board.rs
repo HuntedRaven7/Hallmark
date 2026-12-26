@@ -53,6 +53,7 @@ fn main() {
         rename_from: None,
         additions: 4,
         deletions: 1,
+        hunks: 1,
         lines: 5,
         bytes: 96,
         too_large: false,

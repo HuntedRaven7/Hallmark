@@ -907,7 +907,6 @@ pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
     if !s.status_pinned && !s.status.starts_with("Focus: ") {
         s.status = format!("Command: {}", command.title);
     }
-    s.status_pinned = false;
     s.last_command = Some(id);
 }
 
@@ -919,6 +918,9 @@ pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
 pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // History filter inputs mutate `TextEdit` directly; recompute only when their text changed.
     s.history.sync_filters();
+    if s.palette.is_none() && lane_board::handle_prompt_key(s, ev, tx) {
+        return true;
+    }
     // While a text field is focused, plain editing keys (and palette clipboard chords) reach
     // the field; modified command chords still resolve through the registry.
     if tx.text_focused() && is_text_editing_key(ev) {
@@ -1020,7 +1022,14 @@ pub fn app_spec() -> AppSpec<State> {
 }
 
 /// Per-frame callback draining off-thread repository events without performing any I/O.
-fn poll(s: &mut State, _dt: f64, _tx: &mut Tx) -> bool {
+fn poll(s: &mut State, _dt: f64, tx: &mut Tx) -> bool {
+    if s.lane_board.reopen_lane_board {
+        s.lane_board.reopen_lane_board = false;
+        s.rail_panel = Some(RailPanel::LaneBoard);
+    }
+    if let Some(pending) = s.lane_board.pending_new_session_action.take() {
+        lane_board::apply_pending_new_session(s, tx, pending);
+    }
     let events = s.take_events();
     let reorder_events = s.take_reorder_events();
     let worktree_events = s.take_worktree_events();
@@ -1760,6 +1769,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else if let Some(overlay) = tabs::overlay(s, &p) {
         root = root.child(overlay);
     } else if let Some(overlay) = reorder::overlay(s, &p) {
+        root = root.child(overlay);
+    } else if let Some(overlay) = lane_board::prompt_overlay(s, &p) {
         root = root.child(overlay);
     }
     root

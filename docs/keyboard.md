@@ -222,6 +222,8 @@ Commands are grouped by category in registration order.
 | Previous unassigned change | `mod+alt+k` | `⌥⌘K` | `Ctrl+Alt+K` | `assignment.previous` |
 | Assign selection to focused lane | `mod+alt+enter` | `⌥⌘↩` | `Ctrl+Alt+Enter` | `assignment.to_lane` |
 | Assign selection to new lane | `mod+alt+shift+n` | `⌥⇧⌘N` | `Ctrl+Alt+Shift+N` | `assignment.to_new_lane` |
+| Commit to new branch / Start session | `mod+alt+shift+b` | `⌥⇧⌘B` | `Ctrl+Alt+Shift+B` | `unassigned.commit_to_new_session` |
+| Opt in to streaming huge diff | `mod+alt+shift+i` | `⌥⇧⌘I` | `Ctrl+Alt+Shift+I` | `unassigned.load_huge_diff` |
 | Unassign selection from lane | `mod+alt+shift+u` | `⌥⇧⌘U` | `Ctrl+Alt+Shift+U` | `assignment.unassign` |
 
 ## Absorb

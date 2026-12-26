@@ -10,6 +10,7 @@
 
 pub mod a11y;
 pub mod agent_review;
+pub mod assignment;
 pub mod badge_cues;
 pub mod changes;
 pub mod command;
@@ -132,6 +133,8 @@ pub struct State {
     pub timeline: operations_timeline::OperationsTimelineState,
     /// Commit message editor for lane staged drop zones (#118).
     pub commit_editor: commit::CommitEditorState,
+    /// Ledger of lane assignments and surfaced conflict explanations (#119).
+    pub assignments: assignment::AssignmentState,
 }
 
 impl Default for State {
@@ -225,6 +228,7 @@ impl State {
             lane_board: lane_board::LaneBoardState::default(),
             timeline: operations_timeline::OperationsTimelineState::default(),
             commit_editor: commit::CommitEditorState::default(),
+            assignments: assignment::AssignmentState::default(),
         }
     }
 
@@ -453,6 +457,81 @@ impl State {
                 self.pending_status = Some(message.clone());
                 self.set_status(message);
                 self.dispatch(changes::RepoAction::Refresh);
+            }
+            changes::RepoEvent::Assigned(record) => {
+                let message = format!(
+                    "Assigned {} to lane {} ({})",
+                    record.label(),
+                    record.lane_title,
+                    record.backend.label()
+                );
+                let already_listed =
+                    self.lane_board
+                        .staged
+                        .get(&record.lane_id)
+                        .is_some_and(|entries| {
+                            entries.iter().any(|entry| {
+                                entry == &record.path
+                                    || entry.starts_with(&format!("{} hunk ", record.path))
+                                    || entry.starts_with(&format!("{} line ", record.path))
+                            })
+                        });
+                if !already_listed {
+                    self.lane_board
+                        .staged
+                        .entry(record.lane_id.clone())
+                        .or_default()
+                        .push(record.label());
+                }
+                self.assignments.record(record);
+                self.assignments.clear_conflicts();
+                self.pending_status = Some(message.clone());
+                self.set_status(message);
+                if self.jj_view.loaded {
+                    self.dispatch_jj(jj_view::JjAction::Refresh);
+                } else {
+                    self.dispatch(changes::RepoAction::Refresh);
+                }
+                if self.backend.is_some() {
+                    self.dispatch_reorder(reorder::ReorderAction::RefreshHistory);
+                    self.dispatch_worktrees(worktree_dashboard::WorktreeAction::Refresh);
+                }
+            }
+            changes::RepoEvent::Unassigned { path, key } => {
+                if let Some(key) = key {
+                    self.assignments.remove(&key);
+                } else {
+                    self.assignments
+                        .records
+                        .retain(|record| record.path != path);
+                }
+                let hunk_prefix = format!("{path} hunk ");
+                let line_prefix = format!("{path} line ");
+                for entries in self.lane_board.staged.values_mut() {
+                    entries.retain(|entry| {
+                        entry != &path
+                            && !entry.starts_with(&hunk_prefix)
+                            && !entry.starts_with(&line_prefix)
+                    });
+                }
+                self.assignments.clear_conflicts();
+                let message = format!("Unassigned {path} — restored to Unassigned changes");
+                self.pending_status = Some(message.clone());
+                self.set_status(message);
+                if self.jj_view.loaded {
+                    self.dispatch_jj(jj_view::JjAction::Refresh);
+                } else {
+                    self.dispatch(changes::RepoAction::Refresh);
+                }
+            }
+            changes::RepoEvent::Conflicts(explanations) => {
+                self.assignments.set_conflicts(explanations);
+                self.pending_status = None;
+                self.changes.last_error = Some("Assignment blocked by conflicts".to_owned());
+                self.dispatch(changes::RepoAction::Refresh);
+                self.set_status(
+                    "Assignment blocked by conflicts — resolve in the conflict resolver",
+                );
             }
             changes::RepoEvent::Verified(verification) => {
                 self.pending_status = None;

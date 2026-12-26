@@ -12,13 +12,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hallmark_core::{
-    BinaryDiff, CapabilitySet, Diff, FileDiff, FileStatus, HunkSelection, OperationId, RepoId,
-    VcsBackend,
+    BinaryDiff, CapabilitySet, Diff, FileDiff, FileStatus, HunkSelection, LineKind, OperationId,
+    RepoId, VcsBackend, VcsCapability,
 };
+use hallmark_git::conflict_resolve::ConflictResolver;
 use hallmark_git::process::block_on;
 use hallmark_git::status::{StageStatus, Status, StatusEntry};
 use hallmark_git::{
-    DiscardApproval, ForcePushApproval, GitBackend, PushOptions, SyncStatus, UndoSnapshot,
+    DiscardApproval, ForcePushApproval, GitBackend, PartialStaging, PushOptions, SyncStatus,
+    UndoSnapshot,
 };
 use hallmark_review::risk::{RepoState, RiskConfig, RiskEngine, RiskReport};
 use hallmark_review::verify::{
@@ -30,8 +32,10 @@ use rune::{
 };
 
 use crate::State;
+use crate::assignment::{self, AssignmentBackend, AssignmentRecord, working_tree_bytes};
 use crate::command::Command;
 use crate::diff_view::{self, DiffViewerState, LineAnchor};
+use crate::lane_board::AssignmentGranularity;
 use crate::pre_push::{self, CommitSummary};
 
 /// Row height of the virtualized file/section list.
@@ -44,7 +48,9 @@ pub const DEFAULT_LARGE_FILE_LINES: usize = 2_000;
 pub const DEFAULT_LARGE_FILE_BYTES: usize = 128 * 1024;
 
 /// Which side of the index a file entry belongs to.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum ChangeSection {
     Staged,
     #[default]
@@ -80,6 +86,8 @@ pub struct ChangeEntry {
     pub rename_from: Option<String>,
     pub additions: u64,
     pub deletions: u64,
+    /// Number of diff hunks for this file, surfaced on unassigned cards (#117).
+    pub hunks: usize,
     pub lines: usize,
     pub bytes: usize,
     pub too_large: bool,
@@ -134,6 +142,8 @@ pub struct ChangesState {
     pub status: Status,
     pub staged_diff: Diff,
     pub unstaged_diff: Diff,
+    /// Risk flags from `RiskEngine` on the working-tree diff, for unassigned cards (#117).
+    pub risk_report: RiskReport,
     /// Flat list of section headers and file entries, in render order.
     pub display_rows: Vec<ChangeListRow>,
     pub entries: Vec<ChangeEntry>,
@@ -171,6 +181,7 @@ impl ChangesState {
             status: Status::default(),
             staged_diff: Diff::default(),
             unstaged_diff: Diff::default(),
+            risk_report: RiskReport::default(),
             display_rows: Vec::new(),
             entries: Vec::new(),
             selected: 0,
@@ -192,6 +203,7 @@ impl ChangesState {
         self.status = snapshot.status.clone();
         self.staged_diff = snapshot.staged_diff.clone();
         self.unstaged_diff = snapshot.unstaged_diff.clone();
+        self.risk_report = snapshot.working_risk_report.clone();
         self.refresh_entries();
         if self
             .pending_discard
@@ -283,9 +295,11 @@ impl ChangesState {
         let file = diff.file(&item.path);
         let mut additions = 0;
         let mut deletions = 0;
+        let mut hunks = 0;
         let mut lines = 0;
         let mut bytes = 0;
         if let Some(file) = file {
+            hunks = file.hunks.len();
             for hunk in &file.hunks {
                 additions += hunk.additions();
                 deletions += hunk.deletions();
@@ -308,6 +322,7 @@ impl ChangesState {
             rename_from: None,
             additions,
             deletions,
+            hunks,
             lines,
             bytes,
             too_large,
@@ -325,6 +340,25 @@ impl ChangesState {
             .iter()
             .filter(|entry| entry.section == section)
             .collect()
+    }
+
+    /// Active `RiskEngine` flags anchored to `path` (#117).
+    #[must_use]
+    pub fn risk_flags_for_path(&self, path: &str) -> Vec<&hallmark_review::risk::RiskFlag> {
+        self.risk_report
+            .active()
+            .filter(|flag| flag.anchors.iter().any(|anchor| anchor.path == path))
+            .collect()
+    }
+
+    /// Diff file for `path` in `section`, used to construct hunk/line cards (#117).
+    #[must_use]
+    pub fn file_diff(&self, path: &str, section: ChangeSection) -> Option<&FileDiff> {
+        let diff = match section {
+            ChangeSection::Staged => &self.staged_diff,
+            ChangeSection::Unstaged => &self.unstaged_diff,
+        };
+        diff.file(path)
     }
 
     pub fn select_index(&mut self, index: usize) {
@@ -465,6 +499,8 @@ pub struct RepoSnapshot {
     pub outgoing_commits: Vec<CommitSummary>,
     pub outgoing_diff: Diff,
     pub risk_report: RiskReport,
+    /// `RiskEngine` flags computed on the combined staged + unstaged working-tree diff (#117).
+    pub working_risk_report: RiskReport,
     pub repo_state: RepoState,
     pub verify_config: Option<VerifyConfig>,
     pub verify_store: VerificationStore,
@@ -490,6 +526,26 @@ pub enum RepoAction {
     Commit {
         message: String,
     },
+    /// Assign a file, hunk or line from Unassigned to a lane (#119).
+    Assign {
+        lane_id: String,
+        lane_title: String,
+        path: String,
+        granularity: AssignmentGranularity,
+        hunk_index: Option<usize>,
+        line_index: Option<usize>,
+        /// Isolated lane worktree root, when the lane has a linked worktree.
+        worktree_root: Option<PathBuf>,
+    },
+    /// Reverse an assignment using the exact staged selection captured when it was assigned.
+    Unassign {
+        path: String,
+        key: Option<String>,
+        granularity: AssignmentGranularity,
+        staged_hunk_index: Option<usize>,
+        staged_line_indices: Option<Vec<usize>>,
+        worktree_root: Option<PathBuf>,
+    },
 }
 
 /// Result of an off-thread repository operation, drained on the UI thread.
@@ -501,6 +557,15 @@ pub enum RepoEvent {
     Action(String),
     /// A discard succeeded and produced a recoverable undo snapshot.
     Discard(UndoSnapshot),
+    /// An assignment succeeded; carries the exact selection required to reverse it (#119).
+    Assigned(AssignmentRecord),
+    /// An assignment was reversed and restored to the Unassigned list.
+    Unassigned {
+        path: String,
+        key: Option<String>,
+    },
+    /// Conflict/divergence blocked an assignment; carries conflict resolver explanations.
+    Conflicts(Vec<String>),
     Verified(Verification),
     Error(String),
 }
@@ -577,7 +642,14 @@ async fn load_snapshot_async(
             .published_refs
             .insert(format!("refs/remotes/{upstream}"), out.stdout_trimmed());
     }
-    let risk_report = RiskEngine::default().analyze(&outgoing_diff, &repo_state, risk_config);
+    let engine = RiskEngine::default();
+    let risk_report = engine.analyze(&outgoing_diff, &repo_state, risk_config);
+    let mut working_diff = staged_diff.clone();
+    working_diff
+        .files
+        .extend(unstaged_diff.files.iter().cloned());
+    working_diff.truncated |= unstaged_diff.truncated;
+    let working_risk_report = engine.analyze(&working_diff, &repo_state, risk_config);
 
     let verify_config = pre_push::load_verify_config(&root);
     let mut verify_store = VerificationStore::default();
@@ -596,6 +668,7 @@ async fn load_snapshot_async(
         outgoing_commits,
         outgoing_diff,
         risk_report,
+        working_risk_report,
         repo_state,
         verify_config,
         verify_store,
@@ -664,6 +737,327 @@ pub fn perform(
             Ok(change) => RepoEvent::Action(format!("Committed {} {}", change.id, change.title)),
             Err(err) => RepoEvent::Error(err.to_string()),
         },
+        RepoAction::Assign {
+            lane_id,
+            lane_title,
+            path,
+            granularity,
+            hunk_index,
+            line_index,
+            worktree_root,
+        } => assign_git_selection(
+            backend,
+            repo,
+            &lane_id,
+            &lane_title,
+            &path,
+            granularity,
+            hunk_index,
+            line_index,
+            worktree_root.as_deref(),
+        ),
+        RepoAction::Unassign {
+            path,
+            key,
+            granularity,
+            staged_hunk_index,
+            staged_line_indices,
+            worktree_root,
+        } => unassign_git_selection(
+            backend,
+            repo,
+            &path,
+            key,
+            granularity,
+            staged_hunk_index,
+            staged_line_indices,
+            worktree_root.as_deref(),
+        ),
+    }
+}
+
+/// Resolve the working-tree root for an assignment, preferring an isolated lane worktree.
+fn assignment_root(
+    backend: &GitBackend,
+    repo: &RepoId,
+    worktree_root: Option<&Path>,
+) -> Result<PathBuf, String> {
+    if let Some(root) = worktree_root {
+        return if root.is_dir() {
+            Ok(root.to_path_buf())
+        } else {
+            Err(format!(
+                "lane worktree is missing: {}; assignment refused",
+                root.display()
+            ))
+        };
+    }
+    backend
+        .registry()
+        .managed(repo)
+        .map(|managed| PathBuf::from(&managed.repo.root))
+        .ok_or_else(|| "repository is no longer registered".to_owned())
+}
+
+/// Surface any unresolved conflicts/divergence from Git's conflict resolver.
+fn assignment_conflicts(backend: &GitBackend, repo: &RepoId, root: &Path) -> Vec<String> {
+    let mut explanations = Vec::new();
+    if let Ok(session) = block_on(backend.conflict_session(repo)) {
+        for view in &session.conflicts {
+            if !explanations.contains(&view.explanation) {
+                explanations.push(view.explanation.clone());
+            }
+        }
+    }
+    let resolver = ConflictResolver::new(Arc::clone(backend.pool()));
+    if let Ok(views) = block_on(resolver.marker_conflicts(root, None)) {
+        for view in views {
+            if !explanations.contains(&view.explanation) {
+                explanations.push(view.explanation);
+            }
+        }
+    }
+    explanations
+}
+
+fn assignment_failure(
+    backend: &GitBackend,
+    repo: &RepoId,
+    root: &Path,
+    err: impl std::fmt::Display,
+) -> RepoEvent {
+    let conflicts = assignment_conflicts(backend, repo, root);
+    if conflicts.is_empty() {
+        RepoEvent::Error(format!("{err}; working-tree bytes were preserved"))
+    } else {
+        RepoEvent::Conflicts(conflicts)
+    }
+}
+
+/// Added line texts of a hunk in `diff`, used to find the exact staged hunk after partial staging.
+fn added_lines(diff: &Diff, path: &str, hunk_index: Option<usize>) -> Vec<String> {
+    let Some(file) = diff.file(path) else {
+        return Vec::new();
+    };
+    let Some(hunk) = file.hunks.get(hunk_index.unwrap_or(0)) else {
+        return Vec::new();
+    };
+    hunk.lines
+        .iter()
+        .filter(|line| line.kind == LineKind::Added)
+        .map(|line| line.text.clone())
+        .collect()
+}
+
+/// Locate the staged hunk/line indices matching the originally assigned selection.
+fn staged_selection_for(
+    staged: &Diff,
+    path: &str,
+    granularity: AssignmentGranularity,
+    expected_added: &[String],
+) -> (Option<usize>, Option<Vec<usize>>) {
+    let Some(file) = staged.file(path) else {
+        return (None, None);
+    };
+    if expected_added.is_empty() {
+        return (None, None);
+    }
+    for (hunk_index, hunk) in file.hunks.iter().enumerate() {
+        let staged_added: Vec<(usize, &str)> = hunk
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line.kind == LineKind::Added)
+            .map(|(index, line)| (index, line.text.as_str()))
+            .collect();
+        if expected_added.is_empty() {
+            continue;
+        }
+        if granularity == AssignmentGranularity::Line {
+            if let Some(indices) = expected_added
+                .first()
+                .map(|text| {
+                    staged_added
+                        .iter()
+                        .filter(|(_, line)| *line == text.as_str())
+                        .map(|(index, _)| *index)
+                        .collect::<Vec<_>>()
+                })
+                .filter(|indices| !indices.is_empty())
+            {
+                return (Some(hunk_index), Some(indices));
+            }
+        } else if staged_added
+            .iter()
+            .map(|(_, text)| *text)
+            .eq(expected_added.iter().map(String::as_str))
+        {
+            return (Some(hunk_index), None);
+        }
+    }
+    // Fallback when other staged hunks share the file: match a contiguous added-line sequence.
+    let expected: Vec<&str> = expected_added.iter().map(String::as_str).collect();
+    for (hunk_index, hunk) in file.hunks.iter().enumerate() {
+        let staged_lines: Vec<&str> = hunk
+            .lines
+            .iter()
+            .filter(|line| line.kind == LineKind::Added)
+            .map(|line| line.text.as_str())
+            .collect();
+        if staged_lines
+            .windows(expected.len())
+            .any(|window| window == expected.as_slice())
+        {
+            return (Some(hunk_index), None);
+        }
+    }
+    (None, None)
+}
+
+/// Assign a file/hunk/line by writing only to the Git index through `ProcessPool`.
+///
+/// Working-tree bytes are read before and after the write; any mismatch rolls the index back
+/// and fails loudly so no work is ever lost.
+#[allow(clippy::too_many_arguments)]
+fn assign_git_selection(
+    backend: &GitBackend,
+    repo: &RepoId,
+    lane_id: &str,
+    lane_title: &str,
+    path: &str,
+    granularity: AssignmentGranularity,
+    hunk_index: Option<usize>,
+    line_index: Option<usize>,
+    worktree_root: Option<&Path>,
+) -> RepoEvent {
+    let caps = backend.capabilities();
+    if !(caps.supports_vcs(VcsCapability::StagingIndex)
+        && caps.supports_vcs(VcsCapability::PartialStaging))
+    {
+        return RepoEvent::Error(
+            "backend does not provide a Git index for assignment; use jj split instead".to_owned(),
+        );
+    }
+    let root = match assignment_root(backend, repo, worktree_root) {
+        Ok(root) => root,
+        Err(err) => return RepoEvent::Error(err),
+    };
+    let before = match working_tree_bytes(&root, path) {
+        Ok(bytes) => bytes,
+        Err(err) => return assignment_failure(backend, repo, &root, err),
+    };
+    // Never stage over an unresolved conflict: surface the conflict resolver instead.
+    let unmerged = hallmark_git::status::status_at(&root)
+        .ok()
+        .is_some_and(|status| {
+            status.entries.iter().any(|entry| {
+                entry.path == path
+                    && (entry.staged == StageStatus::Unmerged
+                        || entry.unstaged == StageStatus::Unmerged)
+            })
+        });
+    let marked =
+        block_on(ConflictResolver::new(Arc::clone(backend.pool())).marker_conflicts(&root, None))
+            .ok()
+            .is_some_and(|views| views.iter().any(|view| view.path == path));
+    if unmerged || marked {
+        let conflicts = assignment_conflicts(backend, repo, &root);
+        return if conflicts.is_empty() {
+            RepoEvent::Conflicts(vec![format!(
+                "Unresolved conflict in {path}: open the conflict resolver before assignment"
+            )])
+        } else {
+            RepoEvent::Conflicts(conflicts)
+        };
+    }
+    let partial = PartialStaging::new(Arc::clone(backend.pool()));
+    let expected_added = if granularity == AssignmentGranularity::File {
+        Vec::new()
+    } else {
+        block_on(partial.unstaged_diff(&root))
+            .ok()
+            .map(|diff| added_lines(&diff, path, hunk_index))
+            .unwrap_or_default()
+    };
+    let result = match assignment::selection_for(granularity, hunk_index, line_index) {
+        None => block_on(backend.staging().stage_file(&root, path)),
+        Some(mut selection) => {
+            selection.path = path.to_owned();
+            block_on(partial.stage(&root, std::slice::from_ref(&selection)))
+        }
+    };
+    if let Err(err) = result {
+        return assignment_failure(backend, repo, &root, err);
+    }
+    if working_tree_bytes(&root, path).ok().flatten() != before {
+        let _ = block_on(backend.staging().unstage_file(&root, path));
+        return RepoEvent::Error(format!(
+            "assignment to lane {lane_title} would change working-tree bytes for {path}; rolled back"
+        ));
+    }
+    let mut record = AssignmentRecord::new(
+        lane_id,
+        lane_title,
+        path,
+        granularity,
+        hunk_index,
+        line_index,
+        worktree_root.map(|root| root.to_string_lossy().into_owned()),
+        AssignmentBackend::GitIndex,
+    );
+    if granularity != AssignmentGranularity::File
+        && let Ok(staged) = block_on(partial.staged_diff(&root))
+    {
+        let (staged_hunk, staged_lines) =
+            staged_selection_for(&staged, path, granularity, &expected_added);
+        record.staged_hunk_index = staged_hunk;
+        record.staged_line_indices = staged_lines;
+    }
+    RepoEvent::Assigned(record)
+}
+
+/// Reverse a Git assignment using the exact staged selection captured at assignment time.
+#[allow(clippy::too_many_arguments)]
+fn unassign_git_selection(
+    backend: &GitBackend,
+    repo: &RepoId,
+    path: &str,
+    key: Option<String>,
+    granularity: AssignmentGranularity,
+    staged_hunk_index: Option<usize>,
+    staged_line_indices: Option<Vec<usize>>,
+    worktree_root: Option<&Path>,
+) -> RepoEvent {
+    let root = match assignment_root(backend, repo, worktree_root) {
+        Ok(root) => root,
+        Err(err) => return RepoEvent::Error(err),
+    };
+    let before = match working_tree_bytes(&root, path) {
+        Ok(bytes) => bytes,
+        Err(err) => return assignment_failure(backend, repo, &root, err),
+    };
+    let partial = PartialStaging::new(Arc::clone(backend.pool()));
+    let result = if granularity == AssignmentGranularity::File {
+        block_on(backend.staging().unstage_file(&root, path))
+    } else {
+        let selection = HunkSelection {
+            path: path.to_owned(),
+            hunk_index: staged_hunk_index.unwrap_or(0),
+            line_indices: staged_line_indices,
+        };
+        block_on(partial.unstage(&root, std::slice::from_ref(&selection)))
+    };
+    if let Err(err) = result {
+        return assignment_failure(backend, repo, &root, err);
+    }
+    if working_tree_bytes(&root, path).ok().flatten() != before {
+        return RepoEvent::Error(format!(
+            "unassignment of {path} changed working-tree bytes; refusing to lose work"
+        ));
+    }
+    RepoEvent::Unassigned {
+        path: path.to_owned(),
+        key,
     }
 }
 
