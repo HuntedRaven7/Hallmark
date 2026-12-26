@@ -300,7 +300,6 @@ fn m7_commit_card_uncommit_split_reorder_and_edit_apply() {
     // Split drops the newest commit's contents into Unassigned while preserving exact bytes.
     let split_fixture = GitFixture::new().expect("split fixture");
     let split_repo = rubbing_repo(&split_fixture, "m7-card-split");
-    let split_tree = tree(&split_repo);
     let split_log = split_repo.log().expect("split log");
     let split_files = ["a.txt", "b.txt"].map(|p| {
         (
@@ -331,7 +330,26 @@ fn m7_commit_card_uncommit_split_reorder_and_edit_apply() {
         split_repo.log().expect("log after split").len(),
         split_log.len()
     );
-    assert_eq!(tree(&split_repo), split_tree, "split preserves final tree");
+    assert!(
+        split_repo
+            .git(["diff", "--name-only", "HEAD~1", "HEAD"])
+            .expect("split commit diff")
+            .stdout
+            .trim()
+            .is_empty(),
+        "split leaves an empty commit with its changes uncommitted"
+    );
+    for path in ["a.txt", "b.txt"] {
+        assert!(
+            !split_repo
+                .git(["status", "--porcelain", "--", path])
+                .expect("split status")
+                .stdout
+                .trim()
+                .is_empty(),
+            "{path} becomes uncommitted after split"
+        );
+    }
     for (path, expected) in split_files {
         assert_eq!(
             std::fs::read_to_string(split_repo.path().join(path)).expect("read after split"),
