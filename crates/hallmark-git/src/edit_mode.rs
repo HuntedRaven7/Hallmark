@@ -86,6 +86,9 @@ impl EditModeSession {
 }
 
 /// Outcome of entering, saving, cancelling or resolving conflicts in edit mode.
+// The conflict variant carries both the session and the undo record for the resolver; boxing
+// the payload would churn every public matcher for a rarely constructed enum.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum EditModeOutcome {
     Entered {
