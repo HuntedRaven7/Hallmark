@@ -216,11 +216,22 @@ fn m7_unassigned_drags_assign_file_and_absorb_hunk_into_commit() {
     preview_tree
         .assert_key("assignment-expand-0")
         .expect("file card expands hunk/line cards");
+    let preview_tree = preview.tree().expect("absorb preview tree");
+    preview_tree
+        .assert_key("reorder-overlay")
+        .expect("absorb confirmation shows the rewrite preview");
+    preview_tree
+        .assert_key("reorder-absorb-diff-title")
+        .expect("absorb confirmation shows the exact diff");
     let preview_text = tree_text(&preview);
     assert!(
         preview_text.contains("Absorb src/lane.rs hunk 1")
             && preview_text.contains("confirm with mod+alt+shift+enter"),
         "hunk drag should preview absorb into a commit: {preview_text}"
+    );
+    assert!(
+        preview_text.contains("pub fn first_hunk()"),
+        "absorb confirmation must include the exact diff lines: {preview_text}"
     );
 
     let absorbed = capture_script(
@@ -237,10 +248,27 @@ fn m7_unassigned_drags_assign_file_and_absorb_hunk_into_commit() {
         text.contains("Absorb confirmed into"),
         "confirm chord should apply the absorb preview: {text}"
     );
-    assert_eq!(
-        staged_files(&repo),
-        vec!["src/lane.rs"],
-        "absorb confirmation must stage the selected hunk"
+    let committed = String::from_utf8_lossy(
+        &std::process::Command::new("git")
+            .current_dir(&repo)
+            .args(["show", "HEAD:src/lane.rs"])
+            .output()
+            .expect("git show")
+            .stdout,
+    )
+    .into_owned();
+    assert!(
+        committed.contains("pub fn first_hunk()"),
+        "absorbed hunk must be folded into the target commit: {committed}"
+    );
+    let worktree = std::fs::read_to_string(repo.join("src/lane.rs")).expect("worktree file");
+    assert!(
+        worktree.contains("pub fn second_hunk()"),
+        "unselected hunk must remain uncommitted: {worktree}"
+    );
+    assert!(
+        staged_files(&repo).is_empty(),
+        "absorb must commit the selected hunk rather than leave it staged"
     );
 }
 

@@ -9,6 +9,7 @@
 //! as a [`ReorderEvent`]; a frame only reads state.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use hallmark_core::{Conflict, ConflictResolution, RepoId};
@@ -115,6 +116,8 @@ pub enum ReorderAction {
         commits: Vec<String>,
         onto: String,
     },
+    /// Preview absorbing an uncommitted selection into a commit and restacking above (#120).
+    PreviewAbsorb(hallmark_git::rebase_ops::AbsorbRequest),
 }
 
 /// Result of an off-thread history rewrite request, drained on the UI thread.
@@ -372,6 +375,22 @@ pub fn perform(
                 EmptyCommitPolicy::Drop,
             )) {
                 Ok(preview) => ReorderEvent::CherryPickPreview(preview),
+                Err(e) => err(e),
+            }
+        }
+        ReorderAction::PreviewAbsorb(request) => {
+            let root = backend
+                .registry()
+                .managed(repo)
+                .map(|m| PathBuf::from(&m.repo.root))
+                .unwrap_or_default();
+            match block_on(hallmark_git::rebase_ops::plan_absorb(
+                backend.pool(),
+                &root,
+                commits,
+                &request,
+            )) {
+                Ok(preview) => ReorderEvent::RewritePreview(preview),
                 Err(e) => err(e),
             }
         }
@@ -1046,6 +1065,8 @@ pub fn plan_card_action(
             published,
             requires_confirmation,
             explanation,
+            absorb_diff: None,
+            rewritten: Vec::new(),
         },
         squash_message,
     ))
@@ -1263,6 +1284,56 @@ pub fn overlay(s: &State, p: &PaintTokens) -> Option<El> {
                     .font(type_::MONO_CAPTION)
                     .color(p.text),
             );
+        }
+        if let Some(diff) = &preview.absorb_diff {
+            steps = steps.child(
+                text("Exact diff to absorb:")
+                    .key("reorder-absorb-diff-title")
+                    .font(type_::LABEL)
+                    .color(p.accent),
+            );
+            let lines: Vec<&str> = diff.lines().take(60).collect();
+            for (i, line) in lines.iter().enumerate() {
+                steps = steps.child(
+                    text(*line)
+                        .key(format!("reorder-absorb-diff-{i}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(if line.starts_with('+') && !line.starts_with("+++") {
+                            p.success
+                        } else if line.starts_with('-') && !line.starts_with("---") {
+                            p.danger
+                        } else {
+                            p.text_secondary
+                        }),
+                );
+            }
+            if diff.lines().count() > 60 {
+                steps = steps.child(
+                    text("… diff truncated in preview")
+                        .key("reorder-absorb-diff-truncated")
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text_secondary),
+                );
+            }
+        }
+        if !preview.rewritten.is_empty() {
+            steps = steps.child(
+                text(format!(
+                    "Commits rewritten by restack ({}):",
+                    preview.rewritten.len()
+                ))
+                .key("reorder-absorb-rewritten-title")
+                .font(type_::LABEL)
+                .color(p.accent),
+            );
+            for (i, line) in preview.rewritten.iter().take(20).enumerate() {
+                steps = steps.child(
+                    text(format!("  {line}"))
+                        .key(format!("reorder-absorb-rewritten-{i}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text),
+                );
+            }
         }
         body = body.child(
             steps
