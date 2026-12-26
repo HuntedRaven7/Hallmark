@@ -62,21 +62,25 @@ async fn mock_github(server: &MockServer) {
             .mount(server)
             .await;
     }
-    Mock::given(method("GET"))
-        .and(path("/repos/acme/widget/actions/jobs/42/logs"))
-        .and(header("authorization", auth.as_str()))
-        .respond_with(
-            ResponseTemplate::new(200).set_body_raw(
-                fs::read_to_string(
-                    Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("../hallmark-forge/tests/fixtures/github/job_logs.txt"),
-                )
-                .expect("read job_logs.txt"),
-                "text/plain",
-            ),
-        )
-        .mount(server)
-        .await;
+    for job_id in ["42", "5001", "5002"] {
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/repos/acme/widget/actions/jobs/{job_id}/logs"
+            )))
+            .and(header("authorization", auth.as_str()))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_raw(
+                    fs::read_to_string(
+                        Path::new(env!("CARGO_MANIFEST_DIR"))
+                            .join("../hallmark-forge/tests/fixtures/github/job_logs.txt"),
+                    )
+                    .expect("read job_logs.txt"),
+                    "text/plain",
+                ),
+            )
+            .mount(server)
+            .await;
+    }
     Mock::given(method("POST"))
         .and(path("/repos/acme/widget/pulls/7/comments"))
         .and(header("authorization", auth.as_str()))
@@ -207,7 +211,7 @@ async fn m7_pr_review_fork_checkout_comments_ci_and_cleanup() {
         "alice: Please guard the header",
         "My review: Approved",
         "Worktree ready",
-        "CI log 42 loaded",
+        "CI log 5001 loaded",
         "Comment posted",
         "Review: Approved",
     ] {

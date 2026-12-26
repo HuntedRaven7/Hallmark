@@ -32,6 +32,7 @@ pub mod reorder;
 pub mod session;
 pub mod session_store;
 pub mod shell;
+pub mod stacked_lanes;
 pub mod syntax;
 pub mod tabs;
 pub mod theme;
@@ -146,6 +147,10 @@ pub struct State {
     pub pr_comment_edit: rune::TextEdit,
     pub pr_suggestion_edit: rune::TextEdit,
     pub pr_summary_edit: rune::TextEdit,
+    /// Stacked lanes topology, approval previews and stack PR badges (#121).
+    pub stacked_lanes: stacked_lanes::StackedLanesState,
+    /// Events emitted by off-thread stack operations (#121).
+    pub stacked_events: Arc<Mutex<Vec<stacked_lanes::StackedEvent>>>,
 }
 
 impl Default for State {
@@ -245,6 +250,8 @@ impl State {
             pr_comment_edit: rune::TextEdit::new(""),
             pr_suggestion_edit: rune::TextEdit::new(""),
             pr_summary_edit: rune::TextEdit::new(""),
+            stacked_lanes: stacked_lanes::StackedLanesState::default(),
+            stacked_events: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
@@ -389,6 +396,12 @@ impl State {
         {
             state.lane_board.last_rewrite_undo = Some(record.description.clone());
         }
+        // Startup-only load of local stack topology and stack PR badges (#121).
+        let trunk = stacked_lanes::trunk_name(&state);
+        if let Ok(graph) = block_on(backend.local_stack(&repo.id, Some(&trunk), &[])) {
+            state.stacked_lanes.local_graph = Some(graph);
+        }
+        state.stacked_lanes.pr_views = stacked_lanes::load_pr_views_from_env();
         crate::operations_timeline::refresh(&mut state);
         Ok(state)
     }

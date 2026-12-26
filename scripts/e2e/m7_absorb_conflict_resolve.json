@@ -1,0 +1,8 @@
+[
+  {"t": 0.05, "type": "key", "name": "l", "cmd": true, "alt": true},
+  {"t": 0.20, "type": "tap", "key": "assignment-expand-0"},
+  {"t": 0.40, "type": "drag", "key": "assignment-hunk-handle-0-0", "to": "commit-card-cell-0-1", "dur": 0.30},
+  {"t": 0.95, "type": "key", "name": "Enter", "cmd": true, "alt": true, "shift": true},
+  {"t": 1.40, "type": "tap", "key": "reorder-conflict-theirs-0"},
+  {"t": 1.90, "type": "tap", "key": "reorder-conflict-theirs-0"}
+]

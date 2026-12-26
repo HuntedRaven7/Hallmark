@@ -298,7 +298,14 @@ Each card shows a status word, path, `+`/`−` line counts, hunk count, risk fla
 
 - Drag a file, hunk or individual line card onto a lane's **Start a commit...** zone to assign it,
   or onto a commit card in a lane's rail to preview absorbing it into that commit
-  (`mod+alt+shift+enter` confirms, `mod+alt+shift+x` cancels).
+  (`mod+alt+shift+enter` confirms, `mod+alt+shift+x` cancels). The commit card highlights as the
+  drop target; the confirmation shows the exact diff to be absorbed and the commits that will be
+  rewritten when the commits above are restacked. Rewriting published commits requires explicit
+  approval (`alt+shift+c`), conflicts open the resolver, and **Undo rewrite** in the operations
+  timeline restores the pre-absorb history and uncommitted remainder with one click.
+- The keyboard equivalent is **Absorb selection into commit** (`alt+shift+e`) followed by
+  `mod+alt+shift+down` / `mod+alt+shift+up` to cycle target commits and `mod+alt+shift+enter` to
+  apply.
 - Keyboard equivalents are `alt+s` (stage file), `alt+h` (stage hunk), `alt+l` (stage line),
   `mod+alt+enter` (assign to focused lane), and the **Assignment** commands in the command palette
   (`mod+p`). Expand a file card's **hunks** button to select individual hunks and lines.
@@ -510,6 +517,26 @@ each gesture opens a preview requiring confirmation. Rewriting published commits
 explicit confirmation, and every applied rewrite surfaces a one-click plain-language undo from
 the Operations Timeline (`undo.rs`); conflicts from rebase/restack open the guided resolver
 without losing work.
+
+## Stacked lanes and dependent branches (M7, #121)
+
+Dependent branches form a stack where each branch starts at the tip of the one below it
+(`main` → `stack/a` → `stack/b` → …). The lane header shows the visual stack order
+(`stack 1/2 · #3/4 · depth 2`) alongside stack PR badges with base/target PR numbers, CI state,
+and `needs restack` / `base merged` hints from `hallmark_forge::github::stacked`.
+
+- Press **`+`** on a lane header (or run **Create dependent child branch**, `mod+alt+h`) to create
+  a child branch at the current tip. No push or PR is created.
+- Drag a lane's branch handle onto another lane's card or **"Start a commit..."** zone to reorder
+  within a stack or move between stacks. Keyboard equivalents are **Move branch up/down in stack**
+  (`mod+shift+up` / `mod+shift+down`), **Move branch to next stack** (`mod+shift+right`), and
+  **Restack active stack** (`mod+shift+u`).
+- Every stack mutation first checks the `hallmark_git::stacked` approval gate and shows a
+  plain-language confirmation bar (**Confirm** `mod+shift+enter`, **Cancel** `mod+shift+escape`).
+  Only confirmation calls `restack_branch`, `restack_stack` or `create_child_branch` with
+  `RestackApproval::Confirmed`. `StackOps` writes `refs/stack-backup/<branch>/<old-tip>` before
+  rewriting history and surfaces the backup ref if a conflict stops the restack. Completed
+  operations appear in the [Operations Timeline](#operations-timeline-m7).
 
 ## Edit mode (M7, #123)
 

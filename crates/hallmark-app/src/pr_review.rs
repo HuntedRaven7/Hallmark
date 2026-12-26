@@ -1455,6 +1455,7 @@ pub fn handle_event(s: &mut State, event: PrReviewEvent) {
         } => {
             s.pr_review.last_error = Some(message.clone());
             let _ = session_id;
+            push_activity(s, format!("Error: {message}"));
             s.set_status(message);
         }
     }
@@ -2989,6 +2990,34 @@ fn side_panel(s: &State, tab: &PrReviewTab, p: &PaintTokens) -> El {
                     .key("pr-review-my-decision")
                     .font(type_::MONO_CAPTION)
                     .color(p.text_secondary),
+                ),
+        )
+        .child(
+            col()
+                .key("pr-review-since-side")
+                .w_full()
+                .gap(space::S1)
+                .padding(space::S2)
+                .radius(p.radius_sm)
+                .fill(p.card)
+                .border(1.0, p.card_border)
+                .child(
+                    text("What changed since my last review")
+                        .key("pr-review-since-side-title")
+                        .font(type_::MONO_CAPTION)
+                        .color(p.accent),
+                )
+                .child(
+                    text(format!(
+                        "{} event(s) · {}..{}",
+                        tab.since.as_ref().map_or(0, |r| r.event_count),
+                        tab.since.as_ref().map_or("", |r| &r.from),
+                        tab.since.as_ref().map_or("", |r| &r.to)
+                    ))
+                    .key("pr-review-since-side-count")
+                    .font(type_::MONO_CAPTION)
+                    .color(p.text_secondary)
+                    .truncate_fade(),
                 ),
         )
         .child({
