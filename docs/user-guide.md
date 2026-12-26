@@ -574,7 +574,7 @@ together; when off, each pane tracks its own hunk.
 When tabs span multiple repositories, a repository group bar above the tab strip lists each
 repository with its target branch and upstream commit status. Use `mod+alt+shift+right` /
 `mod+alt+shift+left`, `mod+shift+6`–`mod+shift+9`, or click a group to switch between them.
-`mod+alt+shift+a` cycles the active group's target branch. The split axis, sash position,
+`mod+alt+shift+0` cycles the active group's target branch. The split axis, sash position,
 focused pane, sync mode and group targets are saved with `.hallmark/sessions.json` and restored
 at launch.
 

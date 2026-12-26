@@ -1786,7 +1786,7 @@ pub fn commands() -> Vec<Command> {
             id: "tabs.group_target",
             title: "Cycle target branch for active group",
             category: "Session",
-            chord: mod_alt_shift_key(ChordKey::Char('a')),
+            chord: mod_alt_shift_key(ChordKey::Char('0')),
             run: |s, tx| cycle_group_target(s, tx, None),
         },
         Command {
