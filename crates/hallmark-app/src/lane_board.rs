@@ -2046,8 +2046,11 @@ fn confirm_absorb(s: &mut State, tx: &mut Tx) {
     };
     let allowed = if active_session(s).is_some() {
         active_capabilities(s).supports(SessionAction::Rebase)
+    } else if let Some(caps) = board_capabilities(s) {
+        caps.supports_vcs(VcsCapability::Rebase)
     } else {
-        board_capabilities(s).is_some_and(|caps| caps.supports_vcs(VcsCapability::Rebase))
+        // Demo state without a repository backend: confirmation only updates UI state.
+        true
     };
     if !allowed {
         s.set_status("Absorb into commit blocked: session lacks rebase capability");
