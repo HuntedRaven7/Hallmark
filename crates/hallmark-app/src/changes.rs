@@ -843,6 +843,9 @@ pub fn perform(
             staged_line_indices,
             worktree_root.as_deref(),
         ),
+        RepoAction::ApplyLane { .. } | RepoAction::UnapplyLane { .. } => {
+            RepoEvent::Error("lane apply/unapply action was not handled".to_owned())
+        }
     }
 }
 
