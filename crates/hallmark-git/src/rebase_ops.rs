@@ -1010,7 +1010,7 @@ fn rebase_args(base: &str, autostash: bool) -> Vec<String> {
     args
 }
 
-async fn finish_rewrite(
+pub(crate) async fn finish_rewrite(
     pool: &ProcessPool,
     root: &Path,
     git_dir: &Path,
@@ -1511,7 +1511,7 @@ async fn ensure_clean_working_tree(pool: &ProcessPool, root: &Path) -> Result<()
     Ok(())
 }
 
-async fn current_branch(pool: &ProcessPool, root: &Path) -> Result<Option<String>> {
+pub(crate) async fn current_branch(pool: &ProcessPool, root: &Path) -> Result<Option<String>> {
     match pool
         .git(["symbolic-ref", "--short", "-q", "HEAD"], root)
         .await
@@ -1524,7 +1524,10 @@ async fn current_branch(pool: &ProcessPool, root: &Path) -> Result<Option<String
     }
 }
 
-async fn run_with_output(pool: &ProcessPool, spec: CommandSpec) -> Result<CommandOutput> {
+pub(crate) async fn run_with_output(
+    pool: &ProcessPool,
+    spec: CommandSpec,
+) -> Result<CommandOutput> {
     match pool.submit(spec)?.await {
         Ok(out) => Ok(out),
         Err(GitError::CommandFailed {
@@ -1553,7 +1556,7 @@ fn undo_dir(git_dir: &Path) -> PathBuf {
     git_dir.join(UNDO_DIR)
 }
 
-fn undo_path(git_dir: &Path, id: &str) -> PathBuf {
+pub(crate) fn undo_path(git_dir: &Path, id: &str) -> PathBuf {
     undo_dir(git_dir).join(format!("{id}.json"))
 }
 
@@ -1586,6 +1589,20 @@ fn write_undo_record(git_dir: &Path, record: &UndoRecord) -> Result<()> {
 fn load_undo_record(git_dir: &Path, id: &str) -> Result<UndoRecord> {
     let text = fs::read_to_string(undo_path(git_dir, id))?;
     Ok(serde_json::from_str(&text)?)
+}
+
+/// Record a plain-language undo snapshot of the current branch tip before a custom rewrite.
+///
+/// Custom history operations (such as edit mode) call this once so the single resulting
+/// `hallmark-history-undo` entry restores the pre-operation branch and `HEAD`.
+pub async fn record_undo_snapshot(
+    pool: &ProcessPool,
+    root: &Path,
+    git_dir: &Path,
+    kind: &str,
+    description: &str,
+) -> Result<UndoRecord> {
+    save_undo_record(pool, root, git_dir, kind, description, None).await
 }
 
 async fn save_undo_record(

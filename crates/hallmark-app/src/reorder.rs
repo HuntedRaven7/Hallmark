@@ -9,7 +9,7 @@
 //! as a [`ReorderEvent`]; a frame only reads state.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hallmark_core::{Conflict, ConflictResolution, RepoId};
@@ -227,6 +227,42 @@ fn event_err(e: impl std::fmt::Display) -> ReorderEvent {
     ReorderEvent::Error(e.to_string())
 }
 
+/// Working-tree root of a registered repository.
+fn managed_root(backend: &hallmark_git::GitBackend, repo: &RepoId) -> Option<std::path::PathBuf> {
+    backend
+        .registry()
+        .managed(repo)
+        .map(|m| std::path::PathBuf::from(&m.repo.root))
+}
+
+/// Whether an edit-mode session (#123) owns the in-progress rebase for this repo.
+fn edit_mode_active(backend: &hallmark_git::GitBackend, root: &Path) -> bool {
+    let git_dir = block_on(hallmark_git::rebase_ops::git_dir(backend.pool(), root))
+        .unwrap_or_else(|_| root.join(".git"));
+    hallmark_git::edit_mode::active_session(&git_dir).is_some()
+}
+
+impl From<crate::edit_mode::EditModeEvent> for ReorderEvent {
+    fn from(event: crate::edit_mode::EditModeEvent) -> Self {
+        match event {
+            crate::edit_mode::EditModeEvent::Saved { status, .. }
+            | crate::edit_mode::EditModeEvent::Cancelled { status, .. }
+            | crate::edit_mode::EditModeEvent::Entered { status, .. } => {
+                ReorderEvent::Applied(status)
+            }
+            crate::edit_mode::EditModeEvent::Conflict {
+                description,
+                conflicts,
+                ..
+            } => ReorderEvent::Conflict {
+                description,
+                conflicts,
+            },
+            crate::edit_mode::EditModeEvent::Error(err) => ReorderEvent::Error(err),
+        }
+    }
+}
+
 /// Parse `git show --numstat --format=` output into `+`/`−` counts and file paths (#122).
 #[must_use]
 pub fn parse_numstat(raw: &str) -> CommitStats {
@@ -340,15 +376,43 @@ pub fn perform(
             },
             Err(e) => err(e),
         },
-        ReorderAction::AbortRewrite => match block_on(backend.abort_history_rewrite(repo)) {
-            Ok(message) => ReorderEvent::Applied(message),
-            Err(e) => err(e),
-        },
+        ReorderAction::AbortRewrite => {
+            if let Some(root) = managed_root(backend, repo)
+                && edit_mode_active(backend, &root)
+            {
+                let git_dir = block_on(hallmark_git::rebase_ops::git_dir(backend.pool(), &root))
+                    .unwrap_or_else(|_| root.join(".git"));
+                return crate::edit_mode::perform(
+                    Some(backend),
+                    Some(repo),
+                    Some(&git_dir),
+                    crate::edit_mode::EditModeAction::Cancel,
+                )
+                .into();
+            }
+            match block_on(backend.abort_history_rewrite(repo)) {
+                Ok(message) => ReorderEvent::Applied(message),
+                Err(e) => err(e),
+            }
+        }
         ReorderAction::UndoRewrite => match block_on(backend.undo_history_rewrite(repo, None)) {
             Ok(message) => ReorderEvent::Applied(message),
             Err(e) => err(e),
         },
         ReorderAction::ResolveConflict { path, resolution } => {
+            if let Some(root) = managed_root(backend, repo)
+                && edit_mode_active(backend, &root)
+            {
+                let git_dir = block_on(hallmark_git::rebase_ops::git_dir(backend.pool(), &root))
+                    .unwrap_or_else(|_| root.join(".git"));
+                return crate::edit_mode::perform(
+                    Some(backend),
+                    Some(repo),
+                    Some(&git_dir),
+                    crate::edit_mode::EditModeAction::ResolveConflict { path, resolution },
+                )
+                .into();
+            }
             match block_on(backend.resolve_history_conflicts(repo, &[(path, resolution)])) {
                 Ok(RewriteOutcome::Applied { description, .. }) => {
                     ReorderEvent::Applied(description)
@@ -564,6 +628,7 @@ impl State {
                 self.set_status(preview.description.clone());
             }
             ReorderEvent::Applied(message) => {
+                sync_edit_mode_commit(self);
                 self.reorder.clear_operation();
                 // Show the plain-language `undo.rs` entry after every rewrite (#122).
                 crate::operations_timeline::refresh(self);
@@ -584,6 +649,7 @@ impl State {
                 description,
                 conflicts,
             } => {
+                sync_edit_mode_commit(self);
                 self.reorder.conflicts = conflicts.clone();
                 self.reorder.in_progress = Some(description.clone());
                 self.reorder.rewrite_preview = None;
@@ -604,6 +670,16 @@ impl State {
 
 fn changes_action_refresh() -> crate::changes::RepoAction {
     crate::changes::RepoAction::Refresh
+}
+
+/// Keeps the banner's target commit in sync with the persisted edit-mode session.
+fn sync_edit_mode_commit(s: &mut State) {
+    let session = s
+        .backend
+        .as_ref()
+        .zip(s.repo_id.as_ref())
+        .and_then(|(backend, repo)| block_on(backend.edit_mode_session(repo)).ok().flatten());
+    s.lane_board.edit_mode_commit = session.map(|session| session.target_short_id);
 }
 
 // ---- Commands ------------------------------------------------------------------------

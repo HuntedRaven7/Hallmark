@@ -19,6 +19,7 @@ mod m7_apply_unapply;
 mod m7_assignment;
 mod m7_commit_card_actions;
 mod m7_desktop_chrome;
+mod m7_edit_mode;
 mod m7_focus_pane;
 mod m7_jj_capabilities;
 mod m7_keyboard_a11y;

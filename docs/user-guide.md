@@ -518,6 +518,26 @@ explicit confirmation, and every applied rewrite surfaces a one-click plain-lang
 the Operations Timeline (`undo.rs`); conflicts from rebase/restack open the guided resolver
 without losing work.
 
+## Edit mode (M7, #123)
+
+Click **Edit commit** on an expanded commit card (or press `alt+shift+q` with a commit card
+selected) to isolate that commit in the working directory. Hallmark safely auto-stashes all
+other work — including staged and untracked files — and checks out the target commit alone.
+
+A prominent **Edit mode** banner names the isolated commit and offers **Save & exit**
+(`mod+alt+shift+s`) and **Cancel** (`alt+shift+u`). Edits made while isolated appear as ordinary
+changes in the Unassigned column, with the full file/hunk/line diff, review, risk flags and
+keyboard assignment controls.
+
+- **Save & exit** stages and amends the isolated commit, then rebases dependent commits onto
+  the amended result. Conflicts open the guided resolver without losing work, and a
+  plain-language one-click undo restores the pre-edit branch tip.
+- **Cancel** restores the exact prior working tree and index. The edits made during isolation
+  are kept in a named, recoverable stash rather than discarded.
+
+Published commits require explicit confirmation before rewriting, and every step is guarded by
+byte-exact stash backups so no work is lost on failure.
+
 ## Where to go next
 
 - [Keyboard shortcut reference](keyboard.md) — every command and its platform-specific keys.
