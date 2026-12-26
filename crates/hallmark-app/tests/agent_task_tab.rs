@@ -348,7 +348,7 @@ proptest! {
             line_index,
         };
         let other = LineAnchor {
-            path,
+            path: path.clone(),
             side: DiffSide::New,
             old_line: None,
             new_line: Some(new_line),
