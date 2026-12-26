@@ -172,7 +172,28 @@ fn m7_apply_unapply_preserves_exact_bytes_refuses_overlap_and_undoes() {
         "assignment preserves exact working-tree bytes"
     );
 
-    // Apply explains affected files before acting; Escape cancels without touching bytes.
+    // Apply explains affected files in a confirmation overlay before acting.
+    let preview = capture_script(
+        &builder,
+        SCENARIO,
+        "repo-apply-preview",
+        "m7_apply_lane_preview.json",
+        90,
+        5,
+    );
+    assert_snapshot(&preview, SCENARIO, "repo-apply-preview");
+    let preview_tree = preview.tree().expect("preview tree");
+    preview_tree
+        .assert_text_contains("lane-apply-explanation", "src/lane.rs")
+        .expect("confirmation explains affected files before acting");
+    preview_tree
+        .assert_text("lane-apply-file-0", "src/lane.rs")
+        .expect("confirmation lists the exact affected file");
+    preview_tree
+        .assert_key("lane-apply-confirm")
+        .expect("confirm button");
+
+    // Escape cancels without touching bytes.
     let canceled = capture_script(
         &builder,
         SCENARIO,
@@ -183,12 +204,6 @@ fn m7_apply_unapply_preserves_exact_bytes_refuses_overlap_and_undoes() {
     );
     assert_snapshot(&canceled, SCENARIO, "repo-apply-cancel");
     let canceled_tree = canceled.tree().expect("cancel tree");
-    canceled_tree
-        .assert_text_contains("lane-apply-explanation", "src/lane.rs")
-        .expect("confirmation explains affected files before acting");
-    canceled_tree
-        .assert_key("lane-apply-confirm")
-        .expect("confirm button");
     assert!(
         canceled_tree.assert_any_text("Canceled Apply lane").is_ok(),
         "cancel status: {}",
@@ -341,6 +356,7 @@ fn m7_apply_scripts_are_valid_json() {
         "m7_apply_two_lanes.json",
         "m7_apply_two_lanes_undo.json",
         "m7_assign_hunk.json",
+        "m7_apply_lane_preview.json",
         "m7_apply_lane_cancel.json",
         "m7_apply_lane_confirm.json",
         "m7_unapply_lane_refuse.json",

@@ -10,9 +10,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::sync::Arc;
 
-use hallmark_app::lane_apply::{self, LanePerformOutcome};
-use hallmark_app::lane_board::AppliedLane;
-use hallmark_core::OperationId;
+use hallmark_app::lane_apply::{self, AppliedLane, LanePerformOutcome};
+use hallmark_core::{OperationId, VcsBackend};
 use hallmark_git::{GitBackend, process::block_on};
 use proptest::prelude::*;
 use proptest::string::string_regex;
@@ -191,7 +190,7 @@ proptest! {
         // Both directions are undoable from the Operations Timeline via exact snapshots.
         block_on(backend.undo_operation(
             &opened.id,
-            Some(&OperationId(unapplied.undo_op.expect("unapply snapshot"))),
+            unapplied.undo_op.as_ref(),
         ))
         .expect("undo unapply");
         prop_assert_eq!(worktree_bytes(repo.path(), "lane-a.txt"), lane_bytes.clone());
