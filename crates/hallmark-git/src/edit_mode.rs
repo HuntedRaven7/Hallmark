@@ -473,6 +473,8 @@ pub async fn resolve_edit_mode_conflicts(
             before_head: session.original_head.clone(),
             branch: session.original_branch.clone(),
             onto_before: None,
+            absorb_backup: None,
+            absorb_remainder: None,
             timestamp: session.created_at,
         });
     match crate::rebase_ops::resolve_rewrite_conflicts(pool, root, resolutions).await? {
@@ -585,6 +587,8 @@ fn write_session_undo_record(
         before_head: session.original_head.clone(),
         branch: session.original_branch.clone(),
         onto_before: None,
+        absorb_backup: None,
+        absorb_remainder: None,
         timestamp: now_unix(),
     };
     let dir = git_dir.join("hallmark-history-undo");
