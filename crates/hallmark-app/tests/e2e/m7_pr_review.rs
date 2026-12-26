@@ -170,16 +170,16 @@ async fn m7_pr_review_fork_checkout_comments_ci_and_cleanup() {
         .env("HALLMARK_PR_FORK_REPO", "contributor/widget")
         .env("HALLMARK_PR_FORK_URL", fork_bare.to_string_lossy().as_ref());
 
-    let run = capture_script(
+    let review = capture_script(
         &app,
         "m7-pr-review",
-        "fork",
-        "m7_pr_review_full.json",
-        420,
+        "fork-review",
+        "m7_pr_review_fork_review.json",
+        360,
         12,
     );
-    assert_capture(&run);
-    let tree = run.tree().expect("fork tree");
+    assert_capture(&review);
+    let tree = review.tree().expect("fork review tree");
     for key in [
         "pr-review-view",
         "pr-review-toolbar",
@@ -197,50 +197,44 @@ async fn m7_pr_review_fork_checkout_comments_ci_and_cleanup() {
         "pr-review-compare-lane-0",
     ] {
         tree.assert_key(key)
-            .unwrap_or_else(|e| panic!("{e}\n{}", tree_text(&run)));
+            .unwrap_or_else(|e| panic!("{e}\n{}", tree_text(&review)));
     }
-    let text = tree_text(&run);
-    assert!(
-        text.contains("Fork PR · read-only"),
-        "fork mode missing: {text}"
+    let text = tree_text(&review);
+    for expected in [
+        "Fork PR · read-only",
+        "Isolated PR worktree ready",
+        "Loaded CI log for 42",
+        "Review comment posted",
+        "Review submitted: Approved",
+        "Compare PR with local lane",
+        "What changed since my last review",
+    ] {
+        assert!(text.contains(expected), "missing {expected:?}: {text}");
+    }
+    let worktree = main.path().parent().unwrap().join("main-work-pr-7");
+    assert!(worktree.is_dir(), "isolated fork worktree missing");
+    assert_eq!(
+        fs::read_to_string(worktree.join("fork-only.txt")).expect("fork file in worktree"),
+        "from contributor\n"
     );
-    assert!(
-        text.contains("Isolated PR worktree ready"),
-        "checkout did not complete: {text}"
+    assert_eq!(main_state(&main), before, "main working tree was modified");
+
+    let closed = capture_script(
+        &app,
+        "m7-pr-review",
+        "fork-close",
+        "m7_pr_review_close_cleanup.json",
+        180,
+        10,
     );
-    assert!(
-        text.contains("Loaded CI log for 42"),
-        "CI log did not load: {text}"
-    );
-    assert!(
-        text.contains("Review comment posted"),
-        "comment did not post: {text}"
-    );
-    assert!(
-        text.contains("Review submitted: Approved"),
-        "approval did not submit: {text}"
-    );
-    assert!(
-        text.contains("Compare PR with local lane"),
-        "side-by-side comparison missing: {text}"
-    );
+    assert_capture(&closed);
+    let text = tree_text(&closed);
     assert!(
         text.contains("Closed PR tab — isolated worktree removed"),
         "cleanup confirmation missing: {text}"
     );
     assert!(
-        text.contains("What changed since my last review"),
-        "since-last-review missing: {text}"
-    );
-
-    // The isolated worktree was created and then removed; the main tree never changed.
-    assert!(
-        !main
-            .path()
-            .parent()
-            .unwrap()
-            .join("main-work-pr-7")
-            .exists(),
+        !worktree.exists(),
         "PR worktree should be cleaned up on confirmed close"
     );
     assert_eq!(main_state(&main), before, "main working tree was modified");
@@ -265,30 +259,26 @@ async fn m7_pr_review_maintainer_edit_and_preserve_on_close() {
         .env("HALLMARK_PR_SOURCE_BRANCH", "fix-cache")
         .env("HALLMARK_PR_EDITABLE", "1");
 
-    let run = capture_script(
+    let review = capture_script(
         &app,
         "m7-pr-review",
-        "maintainer",
-        "m7_pr_review_maintainer.json",
-        300,
+        "maintainer-review",
+        "m7_pr_review_maintainer_review.json",
+        240,
         10,
     );
-    assert_capture(&run);
-    let text = tree_text(&run);
-    assert!(
-        text.contains("Same-repo PR · maintainer edit"),
-        "maintainer edit mode missing: {text}"
-    );
-    assert!(
-        text.contains("Isolated PR worktree ready"),
-        "checkout did not complete: {text}"
-    );
-    assert!(
-        text.contains("Closed PR tab — isolated worktree preserved"),
-        "keep-worktree choice missing: {text}"
-    );
+    assert_capture(&review);
+    let tree = review.tree().expect("maintainer review tree");
+    tree.assert_key("pr-review-patch-line-0")
+        .unwrap_or_else(|e| panic!("{e}\n{}", tree_text(&review)));
+    let text = tree_text(&review);
+    for expected in [
+        "Same-repo PR · maintainer edit",
+        "Isolated PR worktree ready",
+    ] {
+        assert!(text.contains(expected), "missing {expected:?}: {text}");
+    }
     let worktree = main.path().parent().unwrap().join("main-work-pr-7");
-    assert!(worktree.is_dir(), "worktree should be preserved on close");
     let upstream_out = fixture
         .git([
             "-C",
@@ -301,5 +291,21 @@ async fn m7_pr_review_maintainer_edit_and_preserve_on_close() {
         .expect("upstream");
     let upstream = upstream_out.stdout_trimmed();
     assert_eq!(upstream, "origin/fix-cache");
+
+    let closed = capture_script(
+        &app,
+        "m7-pr-review",
+        "maintainer-close",
+        "m7_pr_review_close_keep.json",
+        180,
+        10,
+    );
+    assert_capture(&closed);
+    let text = tree_text(&closed);
+    assert!(
+        text.contains("Closed PR tab — isolated worktree preserved"),
+        "keep-worktree choice missing: {text}"
+    );
+    assert!(worktree.is_dir(), "worktree should be preserved on close");
     assert_eq!(main_state(&main), before, "main working tree was modified");
 }

@@ -4,7 +4,5 @@
   {"t": 0.60, "type": "tap", "key": "pr-review-checkout-approve"},
   {"t": 0.90, "type": "tap", "key": "pr-review-approve-mutation"},
   {"t": 1.40, "type": "tap", "key": "pr-review-section-files"},
-  {"t": 1.70, "type": "tap", "key": "pr-review-row-0"},
-  {"t": 2.20, "type": "tap", "key": "pr-review-close-tab"},
-  {"t": 2.50, "type": "tap", "key": "pr-review-close-keep"}
+  {"t": 1.70, "type": "tap", "key": "pr-review-row-0"}
 ]

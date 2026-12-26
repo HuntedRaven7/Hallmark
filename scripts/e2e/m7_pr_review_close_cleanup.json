@@ -1,0 +1,4 @@
+[
+  {"t": 0.20, "type": "tap", "key": "pr-review-close-tab"},
+  {"t": 0.60, "type": "tap", "key": "pr-review-close-cleanup"}
+]

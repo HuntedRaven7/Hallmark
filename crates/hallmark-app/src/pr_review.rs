@@ -2489,7 +2489,7 @@ fn section_detail(s: &State, tab: &PrReviewTab, p: &PaintTokens) -> El {
             let mut body = col()
                 .key("pr-review-thread-detail")
                 .w_full()
-                .h(172.0)
+                .h(196.0)
                 .padding(space::S2)
                 .gap(space::S2)
                 .fill(p.card)
@@ -2547,6 +2547,20 @@ fn section_detail(s: &State, tab: &PrReviewTab, p: &PaintTokens) -> El {
                         ),
                 );
             if let Some(thread) = selected {
+                let mut comments = col()
+                    .key("pr-review-thread-comments")
+                    .w_full()
+                    .gap(space::S1);
+                for (i, comment) in thread.comments.iter().take(3).enumerate() {
+                    comments = comments.child(
+                        text(format!("{}: {}", comment.author, comment.body))
+                            .key(format!("pr-review-comment-{i}"))
+                            .font(type_::MONO_CAPTION)
+                            .color(p.text)
+                            .truncate_fade(),
+                    );
+                }
+                body = body.child(comments);
                 let thread_id = thread.id.clone();
                 let path = thread.path.clone();
                 let suggestion = thread

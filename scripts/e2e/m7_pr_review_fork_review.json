@@ -14,7 +14,5 @@
   {"t": 3.80, "type": "tap", "key": "pr-review-approve-mutation"},
   {"t": 4.20, "type": "tap", "key": "pr-review-section-since"},
   {"t": 4.50, "type": "tap", "key": "pr-review-section-compare"},
-  {"t": 4.80, "type": "tap", "key": "pr-review-compare-lane-0"},
-  {"t": 5.20, "type": "tap", "key": "pr-review-close-tab"},
-  {"t": 5.50, "type": "tap", "key": "pr-review-close-cleanup"}
+  {"t": 4.80, "type": "tap", "key": "pr-review-compare-lane-0"}
 ]
