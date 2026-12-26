@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::State;
 use crate::command::Command;
 use crate::lane_board::SplitAxis;
-use crate::session::{SessionId, SessionKind};
+use crate::session::SessionId;
 use crate::shell::ViewId;
 use crate::tabs;
 use crate::theme::{self, PaintTokens};
@@ -349,7 +349,7 @@ pub fn set_pane_lane(s: &mut State, tx: &mut Tx, pane: usize, lane: usize) {
             .map_or_else(|| format!("lane {}", lane + 1), |l| l.title.clone());
         s.set_status(format!("Split pane {} lane: {title}", pane + 1));
     } else {
-        let _ = tx.live_only();
+        tx.live_only();
     }
 }
 
@@ -599,6 +599,7 @@ fn pane_view(s: &State, p: &PaintTokens, index: usize, focused: bool, body: Opti
             .h_full()
             .min_w(0.0)
             .min_h(0.0)
+            .clip_x()
             .child(body),
         None => compare_pane(s, p, index),
     };
@@ -634,6 +635,7 @@ fn compare_pane(s: &State, p: &PaintTokens, index: usize) -> El {
         .min_h(0.0)
         .padding(space::S2)
         .gap(space::S1)
+        .clip_x()
         .scroll(rune::ScrollSpec::default());
     let summary = format!(
         "{} · {} · {} hunk(s) · {} lane(s)",
@@ -696,7 +698,7 @@ fn compare_pane(s: &State, p: &PaintTokens, index: usize) -> El {
                 )
                 .on_press(move |st: &mut State, tx: &mut Tx| {
                     set_pane_hunk(st, run_pane, i);
-                    let _ = tx.live_only();
+                    tx.live_only();
                 }),
             p,
         ));
@@ -769,14 +771,19 @@ fn compare_pane(s: &State, p: &PaintTokens, index: usize) -> El {
             .color(p.text_secondary)
             .truncate_fade(),
         );
-        if session.kind == SessionKind::WorktreeTask || findings > 0 {
-            body = body.child(
-                text(format!("Agent results: {findings} open finding(s)"))
-                    .key(format!("split-compare-results-{index}"))
-                    .font(type_::LABEL)
-                    .color(p.info),
-            );
-        }
+        body = body.child(
+            text(format!("Agent results: {findings} open finding(s)"))
+                .key(format!("split-compare-results-{index}"))
+                .font(type_::LABEL)
+                .color(p.info),
+        );
+    } else {
+        body = body.child(
+            text("Agent results: no session")
+                .key(format!("split-compare-results-{index}"))
+                .font(type_::LABEL)
+                .color(p.info),
+        );
     }
     body
 }
@@ -860,9 +867,7 @@ fn sash_view(s: &State, p: &PaintTokens, axis: SplitAxis, span: Option<f32>) -> 
 /// Renders the split-view toolbar controls shown in the view header when a split is active.
 #[must_use]
 pub fn header_controls(s: &State, p: &PaintTokens) -> Option<El> {
-    if s.lane_board.split.is_none() {
-        return None;
-    }
+    s.lane_board.split?;
     let sync = s.lane_board.split_sync;
     let mut bar = row()
         .key("split-controls")
@@ -1021,7 +1026,8 @@ mod tests {
 
     #[test]
     fn synchronized_hunk_navigation_updates_both_panes_only_when_enabled() {
-        let mut s = state_with(3);
+        let mut s = State::new(300);
+        tabs::seed_demo_sessions(&mut s, 3);
         let mut tx = Tx::default();
         crate::shell::execute(&mut s, &mut tx, "split.horizontal");
         assert!(!s.lane_board.split_sync);

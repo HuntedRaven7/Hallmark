@@ -338,6 +338,7 @@ pub fn sync_groups(s: &mut State) {
             .filter(|session| group_key(&session.repo_id) == *key)
             .collect();
         let mut group = s.tabs.groups.groups.get(key).cloned().unwrap_or_default();
+        let is_new = group.repo.is_empty();
         group.repo = key.clone();
         group.label = short_repo(&RepoId::new(key));
         group.order = position;
@@ -361,7 +362,8 @@ pub fn sync_groups(s: &mut State) {
                 group.upstream_commits = s.workspace_bar.upstream_commits;
                 group.local_commits = s.workspace_bar.local_commits;
             }
-        } else if group.target_branch.is_none()
+        } else if is_new
+            && group.target_branch.is_none()
             && let Some(target) = active_in_group.and_then(|session| session.target_branch.clone())
         {
             group.target_branch = Some(target);
@@ -471,14 +473,13 @@ pub fn cycle_group_target(s: &mut State, _tx: &mut Tx, key: Option<&str>) {
         }
     }
     options.insert(0, String::new());
-    if let Some(group) = s.tabs.groups.groups.get(&key) {
-        if let Some(target) = &group.target_branch
-            && let Some(position) = options.iter().position(|item| item == target)
-        {
-            let next = options[(position + 1) % options.len()].clone();
-            set_group_target(s, &key, if next.is_empty() { None } else { Some(next) });
-            return;
-        }
+    if let Some(group) = s.tabs.groups.groups.get(&key)
+        && let Some(target) = &group.target_branch
+        && let Some(position) = options.iter().position(|item| item == target)
+    {
+        let next = options[(position + 1) % options.len()].clone();
+        set_group_target(s, &key, if next.is_empty() { None } else { Some(next) });
+        return;
     }
     let first = options.get(1).cloned();
     set_group_target(s, &key, first);
@@ -3023,12 +3024,12 @@ mod tests {
         for needle in [
             "tab-group-bar",
             "tab-group-_repos_alpha",
-            "tab-group-_repos_alpha-target",
-            "tab-group-_repos_alpha-upstream",
             "tab-group-_repos_beta",
-            "origin/main",
-            "origin/develop",
-            "4 upstream",
+            "tab-group-_repos_gamma",
+            "Repository group alpha: target origin/main, 2 upstream",
+            "Repository group beta: target origin/develop, 4 upstream",
+            "origin/trunk",
+            "6 upstream",
         ] {
             assert!(tree.contains(needle), "missing {needle} in {tree}");
         }

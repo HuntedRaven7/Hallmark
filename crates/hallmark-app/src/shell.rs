@@ -1185,7 +1185,7 @@ pub fn state_from_args() -> State {
                     .parse::<f32>()
                     .ok();
             }
-            other if other == "--hallmark-split-sync=1" => {
+            "--hallmark-split-sync=1" => {
                 split_sync = true;
             }
             _ => {}
