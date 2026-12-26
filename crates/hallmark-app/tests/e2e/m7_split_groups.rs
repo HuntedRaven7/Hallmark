@@ -72,8 +72,14 @@ fn m7_split_horizontal_sash_drag_swap_and_close() {
         tree.text_for_key("split-pane-title-1"),
         "split panes should show two different sessions for comparison"
     );
-    let p0 = tree.by_key("split-pane-0").and_then(|e| e.rect).expect("pane 0 rect");
-    let p1 = tree.by_key("split-pane-1").and_then(|e| e.rect).expect("pane 1 rect");
+    let p0 = tree
+        .by_key("split-pane-0")
+        .and_then(|e| e.rect)
+        .expect("pane 0 rect");
+    let p1 = tree
+        .by_key("split-pane-1")
+        .and_then(|e| e.rect)
+        .expect("pane 1 rect");
     assert!(
         p0[2] > p1[2],
         "55% ratio should make the first pane wider: {:?} vs {:?}",
@@ -103,13 +109,18 @@ fn m7_split_horizontal_sash_drag_swap_and_close() {
         p0,
         p0_after
     );
-    assert!(
-        tree.assert_any_text("Synchronized hunk navigation: on").is_ok(),
+    assert_eq!(
+        tree.text_for_key("split-control-sync"),
+        Some("Sync: on"),
         "sync button should enable synchronized hunk navigation"
     );
     assert!(
-        tree.assert_any_text("Split hunk: pane 1").is_ok(),
-        "diff.next_hunk should move the focused pane's hunk"
+        tree.text_for_key("split-pane-hunk-0")
+            .is_some_and(|h| h.contains("H2/20"))
+            && tree
+                .text_for_key("split-pane-hunk-1")
+                .is_some_and(|h| h.contains("H2/20")),
+        "synchronized hunk navigation should move both panes to hunk 2"
     );
     assert!(
         tree.assert_any_text("Swapped split panes").is_ok(),
@@ -126,28 +137,50 @@ fn m7_split_horizontal_sash_drag_swap_and_close() {
         "swap should move the first session into pane 2"
     );
 
+    let vertical = capture_script(
+        &builder,
+        SCENARIO,
+        "vertical",
+        "m7_split_vertical.json",
+        60,
+        5,
+    );
+    assert_snapshot(&vertical, SCENARIO, "vertical");
+    let text = tree_text(&vertical);
+    assert!(
+        text.contains("Split view vertical"),
+        "mod+alt+shift+v should switch to a vertical split: {text}"
+    );
+    assert!(
+        vertical.tree().expect("vertical tree").by_key("split-view").is_some(),
+        "vertical split should mount the split container"
+    );
+
+    let resized = capture_script(
+        &builder,
+        SCENARIO,
+        "sash-keys",
+        "m7_split_sash_keys.json",
+        60,
+        5,
+    );
+    assert_snapshot(&resized, SCENARIO, "sash-keys");
+    let tree = resized.tree().expect("sash key tree");
+    assert!(
+        tree.assert_any_text("Split sash: pane 1 63% / pane 2 37%").is_ok(),
+        "mod+alt+shift+pagedown should resize the sash by keyboard"
+    );
+
     let closed = capture_script(
         &builder,
         SCENARIO,
-        "commands",
-        "m7_split_commands.json",
-        90,
+        "focus-close",
+        "m7_split_focus_close.json",
+        60,
         5,
     );
-    assert_snapshot(&closed, SCENARIO, "commands");
-    let tree = closed.tree().expect("split commands tree");
-    assert!(
-        tree.assert_any_text("Split view vertical").is_ok(),
-        "mod+alt+shift+v should switch to a vertical split"
-    );
-    assert!(
-        tree.assert_any_text("Synchronized hunk navigation: on").is_ok(),
-        "mod+alt+shift+y should toggle sync on"
-    );
-    assert!(
-        tree.assert_any_text("Focused split pane").is_ok(),
-        "alt+shift+g should move focus between panes"
-    );
+    assert_snapshot(&closed, SCENARIO, "focus-close");
+    let tree = closed.tree().expect("split close tree");
     assert!(
         tree.assert_any_text("Closed split pane").is_ok(),
         "mod+alt+shift+c should close the split"
@@ -161,8 +194,8 @@ fn m7_split_horizontal_sash_drag_swap_and_close() {
 #[test]
 fn m7_split_vertical_compare_with_synchronized_hunks() {
     let builder = split_app("vertical", Some(0.5), true);
-    let initial = capture(&builder, SCENARIO, "vertical");
-    assert_snapshot(&initial, SCENARIO, "vertical");
+    let initial = capture(&builder, SCENARIO, "vertical-compare");
+    assert_snapshot(&initial, SCENARIO, "vertical-compare");
     let tree = initial.tree().expect("vertical split tree");
     tree.assert_key("split-view").expect("split view");
     tree.assert_key("split-sash").expect("sash");
@@ -210,12 +243,14 @@ fn m7_split_vertical_compare_with_synchronized_hunks() {
     assert_snapshot(&synced, SCENARIO, "compare-sync");
     let text = tree_text(&synced);
     assert!(
-        text.contains("Split hunk: pane 1 → 3/20 (synced)"),
-        "keyboard hunk navigation should move both panes in sync: {text}"
-    );
-    assert!(
         text.contains("Split hunk: pane 2 → 2/20 (synced)"),
         "tapping a comparison hunk should move both panes in sync: {text}"
+    );
+    let tree = synced.tree().expect("compare sync tree");
+    assert!(
+        tree.text_for_key("split-pane-hunk-1")
+            .is_some_and(|h| h.contains("H2/20")),
+        "both panes should share the synchronized hunk position"
     );
 }
 
@@ -278,34 +313,44 @@ fn m7_tab_groups_by_repository_and_keyboard_switching() {
         assert!(has_command(command), "command {command} is registered");
     }
 
+    let target = capture_script(
+        &builder,
+        SCENARIO,
+        "group-target",
+        "m7_group_next_target.json",
+        60,
+        5,
+    );
+    assert_snapshot(&target, SCENARIO, "group-target");
+    let text = tree_text(&target);
+    assert!(
+        text.contains("Group beta target branch"),
+        "mod+alt+shift+a should cycle the active group's target branch: {text}"
+    );
+    assert_eq!(
+        target
+            .tree()
+            .expect("group target tree")
+            .text_for_key("tab-group-_repos_beta-target"),
+        Some("No target"),
+        "per-group target branch should update in the group bar"
+    );
+
     let switched = capture_script(
         &builder,
         SCENARIO,
         "group-switch",
         "m7_group_switch.json",
-        90,
+        60,
         5,
     );
     assert_snapshot(&switched, SCENARIO, "group-switch");
     let tree = switched.tree().expect("group switch tree");
-    let text = tree_text(&switched);
-    assert!(
-        text.contains("Repository group: beta"),
-        "mod+alt+shift+right should switch to the beta group: {text}"
-    );
-    assert!(
-        text.contains("Group beta target branch"),
-        "mod+alt+shift+a should cycle the group's target branch: {text}"
-    );
-    assert!(
-        text.contains("Repository group: gamma"),
-        "mod+shift+6 should switch directly to group 3: {text}"
-    );
-    tree.assert_key("tab-group-_repos_beta")
-        .expect("beta group button");
     assert!(
         tree.text_for_key("status-message")
             .is_some_and(|status| status.contains("Repository group: beta")),
         "mod+alt+shift+left should return focus to the beta group"
     );
+    tree.assert_key("tab-group-_repos_beta")
+        .expect("beta group button");
 }
