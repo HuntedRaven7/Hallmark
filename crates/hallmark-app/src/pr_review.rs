@@ -1020,7 +1020,7 @@ pub async fn perform(action: PrReviewAction) -> PrReviewEvent {
                 .resolve_thread(&clients.remote, number, &thread_id, resolved)
                 .await
             {
-                Ok(()) => PrReviewEvent::ThreadResolved {
+                Ok(_) => PrReviewEvent::ThreadResolved {
                     session_id,
                     thread_id,
                     resolved,
@@ -1921,7 +1921,7 @@ fn action_button(
 }
 
 /// Renders the PR review session pane.
-pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     let p = s.theme.paint();
     let id = s.sessions.active_id().cloned();
     let tab = id.as_ref().and_then(|id| s.pr_review.tabs.get(id));
