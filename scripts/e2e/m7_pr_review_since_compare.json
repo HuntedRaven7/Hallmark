@@ -1,0 +1,7 @@
+[
+  {"t": 0.10, "type": "key", "name": "t", "cmd": true},
+  {"t": 0.24, "type": "tap", "key": "tabs-new-pr"},
+  {"t": 0.70, "type": "tap", "key": "pr-review-section-since"},
+  {"t": 1.10, "type": "tap", "key": "pr-review-section-compare"},
+  {"t": 1.40, "type": "tap", "key": "pr-review-compare-lane-0"}
+]

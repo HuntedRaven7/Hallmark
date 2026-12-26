@@ -130,7 +130,7 @@ fn setup_repos(fixture: &GitFixture) -> (hallmark_test::git::GitRepo, std::path:
         "push",
         "-q",
         &fork_bare.display().to_string(),
-        "HEAD:refs/heads/fix/cache",
+        "HEAD:refs/heads/fix-cache",
     ])
     .expect("push fork branch");
     main.checkout("main").expect("back to main again");
@@ -175,8 +175,8 @@ async fn m7_pr_review_fork_checkout_comments_ci_and_cleanup() {
         "m7-pr-review",
         "fork-review",
         "m7_pr_review_fork_review.json",
-        360,
-        12,
+        280,
+        10,
     );
     assert_capture(&review);
     let tree = review.tree().expect("fork review tree");
@@ -194,7 +194,8 @@ async fn m7_pr_review_fork_checkout_comments_ci_and_cleanup() {
         "pr-review-section-compare",
         "pr-review-checkout-mode",
         "pr-review-my-decision",
-        "pr-review-compare-lane-0",
+        "pr-review-comment-0",
+        "pr-review-activity-0",
     ] {
         tree.assert_key(key)
             .unwrap_or_else(|e| panic!("{e}\n{}", tree_text(&review)));
@@ -202,12 +203,13 @@ async fn m7_pr_review_fork_checkout_comments_ci_and_cleanup() {
     let text = tree_text(&review);
     for expected in [
         "Fork PR · read-only",
-        "Isolated PR worktree ready",
-        "Loaded CI log for 42",
-        "Review comment posted",
-        "Review submitted: Approved",
-        "Compare PR with local lane",
-        "What changed since my last review",
+        "pr/7 (local only)",
+        "alice: Please guard the header",
+        "My review: Approved",
+        "Worktree ready",
+        "CI log 42 loaded",
+        "Comment posted",
+        "Review: Approved",
     ] {
         assert!(text.contains(expected), "missing {expected:?}: {text}");
     }
@@ -274,7 +276,8 @@ async fn m7_pr_review_maintainer_edit_and_preserve_on_close() {
     let text = tree_text(&review);
     for expected in [
         "Same-repo PR · maintainer edit",
-        "Isolated PR worktree ready",
+        "pr/7 (origin/fix-cache)",
+        "Worktree ready",
     ] {
         assert!(text.contains(expected), "missing {expected:?}: {text}");
     }
@@ -308,4 +311,50 @@ async fn m7_pr_review_maintainer_edit_and_preserve_on_close() {
     );
     assert!(worktree.is_dir(), "worktree should be preserved on close");
     assert_eq!(main_state(&main), before, "main working tree was modified");
+}
+
+#[tokio::test]
+async fn m7_pr_review_since_last_review_and_side_by_side_compare() {
+    let server = MockServer::start().await;
+    mock_github(&server).await;
+    let fixture = GitFixture::new().expect("fixture");
+    let (main, _) = setup_repos(&fixture);
+
+    let app = repo_app(main.path(), None)
+        .arg("--hallmark-tabs")
+        .arg("2")
+        .env("HALLMARK_PR_API_BASE", server.uri())
+        .env("HALLMARK_PR_TOKEN", EXAMPLE_TOKEN)
+        .env("HALLMARK_PR_NUMBER", "7")
+        .env("HALLMARK_PR_REPO", "acme/widget")
+        .env("HALLMARK_PR_ACCOUNT", ACCOUNT);
+
+    let run = capture_script(
+        &app,
+        "m7-pr-review",
+        "since-compare",
+        "m7_pr_review_since_compare.json",
+        160,
+        10,
+    );
+    assert_capture(&run);
+    let tree = run.tree().expect("since/compare tree");
+    for key in [
+        "pr-review-section-since",
+        "pr-review-section-compare",
+        "pr-review-compare-lane-0",
+        "pr-review-compare-pr",
+        "pr-review-compare-lane",
+    ] {
+        tree.assert_key(key)
+            .unwrap_or_else(|e| panic!("{e}\n{}", tree_text(&run)));
+    }
+    let text = tree_text(&run);
+    for expected in [
+        "What changed since my last review",
+        "Side-by-side comparison with a local lane",
+        "Compare with local lane: Session 00",
+    ] {
+        assert!(text.contains(expected), "missing {expected:?}: {text}");
+    }
 }

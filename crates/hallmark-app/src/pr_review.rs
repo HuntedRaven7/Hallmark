@@ -385,6 +385,8 @@ pub struct PrReviewState {
     pub pending_mutation: Option<PendingPrMutation>,
     /// Close-tab worktree cleanup prompt.
     pub close_prompt: Option<PrClosePrompt>,
+    /// Recent plain-language review activity, rendered in the side panel.
+    pub activity: Vec<String>,
     /// Last error or explanatory status.
     pub last_error: Option<String>,
 }
@@ -400,6 +402,15 @@ impl PrReviewState {
     pub fn cancel_overlays(&mut self) {
         self.pending_mutation = None;
         self.close_prompt = None;
+    }
+}
+
+/// Appends a bounded plain-language activity entry to the active PR review tab.
+pub fn push_activity(s: &mut State, message: impl Into<String>) {
+    let activity = &mut s.pr_review.activity;
+    activity.push(message.into());
+    if activity.len() > 8 {
+        activity.remove(0);
     }
 }
 
@@ -1318,6 +1329,7 @@ pub fn handle_event(s: &mut State, event: PrReviewEvent) {
                 tab.checks.len(),
                 tab.threads.len()
             );
+            push_activity(s, format!("PR #{} loaded", tab.number));
             s.pr_review.tabs.insert(session_id, tab);
             s.set_status(summary);
             crate::tabs::sync_badges(s);
@@ -1332,6 +1344,7 @@ pub fn handle_event(s: &mut State, event: PrReviewEvent) {
             {
                 check.logs = Some(logs);
             }
+            push_activity(s, format!("CI log {check_id} loaded"));
             s.pr_review.selected_check = Some(check_id.clone());
             s.set_status(format!("Loaded CI log for {check_id}"));
         }
@@ -1364,6 +1377,7 @@ pub fn handle_event(s: &mut State, event: PrReviewEvent) {
                     });
                 }
             }
+            push_activity(s, "Comment posted");
             s.set_status("Review comment posted");
         }
         PrReviewEvent::ReviewSubmitted { session_id, event } => {
@@ -1378,6 +1392,7 @@ pub fn handle_event(s: &mut State, event: PrReviewEvent) {
             if let Some(session) = s.sessions.find_mut(&session_id) {
                 session.badges.approvals = usize::from(state == ReviewState::Approved);
             }
+            push_activity(s, format!("Review: {state:?}"));
             s.set_status(format!("Review submitted: {state:?}"));
             crate::tabs::sync_badges(s);
         }
@@ -1416,6 +1431,7 @@ pub fn handle_event(s: &mut State, event: PrReviewEvent) {
                 }
                 session.approve_pr_checkout();
             }
+            push_activity(s, "Worktree ready");
             s.set_status(format!("Isolated PR worktree ready: {path}"));
         }
         PrReviewEvent::CleanedUp { session_id } => {
@@ -1430,6 +1446,7 @@ pub fn handle_event(s: &mut State, event: PrReviewEvent) {
                     lane.worktree_id = None;
                 }
             }
+            push_activity(s, "Worktree cleaned");
             s.set_status("PR review worktree cleaned up");
         }
         PrReviewEvent::Error {
@@ -2001,6 +2018,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             &p,
             move |st: &mut State, tx: &mut Tx| {
                 st.pr_review.section = target;
+                push_activity(st, format!("Section: {}", target.label()));
                 st.set_status(format!("PR review: {}", target.label()));
                 tx.focus("pr-review-toolbar", true);
             },
@@ -2738,6 +2756,7 @@ fn compare_panel(s: &State, tab: &PrReviewTab, p: &PaintTokens) -> El {
             p,
             move |st: &mut State, tx: &mut Tx| {
                 st.pr_review.compare_lane = Some(lane_id.clone());
+                push_activity(st, format!("Compare with local lane: {title}"));
                 st.diff_view.options.mode = crate::diff_view::DiffMode::SideBySide;
                 st.set_status(format!("Compare PR with local lane: {title}"));
                 tx.focus("pr-review-toolbar", true);
@@ -2972,6 +2991,27 @@ fn side_panel(s: &State, tab: &PrReviewTab, p: &PaintTokens) -> El {
                     .color(p.text_secondary),
                 ),
         )
+        .child({
+            let mut activity_col = col()
+                .key("pr-review-activity")
+                .w_full()
+                .gap(space::S1)
+                .child(
+                    text("Activity")
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text_secondary),
+                );
+            for (i, entry) in s.pr_review.activity.iter().rev().take(6).enumerate() {
+                activity_col = activity_col.child(
+                    text(entry.as_str())
+                        .key(format!("pr-review-activity-{i}"))
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text)
+                        .truncate_fade(),
+                );
+            }
+            activity_col
+        })
         .child(action_button(
             "pr-review-close-tab".to_owned(),
             "Close review tab".to_owned(),
@@ -3318,6 +3358,15 @@ mod tests {
 
     fn visual_state(section: PrSection) -> State {
         let mut s = state_with_pr(sample_tab());
+        let mut lane = Session::new(
+            SessionKind::BranchLane,
+            "local-lane".to_owned(),
+            RepoId::new("acme/widget"),
+            0,
+        );
+        lane.id = SessionId::new("local-lane");
+        let _ = s.sessions.add(lane);
+        let _ = s.sessions.switch(&SessionId::new("pr-7"));
         s.pr_review.section = section;
         s.pr_review.selected_check = Some("42".to_owned());
         s.pr_review.selected_thread = Some("comment:99".to_owned());
