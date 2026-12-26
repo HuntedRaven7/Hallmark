@@ -11,6 +11,7 @@
 //! | [`commit`] | Commit, amend, sign-off, GPG/SSH signing, hooks and message templates |
 //! | [`conflict_resolve`] | Guided three-way conflict resolution, rerere and one-click continue/abort |
 //! | [`detect`] | Git/jj/bare/worktree detection, binary lookup and capability guard |
+//! | [`edit_mode`] | Isolated commit edit mode: autostash, amend, dependent rebase and undo (#123) |
 //! | [`error`] | [`GitError`] and result alias |
 //! | [`partial_stage`] | Hunk- and line-level staging via `git apply --cached` on synthesized patches |
 //! | [`paths`] | Cross-platform path normalization and repository ids |
@@ -37,6 +38,7 @@ pub mod branch;
 pub mod commit;
 pub mod conflict_resolve;
 pub mod detect;
+pub mod edit_mode;
 pub mod error;
 /// Visual commit graph built from `gix` revwalk, with lane layout and filters.
 pub mod history;
@@ -76,6 +78,7 @@ pub use detect::{
     BinaryStatus, VcsDetection, detect_git, detect_vcs, ensure_git, ensure_vcs_binary, find_binary,
     git_capabilities, missing_vcs_binary_error,
 };
+pub use edit_mode::{EditModeOutcome, EditModeSession, active_session as active_edit_mode_session};
 pub use error::{GitError, Result};
 pub use partial_stage::{PartialStaging, diff_args};
 pub use pr_checkout::{

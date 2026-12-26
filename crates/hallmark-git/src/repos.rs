@@ -619,18 +619,23 @@ fn save_recent(state: &RegistryState) {
 }
 
 async fn head_ref(pool: &ProcessPool, root: &Path) -> Result<Option<RefName>> {
-    let spec = CommandSpec::git(
-        ["symbolic-ref", "--short", "-q", "HEAD"],
-        root.to_path_buf(),
-    )?;
-    let out = pool.submit(spec)?.await?;
-    if out.success() {
-        let name = out.stdout_trimmed();
-        return Ok((!name.is_empty()).then_some(RefName(format!("refs/heads/{name}"))));
+    match pool
+        .git(["symbolic-ref", "--short", "-q", "HEAD"], root)
+        .await
+    {
+        Ok(out) => {
+            let name = out.stdout_trimmed();
+            Ok((!name.is_empty()).then_some(RefName(format!("refs/heads/{name}"))))
+        }
+        // Detached HEAD (as used by edit mode): resolve the short OID instead.
+        Err(GitError::CommandFailed {
+            status: Some(1), ..
+        }) => {
+            let out = pool.git(["rev-parse", "--short", "HEAD"], root).await?;
+            Ok(out.success().then_some(RefName("HEAD".to_owned())))
+        }
+        Err(err) => Err(err),
     }
-    let spec = CommandSpec::git(["rev-parse", "--short", "HEAD"], root.to_path_buf())?;
-    let out = pool.submit(spec)?.await?;
-    Ok(out.success().then_some(RefName("HEAD".to_owned())))
 }
 
 async fn remotes(pool: &ProcessPool, root: &Path) -> Result<Vec<Remote>> {

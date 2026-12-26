@@ -18,6 +18,7 @@ pub mod commit;
 pub mod contrast;
 pub mod desktop;
 pub mod diff_view;
+pub mod edit_mode;
 pub mod focus_pane;
 pub mod history;
 pub mod huge_diff;
@@ -343,6 +344,37 @@ impl State {
             crate::lane_apply::sync_applied_lanes(&mut state);
         }
         tabs::sync_badges(&mut state);
+        // Restore an active edit-mode session (#123) from `<git-dir>/hallmark-edit-mode`,
+        // including any conflicts from a rebase that stopped mid-edit.
+        if let Ok(session) = block_on(backend.edit_mode_session(&repo.id))
+            && let Some(session) = session
+        {
+            state.lane_board.edit_mode_commit = Some(session.target_short_id.clone());
+            let git_dir = block_on(hallmark_git::rebase_ops::git_dir(
+                backend.pool(),
+                Path::new(&repo.root),
+            ))
+            .ok();
+            if let Some(git_dir) = git_dir
+                && hallmark_git::rebase_ops::has_in_progress_rewrite(&git_dir)
+                && let Ok(conflicts) = block_on(backend.rewrite_conflicts(&repo.id))
+            {
+                state.reorder.conflicts = conflicts;
+                state.reorder.in_progress = Some(format!(
+                    "Resolve conflicts while editing {}",
+                    session.target_short_id
+                ));
+            }
+        }
+        // Surface the one-click plain-language undo button for the latest history rewrite
+        // (#122/#123) even after a restart, using the persisted undo snapshot description.
+        if let Ok(git_dir) = block_on(hallmark_git::rebase_ops::git_dir(
+            backend.pool(),
+            Path::new(&repo.root),
+        )) && let Some(record) = hallmark_git::rebase_ops::undo_records(&git_dir).first()
+        {
+            state.lane_board.last_rewrite_undo = Some(record.description.clone());
+        }
         crate::operations_timeline::refresh(&mut state);
         Ok(state)
     }

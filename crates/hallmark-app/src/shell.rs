@@ -1126,6 +1126,7 @@ pub fn state_from_args() -> State {
     }
     let mut state = match repo {
         Some(path) => State::open_repo(Path::new(&path)).unwrap_or_else(|err| State {
+            title: format!("Could not open repository: {err}"),
             status: format!("Could not open repository: {err}"),
             ..State::default()
         }),
@@ -1264,7 +1265,7 @@ fn rail_button(
         .press_fill(p.control_press)
         .on_press(run);
     theme::focus_ring(button, p).on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
-        if on {
+        if on && !s.status_pinned {
             s.status = format!("Focus: {label}");
         }
     })
@@ -1772,6 +1773,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .truncate_fade(),
                 ),
         );
+    }
+
+    if let Some(banner) = crate::edit_mode::banner(s) {
+        root = root.child(banner);
     }
 
     if s.workspace_bar.target_menu {
