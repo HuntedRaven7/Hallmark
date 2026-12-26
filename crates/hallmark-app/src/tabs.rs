@@ -339,7 +339,7 @@ pub fn sync_groups(s: &mut State) {
             .collect();
         let mut group = s.tabs.groups.groups.get(key).cloned().unwrap_or_default();
         group.repo = key.clone();
-        group.label = short_repo(key);
+        group.label = short_repo(&RepoId::new(key));
         group.order = position;
         let active_in_group = sessions
             .iter()
@@ -368,12 +368,12 @@ pub fn sync_groups(s: &mut State) {
         }
         let upstream_from_sessions = sessions
             .iter()
-            .map(|session| usize::from(session.badges.behind))
+            .map(|session| session.badges.behind as usize)
             .max()
             .unwrap_or(0);
         let local_from_sessions = sessions
             .iter()
-            .map(|session| usize::from(session.badges.ahead))
+            .map(|session| session.badges.ahead as usize)
             .max()
             .unwrap_or(0);
         if bar_repo.as_deref() != Some(key.as_str()) {
@@ -1539,8 +1539,13 @@ pub fn seed_demo_groups(s: &mut State, groups: usize, per_group: usize) {
             let _ = s.sessions.add(session);
         }
     }
-    if let Some(first) = s.sessions.sessions().first() {
-        let _ = s.sessions.switch(&first.id);
+    let first_id = s
+        .sessions
+        .sessions()
+        .first()
+        .map(|session| session.id.clone());
+    if let Some(id) = first_id {
+        let _ = s.sessions.switch(&id);
     }
     sync_groups(s);
     sync_badges(s);
@@ -1906,7 +1911,7 @@ fn group_bar(s: &State, p: &PaintTokens) -> El {
         let press_key = key.clone();
         bar = bar.child(theme::focus_ring(
             row()
-                .key(element_key)
+                .key(element_key.clone())
                 .role("tab")
                 .label(format!(
                     "Repository group {}: target {}, {}; {} session(s)",

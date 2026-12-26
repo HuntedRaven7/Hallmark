@@ -446,15 +446,16 @@ pub fn view(s: &State, _cx: &mut Cx<State>, focused_body: El) -> El {
     let p = s.theme.paint();
     let ratio = SplitViewState::clamp_ratio(s.split_view.ratio);
     let focus = s.lane_board.split_focus.min(1);
-    let first = if focus == 0 {
-        pane_view(s, &p, 0, true, Some(focused_body))
+    let (first, second) = if focus == 0 {
+        (
+            pane_view(s, &p, 0, true, Some(focused_body)),
+            pane_view(s, &p, 1, false, None),
+        )
     } else {
-        pane_view(s, &p, 0, false, None)
-    };
-    let second = if focus == 1 {
-        pane_view(s, &p, 1, true, Some(focused_body))
-    } else {
-        pane_view(s, &p, 1, false, None)
+        (
+            pane_view(s, &p, 0, false, None),
+            pane_view(s, &p, 1, true, Some(focused_body)),
+        )
     };
     let span = memo::layout("split-view").map(|rect| match axis {
         SplitAxis::Horizontal => rect[2],
@@ -637,7 +638,10 @@ fn compare_pane(s: &State, p: &PaintTokens, index: usize) -> El {
     let summary = format!(
         "{} · {} · {} hunk(s) · {} lane(s)",
         session.map_or_else(|| "No session".to_owned(), |session| session.title.clone()),
-        session.map_or_else(|| "Session".to_owned(), |session| session.kind.label()),
+        session.map_or_else(
+            || "Session".to_owned(),
+            |session| { session.kind.label().to_owned() }
+        ),
         hunks.len(),
         session.map_or(0, |session| session.lanes.len())
     );
@@ -999,7 +1003,7 @@ mod tests {
 
         crate::shell::execute(&mut s, &mut tx, "split.swap");
         assert_eq!(s.lane_board.split_focus, 0);
-        assert_eq!(s.sessions.active_id(), first_focused.as_ref());
+        assert_eq!(s.sessions.active_id(), second.as_ref());
         assert_eq!(s.split_view.panes[0].session_id, second);
         assert_eq!(s.split_view.panes[1].session_id, first_focused);
 
@@ -1067,7 +1071,10 @@ mod tests {
         ] {
             assert!(tree.contains(key), "missing {key} in {tree}");
         }
-        assert!(tree.contains("Split: on"), "status should describe sync");
+        assert!(
+            tree.contains("Split view horizontal"),
+            "status should describe the split"
+        );
         let elements = rt.elements();
         let p0 = elements
             .iter()

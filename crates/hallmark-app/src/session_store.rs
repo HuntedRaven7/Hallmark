@@ -312,13 +312,14 @@ impl SessionStore {
             lane_scroll: finite_scroll(state.session_store.layout.lane_scroll),
             focus_scroll: finite_scroll(state.session_store.layout.focus_scroll),
             filter: redact_secrets(&state.session_store.layout.filter),
-            split_axis: state.lane_board.split.map(|axis| match axis {
-                crate::lane_board::SplitAxis::Horizontal => "horizontal",
-                crate::lane_board::SplitAxis::Vertical => "vertical",
-            }.to_owned()),
-            split_ratio: crate::split_view::SplitViewState::clamp_ratio(
-                state.split_view.ratio,
-            ),
+            split_axis: state.lane_board.split.map(|axis| {
+                match axis {
+                    crate::lane_board::SplitAxis::Horizontal => "horizontal",
+                    crate::lane_board::SplitAxis::Vertical => "vertical",
+                }
+                .to_owned()
+            }),
+            split_ratio: crate::split_view::SplitViewState::clamp_ratio(state.split_view.ratio),
             split_focus: state.lane_board.split_focus.min(1),
             split_sync: state.lane_board.split_sync,
             split_pane_sessions: state
@@ -408,9 +409,9 @@ impl SessionStore {
                 .filter(|id| state.sessions.find(id).is_some());
         }
         for (key, target) in &self.layout.tab_group_targets {
-            if let Some(group) = state.tabs.groups.groups.get_mut(key) {
-                group.target_branch = Some(target.clone());
-            }
+            let group = state.tabs.groups.groups.entry(key.clone()).or_default();
+            group.repo = key.clone();
+            group.target_branch = Some(target.clone());
         }
         state.tabs.groups.active = self.layout.active_tab_group.clone();
         crate::tabs::sync_groups(state);
@@ -535,7 +536,8 @@ impl SessionStore {
         }
         self.layout.split_pane_sessions.truncate(2);
         self.layout.split_pane_sessions.retain(|id| {
-            id.as_ref().is_none_or(|id| self.registry.find(id).is_some())
+            id.as_ref()
+                .is_none_or(|id| self.registry.find(id).is_some())
         });
         let known_repo = |key: &str| {
             self.registry
@@ -550,11 +552,16 @@ impl SessionStore {
             .map(redact_secrets)
             .filter(|key| known_repo(key));
         self.layout.active_tab_group = active_group;
-        let mut targets = std::mem::take(&mut self.layout.tab_group_targets);
+        let targets = std::mem::take(&mut self.layout.tab_group_targets);
         self.layout.tab_group_targets = targets
-            .drain()
+            .into_iter()
             .filter(|(key, _)| known_repo(key))
-            .map(|(key, target)| (redact_secrets(&key), redact_secrets(&target)))
+            .map(|(key, target)| {
+                (
+                    redact_secrets(key.as_str()),
+                    redact_secrets(target.as_str()),
+                )
+            })
             .collect();
         self.repo.root = sanitize_relative_path(&self.repo.root);
         self.repo.name = redact_secrets(&self.repo.name);
