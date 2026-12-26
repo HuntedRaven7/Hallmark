@@ -422,19 +422,8 @@ impl State {
         std::mem::take(&mut *events)
     }
 
-    /// Queues a PR review action off-thread, or executes it synchronously in headless E2E mode.
+    /// Queues a PR review action on Rune's task pool; results arrive as events drained by `poll`.
     pub fn dispatch_pr_review(&mut self, action: pr_review::PrReviewAction) {
-        if self.headless {
-            // Forge HTTP clients need a Tokio reactor for timeouts; headless E2E runs
-            // synchronously on the UI thread with a short-lived current-thread runtime.
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("headless Tokio runtime");
-            let event = rt.block_on(pr_review::perform(action));
-            pr_review::handle_event(self, event);
-            return;
-        }
         let sink = Arc::clone(&self.pr_review_events);
         let waker = self.waker.clone();
         let spawned = rune::task::spawn("hallmark-pr-review", move || {

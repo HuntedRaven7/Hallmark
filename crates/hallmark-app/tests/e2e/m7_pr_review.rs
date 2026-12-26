@@ -175,8 +175,8 @@ async fn m7_pr_review_fork_checkout_comments_ci_and_cleanup() {
         "m7-pr-review",
         "fork",
         "m7_pr_review_full.json",
-        300,
-        10,
+        420,
+        12,
     );
     assert_capture(&run);
     let tree = run.tree().expect("fork tree");
@@ -270,7 +270,7 @@ async fn m7_pr_review_maintainer_edit_and_preserve_on_close() {
         "m7-pr-review",
         "maintainer",
         "m7_pr_review_maintainer.json",
-        220,
+        300,
         10,
     );
     assert_capture(&run);

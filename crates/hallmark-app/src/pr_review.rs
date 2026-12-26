@@ -3302,9 +3302,11 @@ mod tests {
         assert_eq!(decoded.accounts.len(), 1);
     }
 
-    #[test]
-    fn headless_frame_renders_all_pr_review_sections_without_warnings() {
+    fn visual_state(section: PrSection) -> State {
         let mut s = state_with_pr(sample_tab());
+        s.pr_review.section = section;
+        s.pr_review.selected_check = Some("42".to_owned());
+        s.pr_review.selected_thread = Some("comment:99".to_owned());
         s.changes.entries.push(crate::changes::ChangeEntry {
             path: "src/cache.rs".to_owned(),
             section: crate::changes::ChangeSection::Unstaged,
@@ -3321,8 +3323,21 @@ mod tests {
             bytes: 64,
             too_large: false,
         });
-        let mut rt = headless_runtime(s);
-        let tree = rt.accessibility_json().to_string();
+        s
+    }
+
+    fn assert_no_warnings(tree: &str, full: &serde_json::Value, section: PrSection) {
+        assert!(
+            full["warnings"].as_array().is_none_or(|w| w.is_empty()),
+            "layout warnings in {section:?}: {tree}"
+        );
+    }
+
+    #[test]
+    fn headless_frame_renders_all_pr_review_sections_without_warnings() {
+        let rt = headless_runtime(visual_state(PrSection::Detail));
+        let full = rt.accessibility_json();
+        let tree = full.to_string();
         for key in [
             "pr-review-view",
             "pr-review-toolbar",
@@ -3339,12 +3354,7 @@ mod tests {
             tree.contains("Approved by alice"),
             "timeline missing: {tree}"
         );
-        assert!(
-            rt.accessibility_json()["warnings"]
-                .as_array()
-                .is_none_or(|w| w.is_empty()),
-            "layout warnings: {tree}"
-        );
+        assert_no_warnings(&tree, &full, PrSection::Detail);
 
         for (section, expected) in [
             (PrSection::Files, "Inspect src/cache.rs"),
@@ -3353,40 +3363,27 @@ mod tests {
             (PrSection::Since, "commit head7 Fix ETag"),
             (PrSection::Compare, "pr-review-compare-lane-0"),
         ] {
-            rt.state.pr_review.section = section;
-            rt.frame(1.0 / 60.0);
-            let tree = rt.accessibility_json().to_string();
+            let rt = headless_runtime(visual_state(section));
+            let full = rt.accessibility_json();
+            let tree = full.to_string();
             assert!(
                 tree.contains(expected),
                 "missing {expected} in {section:?}: {tree}"
             );
-            assert!(
-                rt.accessibility_json()["warnings"]
-                    .as_array()
-                    .is_none_or(|w| w.is_empty()),
-                "layout warnings in {section:?}: {tree}"
-            );
+            if section != PrSection::Compare {
+                assert!(tree.contains("pr-review-row-0"), "virtual rows missing");
+            }
+            assert_no_warnings(&tree, &full, section);
+            match section {
+                PrSection::Ci => assert!(tree.contains("pr-review-log-line-0")),
+                PrSection::Files => assert!(tree.contains("pr-review-patch-line-0")),
+                PrSection::Threads => {
+                    assert!(tree.contains("pr-review-comment-input"));
+                    assert!(tree.contains("pr-review-suggestion-input"));
+                    assert!(tree.contains("pr-review-apply-suggestion"));
+                }
+                _ => {}
+            }
         }
-        rt.state.pr_review.section = PrSection::Ci;
-        rt.state.pr_review.selected_check = Some("42".to_owned());
-        rt.frame(1.0 / 60.0);
-        assert!(
-            rt.accessibility_json()
-                .to_string()
-                .contains("pr-review-log-line-0")
-        );
-        rt.state.pr_review.section = PrSection::Files;
-        rt.frame(1.0 / 60.0);
-        assert!(
-            rt.accessibility_json()
-                .to_string()
-                .contains("pr-review-patch-line-0")
-        );
-        rt.state.pr_review.section = PrSection::Threads;
-        rt.frame(1.0 / 60.0);
-        let tree = rt.accessibility_json().to_string();
-        assert!(tree.contains("pr-review-comment-input"));
-        assert!(tree.contains("pr-review-suggestion-input"));
-        assert!(tree.contains("pr-review-apply-suggestion"));
     }
 }

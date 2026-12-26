@@ -1,10 +1,10 @@
 [
-  {"t": 0.05, "type": "key", "name": "t", "cmd": true},
-  {"t": 0.15, "type": "tap", "key": "tabs-new-pr"},
-  {"t": 0.40, "type": "tap", "key": "pr-review-checkout-approve"},
-  {"t": 0.55, "type": "tap", "key": "pr-review-approve-mutation"},
-  {"t": 0.80, "type": "tap", "key": "pr-review-section-files"},
-  {"t": 1.00, "type": "tap", "key": "pr-review-row-0"},
-  {"t": 1.20, "type": "tap", "key": "pr-review-close-tab"},
-  {"t": 1.35, "type": "tap", "key": "pr-review-close-keep"}
+  {"t": 0.10, "type": "key", "name": "t", "cmd": true},
+  {"t": 0.24, "type": "tap", "key": "tabs-new-pr"},
+  {"t": 0.60, "type": "tap", "key": "pr-review-checkout-approve"},
+  {"t": 0.90, "type": "tap", "key": "pr-review-approve-mutation"},
+  {"t": 1.40, "type": "tap", "key": "pr-review-section-files"},
+  {"t": 1.70, "type": "tap", "key": "pr-review-row-0"},
+  {"t": 2.20, "type": "tap", "key": "pr-review-close-tab"},
+  {"t": 2.50, "type": "tap", "key": "pr-review-close-keep"}
 ]
