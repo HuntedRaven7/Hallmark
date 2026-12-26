@@ -621,7 +621,7 @@ pub fn commands() -> Vec<Command> {
             id: "agent.open_task_tab",
             title: "Open agent task tab",
             category: "Agent Review",
-            chord: mod_alt_key(ChordKey::Char('h')),
+            chord: mod_alt_key(ChordKey::Char('w')),
             run: open_task_tab,
         },
         Command {
