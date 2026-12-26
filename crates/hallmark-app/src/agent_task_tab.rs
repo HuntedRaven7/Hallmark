@@ -117,9 +117,34 @@ struct AgentCheckpointLedger {
     active_checkpoint: usize,
 }
 
+/// Strips Windows extended-length (`\\?\` / `//?/`) path prefixes produced by
+/// `std::fs::canonicalize` and `tempfile`, which `git worktree add` rejects.
+pub fn strip_extended_prefix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(rest) = raw
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| raw.strip_prefix("//?/UNC/"))
+    {
+        PathBuf::from(format!(r"\\{}", rest))
+    } else if let Some(rest) = raw
+        .strip_prefix(r"\\?\")
+        .or_else(|| raw.strip_prefix("//?/"))
+    {
+        PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+fn git_path(path: &Path) -> String {
+    strip_extended_prefix(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
 fn run_git(cwd: &Path, args: &[&str]) -> Result<String, String> {
     let output = ProcessCommand::new("git")
-        .current_dir(cwd)
+        .current_dir(strip_extended_prefix(cwd))
         .env("GIT_TERMINAL_PROMPT", "0")
         .arg("-c")
         .arg("user.name=Hallmark Agent")
@@ -156,8 +181,10 @@ pub fn create_agent_worktree(root: &Path, task_id: &str, agent: &str) -> Result<
     if !safe_segment(task_id) || !safe_segment(agent) {
         return Err(format!("unsafe agent task/worktree id: {task_id}/{agent}"));
     }
-    let main_root = std::fs::canonicalize(root)
-        .map_err(|err| format!("could not resolve repository root: {err}"))?;
+    let main_root = strip_extended_prefix(
+        &std::fs::canonicalize(root)
+            .map_err(|err| format!("could not resolve repository root: {err}"))?,
+    );
     let git_dir = PathBuf::from(run_git(&main_root, &["rev-parse", "--absolute-git-dir"])?);
     let ledger_path = git_dir
         .join("hallmark-agent")
@@ -180,17 +207,17 @@ pub fn create_agent_worktree(root: &Path, task_id: &str, agent: &str) -> Result<
     let parent = main_root
         .parent()
         .ok_or_else(|| "repository root has no parent directory".to_owned())?;
-    let path = parent.join(format!("{base_name}-agent-{task_id}-{agent}"));
+    let path = strip_extended_prefix(&parent.join(format!("{base_name}-agent-{task_id}-{agent}")));
     if path.exists() {
         return Err(format!(
             "isolated worktree path already exists: {}",
             path.display()
         ));
     }
-    let path_str = path.to_string_lossy().into_owned();
+    let path_arg = git_path(&path);
     run_git(
         &main_root,
-        &["worktree", "add", "-b", &branch, &path_str, &base_commit],
+        &["worktree", "add", "-b", &branch, &path_arg, &base_commit],
     )?;
     run_git(&path, &["add", "-A"])?;
     run_git(
@@ -869,6 +896,24 @@ fn compare_band(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extended_windows_path_prefixes_are_stripped_for_git_cli() {
+        assert_eq!(
+            strip_extended_prefix(Path::new(r"\\?\C:\Temp\repo")).to_string_lossy(),
+            r"C:\Temp\repo"
+        );
+        assert_eq!(
+            strip_extended_prefix(Path::new("//?/C:/Temp/repo")).to_string_lossy(),
+            "C:/Temp/repo"
+        );
+        assert_eq!(git_path(Path::new(r"\\?\C:\Temp\repo")), "C:/Temp/repo");
+        assert_eq!(
+            strip_extended_prefix(Path::new(r"\\?\UNC\server\share\repo")).to_string_lossy(),
+            r"\\server\share\repo"
+        );
+        assert_eq!(git_path(Path::new("/tmp/repo")), "/tmp/repo");
+    }
 
     fn policy_fixture(name: &str, rules: RepoPermissionRules) -> (std::path::PathBuf, String) {
         let repo = format!("git:{name}");

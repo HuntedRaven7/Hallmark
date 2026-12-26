@@ -661,12 +661,13 @@ pub fn rollback_to_checkpoint(s: &mut State, checkpoint_id: &str) {
         s.set_status(format!("Worktree for {} is no longer present", cp.agent));
         return;
     }
+    let root = crate::agent_task_tab::strip_extended_prefix(&cp.root);
     let reset = std::process::Command::new("git")
-        .current_dir(&cp.root)
+        .current_dir(&root)
         .args(["reset", "--hard", &cp.commit])
         .output();
     let clean = std::process::Command::new("git")
-        .current_dir(&cp.root)
+        .current_dir(&root)
         .args(["clean", "-fd"])
         .output();
     match (reset, clean) {
