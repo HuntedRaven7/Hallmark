@@ -10,6 +10,7 @@
 
 pub mod a11y;
 pub mod agent_review;
+pub mod agent_task_tab;
 pub mod assignment;
 pub mod badge_cues;
 pub mod changes;
@@ -84,6 +85,9 @@ pub struct State {
     pub huge_diff: Option<huge_diff::HugeDiffModel>,
     /// Agent findings, provenance, checkpoints and approvals (#67-#70).
     pub agent_review: agent_review::AgentReviewState,
+    /// Agent task session tab state: per-repo permissions, single-use approvals,
+    /// isolated worktree and side-by-side comparison (#131).
+    pub agent_task: agent_task_tab::AgentTaskState,
     /// Active Git backend, when a real repository is open.
     pub backend: Option<Arc<GitBackend>>,
     /// Active jj backend, when an existing `.jj/` workspace is open (#33).
@@ -204,6 +208,7 @@ impl State {
             pre_push_by_session: BTreeMap::new(),
             huge_diff: None,
             agent_review: agent_review::AgentReviewState::default(),
+            agent_task: agent_task_tab::AgentTaskState::default(),
             backend: None,
             jj: None,
             jj_view: jj_view::JjViewState::new(),
@@ -274,6 +279,7 @@ impl State {
             }
             changes::sync_view(&mut state);
             state.restore_sessions();
+            agent_task_tab::load_from_repo(&mut state, Path::new(&repo.root));
             tabs::sync_badges(&mut state);
             crate::operations_timeline::refresh(&mut state);
             return Ok(state);
@@ -339,6 +345,7 @@ impl State {
         agent_review::refresh_checkpoints(&mut state);
         agent_review::sync_view(&mut state);
         state.restore_sessions();
+        agent_task_tab::load_from_repo(&mut state, Path::new(&repo.root));
         if let Ok((_, git_dir)) = backend.repo_paths(&repo.id) {
             state.lane_board.applied = crate::lane_apply::load_applied_lanes(&git_dir);
             crate::lane_apply::sync_applied_lanes(&mut state);
