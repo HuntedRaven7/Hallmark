@@ -363,22 +363,21 @@ fn m7_pr_and_agent_session_tabs_switch_and_jump() {
         "agent session tab should describe open findings"
     );
 
-    // Tapping the agent findings badge on the active agent tab opens the findings review panel.
-    let jumped = capture_script(
+    // Opening the agent review panel from the active agent session tab via alt+v.
+    let panel = capture_script(
         &builder,
         "m7-tabs",
-        "agent-jump",
-        "m7_tabs_agent_jump.json",
+        "agent-panel",
+        "m7_tabs_agent_panel.json",
         60,
         5,
     );
-    assert_snapshot(&jumped, "m7-tabs", "agent-jump");
-    let tree = jumped.tree().expect("agent jump tree");
+    assert_snapshot(&panel, "m7-tabs", "agent-panel");
+    let tree = panel.tree().expect("agent panel tree");
     tree.assert_key("agent-review-panel")
         .expect("agent findings review panel");
     assert!(
-        tree.assert_any_text("Agent finding finding-1 at src/tabs.rs:0")
-            .is_ok(),
-        "agent findings badge should jump to its first finding"
+        tree.assert_any_text("Agent review panel opened").is_ok(),
+        "alt+v should open the agent review panel for the active agent tab"
     );
 }

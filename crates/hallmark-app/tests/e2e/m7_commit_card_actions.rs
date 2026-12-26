@@ -250,11 +250,11 @@ fn m7_commit_card_uncommit_split_reorder_and_edit_apply() {
     assert_snapshot(&uncommitted, SCENARIO, "uncommit");
     let uncommitted_tree = uncommitted.tree().expect("uncommit tree");
     uncommitted_tree
-        .assert_key("commit-file-0-0-1")
-        .expect("two-file commit expanded");
+        .assert_key("lane-undo-rewrite")
+        .expect("one-click undo button shown after uncommit");
     assert!(
-        uncommitted_tree.assert_any_text("Uncommit b.txt").is_ok(),
-        "uncommit preview explained: {}",
+        uncommitted_tree.assert_any_text("Undo:").is_ok(),
+        "plain-language undo label shown: {}",
         crate::common::tree_text(&uncommitted)
     );
     assert_eq!(
@@ -319,8 +319,8 @@ fn m7_commit_card_uncommit_split_reorder_and_edit_apply() {
     assert_snapshot(&split, SCENARIO, "split");
     let split_result = split.tree().expect("split tree");
     assert!(
-        split_result.assert_any_text("Split").is_ok(),
-        "split preview explained: {}",
+        split_result.assert_any_text("Undo:").is_ok(),
+        "plain-language undo label shown: {}",
         crate::common::tree_text(&split)
     );
     assert!(
@@ -356,9 +356,13 @@ fn m7_commit_card_uncommit_split_reorder_and_edit_apply() {
     assert_snapshot(&reordered, SCENARIO, "reorder");
     let reordered_tree = reordered.tree().expect("reorder tree");
     assert!(
-        reordered_tree.assert_any_text("Move").is_ok(),
-        "reorder preview explained: {}",
+        reordered_tree.assert_any_text("Undo:").is_ok(),
+        "plain-language undo label shown: {}",
         crate::common::tree_text(&reordered)
+    );
+    assert!(
+        reordered_tree.by_key("lane-undo-rewrite").is_some(),
+        "reorder exposes one-click undo"
     );
     assert_eq!(
         tree(&reorder_repo),

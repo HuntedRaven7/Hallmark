@@ -195,7 +195,6 @@ pub fn capture_script(
     frames: usize,
     every: usize,
 ) -> HeadlessRun {
-    let dir = artifact_root(scenario).join(name);
     let steps = script(script_name);
     capture_inline(builder, scenario, name, &steps, frames, every)
 }
