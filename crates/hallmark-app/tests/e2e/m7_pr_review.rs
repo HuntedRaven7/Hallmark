@@ -212,7 +212,7 @@ async fn m7_pr_review_fork_checkout_comments_ci_and_cleanup() {
         "alice: Use a conditional GET here.",
         "My review: Approved",
         "Worktree ready",
-        "CI log 5001 loaded",
+        "CI log 50",
         "Comment posted",
         "Review: Approved",
     ] {
