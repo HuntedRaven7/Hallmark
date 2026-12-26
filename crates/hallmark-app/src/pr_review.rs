@@ -3326,7 +3326,8 @@ mod tests {
         s
     }
 
-    fn assert_no_warnings(tree: &str, full: &serde_json::Value, section: PrSection) {
+    fn assert_no_warnings(tree: &str, section: PrSection) {
+        let full: serde_json::Value = serde_json::from_str(tree).expect("parse tree JSON");
         assert!(
             full["warnings"].as_array().is_none_or(|w| w.is_empty()),
             "layout warnings in {section:?}: {tree}"
@@ -3336,8 +3337,7 @@ mod tests {
     #[test]
     fn headless_frame_renders_all_pr_review_sections_without_warnings() {
         let rt = headless_runtime(visual_state(PrSection::Detail));
-        let full = rt.accessibility_json();
-        let tree = full.to_string();
+        let tree = rt.accessibility_json().to_string();
         for key in [
             "pr-review-view",
             "pr-review-toolbar",
@@ -3354,7 +3354,7 @@ mod tests {
             tree.contains("Approved by alice"),
             "timeline missing: {tree}"
         );
-        assert_no_warnings(&tree, &full, PrSection::Detail);
+        assert_no_warnings(&tree, PrSection::Detail);
 
         for (section, expected) in [
             (PrSection::Files, "Inspect src/cache.rs"),
@@ -3364,8 +3364,7 @@ mod tests {
             (PrSection::Compare, "pr-review-compare-lane-0"),
         ] {
             let rt = headless_runtime(visual_state(section));
-            let full = rt.accessibility_json();
-            let tree = full.to_string();
+            let tree = rt.accessibility_json().to_string();
             assert!(
                 tree.contains(expected),
                 "missing {expected} in {section:?}: {tree}"
@@ -3373,7 +3372,7 @@ mod tests {
             if section != PrSection::Compare {
                 assert!(tree.contains("pr-review-row-0"), "virtual rows missing");
             }
-            assert_no_warnings(&tree, &full, section);
+            assert_no_warnings(&tree, section);
             match section {
                 PrSection::Ci => assert!(tree.contains("pr-review-log-line-0")),
                 PrSection::Files => assert!(tree.contains("pr-review-patch-line-0")),
