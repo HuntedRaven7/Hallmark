@@ -20,6 +20,7 @@ use crate::desktop;
 use crate::lane_apply;
 use crate::lane_board;
 use crate::operations_timeline;
+use crate::stacked_lanes;
 use crate::theme::{self, PaintTokens};
 use crate::{diff_view, history, huge_diff, jj_view, pre_push, reorder, tabs, worktree_dashboard};
 
@@ -1034,7 +1035,11 @@ fn poll(s: &mut State, _dt: f64, tx: &mut Tx) -> bool {
     let events = s.take_events();
     let reorder_events = s.take_reorder_events();
     let worktree_events = s.take_worktree_events();
-    let any = !events.is_empty() || !reorder_events.is_empty() || !worktree_events.is_empty();
+    let stacked_events = s.take_stacked_events();
+    let any = !events.is_empty()
+        || !reorder_events.is_empty()
+        || !worktree_events.is_empty()
+        || !stacked_events.is_empty();
     for event in events {
         s.handle_event(event);
     }
@@ -1043,6 +1048,9 @@ fn poll(s: &mut State, _dt: f64, tx: &mut Tx) -> bool {
     }
     for event in worktree_events {
         s.handle_worktree_event(event);
+    }
+    for event in stacked_events {
+        s.handle_stacked_event(event);
     }
     any
 }
@@ -1138,6 +1146,9 @@ pub fn state_from_args() -> State {
     }
     if let Some(count) = tab_count {
         tabs::seed_demo_sessions(&mut state, count);
+    }
+    if std::env::var("HALLMARK_STACK_LANES").as_deref() == Ok("1") {
+        stacked_lanes::seed_stack_session(&mut state);
     }
     tabs::sync_badges(&mut state);
     if let Some(view_name) = view.as_deref() {

@@ -522,6 +522,56 @@ pub fn commands() -> Vec<Command> {
             chord: mod_alt_shift_key(ChordKey::Char('f')),
             run: toggle_files,
         },
+        // Stacked lanes and dependent branches (#121): keyboard/palette equivalents for drags.
+        Command {
+            id: "stack.create_child",
+            title: "Create dependent child branch",
+            category: "Stack",
+            chord: mod_alt_key(ChordKey::Char('h')),
+            run: create_child_branch,
+        },
+        Command {
+            id: "stack.restack_stack",
+            title: "Restack active stack",
+            category: "Stack",
+            chord: mod_shift_key(ChordKey::Char('u')),
+            run: |s, _tx| crate::stacked_lanes::request_restack_active(s),
+        },
+        Command {
+            id: "stack.move_up",
+            title: "Move branch up in stack",
+            category: "Stack",
+            chord: mod_shift_key(ChordKey::Up),
+            run: |s, _tx| crate::stacked_lanes::request_stack_shift(s, -1),
+        },
+        Command {
+            id: "stack.move_down",
+            title: "Move branch down in stack",
+            category: "Stack",
+            chord: mod_shift_key(ChordKey::Down),
+            run: |s, _tx| crate::stacked_lanes::request_stack_shift(s, 1),
+        },
+        Command {
+            id: "stack.move_to_stack",
+            title: "Move branch to next stack",
+            category: "Stack",
+            chord: mod_shift_key(ChordKey::Right),
+            run: |s, _tx| crate::stacked_lanes::request_stack_move_next_stack(s),
+        },
+        Command {
+            id: "stack.confirm",
+            title: "Confirm pending stack operation",
+            category: "Stack",
+            chord: mod_shift_key(ChordKey::Enter),
+            run: crate::stacked_lanes::confirm_pending,
+        },
+        Command {
+            id: "stack.cancel",
+            title: "Cancel pending stack operation",
+            category: "Stack",
+            chord: mod_shift_key(ChordKey::Escape),
+            run: crate::stacked_lanes::cancel_pending,
+        },
         Command {
             id: "commit.submit",
             title: "Commit staged lane changes",
@@ -1217,6 +1267,36 @@ fn new_lane(s: &mut State, _tx: &mut Tx) {
         }
         Err(err) => s.set_status(err.to_string()),
     }
+}
+
+fn can_create_child_branch(s: &State, session: Option<&Session>) -> bool {
+    if is_jj_board(s) {
+        return false;
+    }
+    if session.is_some() {
+        active_capabilities(s).rebase
+    } else {
+        s.backend.is_some()
+    }
+}
+
+fn create_child_branch(s: &mut State, _tx: &mut Tx) {
+    if is_jj_board(s) {
+        s.set_status("Dependent Git branches are unavailable in a jj workspace");
+        return;
+    }
+    if !can_create_child_branch(s, active_session(s)) {
+        s.set_status("Create dependent branch blocked: rebase capability unavailable");
+        return;
+    }
+    let parent = s
+        .lane_board
+        .commit_lane
+        .take()
+        .or_else(|| active_lane(s))
+        .or_else(|| s.workspace_bar.target_branch.clone())
+        .unwrap_or_else(|| "main".to_owned());
+    crate::stacked_lanes::request_create_child(s, &parent);
 }
 
 fn move_lane(s: &mut State, _tx: &mut Tx, delta: isize) {
@@ -2492,6 +2572,10 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             ("Stage file / hunk / line", "alt+s / alt+h / alt+l"),
             ("New branch / Start session", "mod+alt+shift+b"),
             ("Load huge diff", "mod+alt+shift+i"),
+            ("Create dependent branch", "mod+alt+h"),
+            ("Restack active stack", "mod+shift+u"),
+            ("Reorder in stack", "mod+shift+up / down"),
+            ("Confirm / cancel stack", "mod+shift+enter / esc"),
         ]
     };
     for (i, (title, chord)) in hints.iter().enumerate() {
@@ -2534,6 +2618,67 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
         .min_h(0.0)
         .gap(space::S1)
         .child(banner);
+    if let Some(pending) = &s.stacked_lanes.pending {
+        let description = pending.description();
+        let label = pending.label();
+        board = board.child(a11y::interactive(
+            row()
+                .key("stack-approval-bar")
+                .h(28.0)
+                .w_full()
+                .px(space::S2)
+                .gap(space::S1)
+                .items_center()
+                .fill(p.warning_bg)
+                .border(1.0, p.card_border)
+                .child(
+                    text(format!("{label}: {description}"))
+                        .key("stack-approval-description")
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate_fade(),
+                )
+                .child(a11y::interactive(
+                    row()
+                        .key("stack-confirm")
+                        .h(20.0)
+                        .w(72.0)
+                        .items_center()
+                        .justify_center()
+                        .radius(p.radius_sm)
+                        .fill(p.control)
+                        .border(1.0, p.card_border)
+                        .child(text("Confirm").font(type_::MONO_CAPTION).color(p.accent))
+                        .on_press(crate::stacked_lanes::confirm_pending),
+                    "button",
+                    "Confirm pending stack operation (mod+shift+enter); backup refs recorded before rewriting",
+                    &p,
+                ))
+                .child(a11y::interactive(
+                    row()
+                        .key("stack-cancel")
+                        .h(20.0)
+                        .w(58.0)
+                        .items_center()
+                        .justify_center()
+                        .radius(p.radius_sm)
+                        .fill(p.control)
+                        .border(1.0, p.card_border)
+                        .child(text("Cancel").font(type_::MONO_CAPTION).color(p.text))
+                        .on_press(crate::stacked_lanes::cancel_pending),
+                    "button",
+                    "Cancel pending stack operation (mod+shift+escape)",
+                    &p,
+                )),
+            "status",
+            format!(
+                "Stack approval required: {description}; keyboard alternative: mod+shift+enter to confirm, mod+shift+escape to cancel"
+            ),
+            &p,
+        ));
+    }
     if let Some(notice) = lane_apply::lane_notice(s) {
         board = board.child(a11y::interactive(
             row()
@@ -3364,19 +3509,27 @@ fn render_lane(s: &State, i: usize) -> El {
     );
     let selected = session.is_some_and(|session| session.selected_lane == i);
     let drag_lane_id = lane_id.clone();
+    let stack_position = crate::stacked_lanes::stack_position(s, &lane_id);
     let handle = a11y::drag_handle(
         text("::")
             .key(format!("lane-drag-handle-{i}"))
             .font(type_::MONO_CAPTION)
             .color(p.accent)
-            .on_drag_payload(move |_st: &State| {
+            .on_drag_payload(move |st: &State| {
+                if let Some(position) = crate::stacked_lanes::stack_position(st, &drag_lane_id) {
+                    return Some(DragPayload::new(crate::stacked_lanes::StackBranchDrag {
+                        branch: drag_lane_id.clone(),
+                        from_stack: format!("stack-{}", position.stack_index),
+                        from_index: position.position,
+                    }));
+                }
                 Some(DragPayload::new(LaneDrag {
                     lane_id: drag_lane_id.clone(),
                     from: i,
                 }))
             }),
         &format!("lane {title}"),
-        "mod+alt+left / mod+alt+right to reorder, alt+left / alt+right to switch",
+        "mod+alt+left / mod+alt+right to reorder, mod+shift+up / mod+shift+down to reorder in stack, alt+left / alt+right to switch",
         &p,
     );
     let header = col()
@@ -3431,6 +3584,41 @@ fn render_lane(s: &State, i: usize) -> El {
                         } else {
                             p.text_secondary
                         })
+                })
+                .child(if !can_create_child_branch(s, session) {
+                    row()
+                        .key(format!("lane-add-child-{i}"))
+                        .h(20.0)
+                        .w(20.0)
+                        .items_center()
+                        .justify_center()
+                } else {
+                    let parent = lane_id.clone();
+                    a11y::interactive(
+                        row()
+                            .key(format!("lane-add-child-{i}"))
+                            .h(20.0)
+                            .w(20.0)
+                            .items_center()
+                            .justify_center()
+                            .radius(p.radius_sm)
+                            .fill(p.control)
+                            .border(1.0, p.card_border)
+                            .child(
+                                text("+")
+                                    .font(type_::LABEL)
+                                    .color(p.accent),
+                            )
+                            .on_press(move |st: &mut State, tx: &mut Tx| {
+                                st.lane_board.commit_lane = Some(parent.clone());
+                                shell::execute(st, tx, "stack.create_child");
+                            }),
+                        "button",
+                        format!(
+                            "Create dependent child branch above {title} (+; keyboard alternative: mod+alt+h)"
+                        ),
+                        &p,
+                    )
                 }),
         )
         .child(
@@ -3447,7 +3635,8 @@ fn render_lane(s: &State, i: usize) -> El {
                             None => "bookmarks: none".to_owned(),
                         }
                     } else {
-                        info.pr_badge.clone()
+                        crate::stacked_lanes::stack_pr_badge(s, &lane_id)
+                            .map_or_else(|| info.pr_badge.clone(), |badge| badge.text)
                     })
                     .key(format!("lane-pr-badge-{i}"))
                     .font(type_::MONO_CAPTION)
@@ -3456,6 +3645,7 @@ fn render_lane(s: &State, i: usize) -> El {
                     } else {
                         p.text_secondary
                     })
+                    .min_w(0.0)
                     .truncate_fade(),
                 )
                 .child(
@@ -3463,6 +3653,7 @@ fn render_lane(s: &State, i: usize) -> El {
                         .key(format!("lane-ci-{i}"))
                         .font(type_::MONO_CAPTION)
                         .color(ci_color(info.ci_status, &p))
+                        .min_w(0.0)
                         .truncate_fade(),
                 )
                 .child(
@@ -3474,17 +3665,33 @@ fn render_lane(s: &State, i: usize) -> El {
                         } else {
                             p.text_secondary
                         })
+                        .min_w(0.0)
                         .truncate_fade(),
                 )
                 .child(
                     text(if jj {
                         "jj op log".to_owned()
+                    } else if let Some(position) = stack_position {
+                        position.badge()
                     } else {
                         s.lane_board.commit_order.label().to_owned()
                     })
                     .key(format!("lane-order-{i}"))
+                    .label(if let Some(position) = stack_position {
+                        format!(
+                            "{}; keyboard alternative: mod+shift+up / mod+shift+down to reorder, mod+shift+right to move between stacks",
+                            position.badge()
+                        )
+                    } else {
+                        "Commit rail order".to_owned()
+                    })
                     .font(type_::MONO_CAPTION)
-                    .color(p.text_secondary)
+                    .color(if stack_position.is_some() {
+                        p.accent
+                    } else {
+                        p.text_secondary
+                    })
+                    .min_w(0.0)
                     .truncate_fade(),
                 ),
         )
@@ -3593,6 +3800,7 @@ fn render_lane(s: &State, i: usize) -> El {
                     || payload.is::<LineDrag>()
                     || payload.is::<LaneDrag>()
                     || payload.is::<CommitCardDrag>()
+                    || payload.is::<crate::stacked_lanes::StackBranchDrag>()
             })
             .on_payload_drop_as({
                 let lane_id = drop_lane_id.clone();
@@ -3646,6 +3854,14 @@ fn render_lane(s: &State, i: usize) -> El {
                 }
             })
             .on_payload_drop_as({
+                let lane_id = drop_lane_id.clone();
+                let title = drop_title.clone();
+                move |st: &mut State, drag: &crate::stacked_lanes::StackBranchDrag, _pt, _tx| {
+                    st.set_status(format!("Dropped stack branch {} onto {title}", drag.branch));
+                    crate::stacked_lanes::request_stack_move(st, &drag.branch, &lane_id);
+                }
+            })
+            .on_payload_drop_as({
                 let title = drop_title.clone();
                 move |st: &mut State, drag: &CommitCardDrag, _pt, tx: &mut Tx| {
                     if let Some(pos) = st
@@ -3674,7 +3890,7 @@ fn render_lane(s: &State, i: usize) -> El {
             }),
         "button",
         format!(
-            "Start a commit... in lane {title}; drop a commit here to move it to this lane; keyboard alternative: mod+alt+enter to assign, mod+alt+c to start commit, mod+alt+shift+l to move commit to lane"
+            "Start a commit... in lane {title}; drop a commit or stack branch here to move it to this lane; keyboard alternative: mod+alt+enter to assign, mod+alt+c to start commit, mod+shift+up / mod+shift+down to reorder in stack"
         ),
         &p,
     );
@@ -3801,7 +4017,16 @@ fn render_lane(s: &State, i: usize) -> El {
     }
     let card = card
         .accepts_payload(|_: &State, payload: &DragPayload| {
-            payload.is::<FileDrag>() || payload.is::<HunkDrag>() || payload.is::<LineDrag>()
+            payload.is::<FileDrag>()
+                || payload.is::<HunkDrag>()
+                || payload.is::<LineDrag>()
+                || payload.is::<crate::stacked_lanes::StackBranchDrag>()
+        })
+        .on_payload_drop_as({
+            let lane_id = card_lane_id.clone();
+            move |st: &mut State, drag: &crate::stacked_lanes::StackBranchDrag, _pt, _tx| {
+                crate::stacked_lanes::request_stack_move(st, &drag.branch, &lane_id);
+            }
         })
         .on_payload_drop_as({
             let lane_id = card_lane_id.clone();
@@ -4678,8 +4903,20 @@ mod tests {
             "Split",
             "Commit",
             "Commit card",
+            "Stack",
         ] {
             assert!(categories.contains(&category), "missing {category} group");
+        }
+        for id in [
+            "stack.create_child",
+            "stack.restack_stack",
+            "stack.move_up",
+            "stack.move_down",
+            "stack.move_to_stack",
+            "stack.confirm",
+            "stack.cancel",
+        ] {
+            assert!(registry.get(id).is_some(), "missing stack command {id}");
         }
         for id in [
             "commit.edit_message",
@@ -4914,6 +5151,40 @@ mod tests {
         assert!(
             focused.focus_visible,
             "focused handle must show a focus ring"
+        );
+    }
+
+    #[test]
+    fn stacked_lane_header_and_approval_bar_expose_keys_labels_and_commands() {
+        let mut s = State::new(0);
+        crate::tabs::seed_demo_sessions(&mut s, 2);
+        s.rail_panel = Some(RailPanel::LaneBoard);
+        let mut tx = Tx::default();
+        crate::shell::execute(&mut s, &mut tx, "stack.create_child");
+        assert!(s.stacked_lanes.pending.is_some(), "approval gate required");
+
+        let rt = crate::headless_runtime(s);
+        let elements = rt.elements();
+        let keys: Vec<&str> = elements.iter().filter_map(|e| e.key.as_deref()).collect();
+        for key in [
+            "lane-add-child-0",
+            "stack-approval-bar",
+            "stack-approval-description",
+            "stack-confirm",
+            "stack-cancel",
+        ] {
+            assert!(keys.contains(&key), "missing stacked lane key {key}");
+        }
+        let labels: Vec<&str> = elements.iter().filter_map(|e| e.label.as_deref()).collect();
+        assert!(
+            labels
+                .iter()
+                .any(|l| l.contains("Create dependent child branch") && l.contains("mod+alt+h")),
+            "child branch button needs an accessible keyboard label: {labels:?}"
+        );
+        assert!(
+            labels.iter().any(|l| l.contains("Stack approval required")),
+            "approval bar must announce the confirmation gate"
         );
     }
 

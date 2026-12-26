@@ -204,6 +204,18 @@ Commands are grouped by category in registration order.
 | Next commit card in lane | `mod+alt+down` | `⌥⌘↓` | `Ctrl+Alt+↓` | `lane.next_card` |
 | Previous commit card in lane | `mod+alt+up` | `⌥⌘↑` | `Ctrl+Alt+↑` | `lane.previous_card` |
 
+## Stack
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Create dependent child branch | `mod+alt+h` | `⌥⌘H` | `Ctrl+Alt+H` | `stack.create_child` |
+| Restack active stack | `mod+shift+u` | `⇧⌘U` | `Ctrl+Shift+U` | `stack.restack_stack` |
+| Move branch up in stack | `mod+shift+up` | `⇧⌘↑` | `Ctrl+Shift+↑` | `stack.move_up` |
+| Move branch down in stack | `mod+shift+down` | `⇧⌘↓` | `Ctrl+Shift+↓` | `stack.move_down` |
+| Move branch to next stack | `mod+shift+right` | `⇧⌘→` | `Ctrl+Shift+→` | `stack.move_to_stack` |
+| Confirm pending stack operation | `mod+shift+enter` | `⇧⌘↩` | `Ctrl+Shift+Enter` | `stack.confirm` |
+| Cancel pending stack operation | `mod+shift+escape` | `⇧⌘⎋` | `Ctrl+Shift+Esc` | `stack.cancel` |
+
 ## Commit
 
 | Command | Settings chord | macOS | Linux / Windows | Command ID |
