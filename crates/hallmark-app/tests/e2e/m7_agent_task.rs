@@ -246,8 +246,8 @@ fn m7_agent_task_tab_provenance_annotations_checkpoints_and_compare() {
         "real VerifyRunner result missing: {verified_text}"
     );
     assert!(
-        verified_text.contains("git version"),
-        "real verify command output missing"
+        verified_text.contains("$ tests"),
+        "real verify command output missing: {verified_text}"
     );
 
     // Single-use approval granted via actionable badge, leaving main repo untouched.

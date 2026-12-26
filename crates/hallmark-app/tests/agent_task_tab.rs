@@ -34,6 +34,7 @@ fn sample_state() -> State {
         loaded: true,
         task_id: "task-x".to_owned(),
         agent: Some("claude".to_owned()),
+        worktree: None,
         permissions: vec![AgentPermissionData {
             repo: repo.as_str().to_owned(),
             grants: 1,
@@ -194,7 +195,7 @@ fn agent_task_headless_view_renders_metadata_and_no_chat_console() {
     assert!(
         !rt.elements()
             .iter()
-            .any(|element| element.role.as_deref() == Some("textbox"))
+            .any(|element| element.role == "textbox")
             && !tree.contains("chat-input"),
         "agent task tab must have no chat or prompt console"
     );
@@ -254,10 +255,12 @@ proptest! {
             protected_actions: Vec::new(),
         };
         let badge = agent_permission_badge(&data).expect("permission badge");
+        let expected_shape = if read_only { "[RO]" } else { "[P]" };
+        let has_permission_jump = matches!(badge.jump, Some(BadgeJump::AgentPermissions { .. }));
         prop_assert_eq!(badge.key, "agent_permissions");
-        prop_assert!(badge.text.starts_with(if read_only { "[RO]" } else { "[P]" }));
+        prop_assert!(badge.text.starts_with(expected_shape), "badge text {}", badge.text);
         prop_assert!(badge.label.contains("no auto push or merge"));
-        prop_assert!(matches!(badge.jump, Some(BadgeJump::AgentPermissions { .. })));
+        prop_assert!(has_permission_jump, "permission badge needs a jump target");
     }
 
     #[test]
@@ -279,11 +282,13 @@ proptest! {
                 prop_assert!(badge.text.starts_with("[A]"));
                 prop_assert_eq!(badge.key, "agent_approvals");
                 prop_assert!(badge.label.contains("no auto push or merge"));
-                prop_assert!(matches!(
+                let expected_id = data.first_approval_id.clone().unwrap_or_default();
+                let has_approval_jump = matches!(
                     badge.jump,
                     Some(BadgeJump::AgentApproval { ref approval_id, .. })
-                        if approval_id == &data.first_approval_id.clone().unwrap_or_default()
-                ));
+                        if approval_id == &expected_id
+                );
+                prop_assert!(has_approval_jump, "approval badge needs a jump target");
             }
         }
     }
