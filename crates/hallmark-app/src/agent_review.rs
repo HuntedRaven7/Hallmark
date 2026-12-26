@@ -566,6 +566,7 @@ pub fn decide_approval(s: &mut State, approval_id: &str, approve: bool) {
         s.agent_review.selected_approval = None;
     }
     s.agent_review.persist();
+    crate::agent_task_tab::refresh_approvals(s);
     crate::agent_task_tab::sync_badges(s);
     s.set_status(format!(
         "{} single-use approval {approval_id} for {tool}",

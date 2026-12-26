@@ -329,7 +329,24 @@ pub fn sync_badges(s: &mut State) {
 /// Re-syncs inline annotations and tab badges after approval or checkpoint changes.
 pub fn sync_view(s: &mut State) {
     agent_review::sync_view(s);
+    refresh_approvals(s);
     sync_badges(s);
+}
+
+/// Projects the current single-use approval state from [`crate::agent_review`].
+pub fn refresh_approvals(s: &mut State) {
+    let pending = s
+        .agent_review
+        .approvals
+        .iter()
+        .find(|item| item.status == "pending");
+    s.agent_task.approvals = AgentApprovalData {
+        pending: s.agent_review.pending_approvals().len(),
+        first_approval_id: pending.map(|item| item.approval_id.clone()),
+        first_tool: pending.map(|item| item.tool.clone()),
+        first_repo: pending.map(|item| item.repo.clone()),
+        first_digest: pending.map(|item| item.request_digest.clone()),
+    };
 }
 
 /// Loads per-repo permissions, approvals, isolated worktree and comparison pairs from `root`.
@@ -353,18 +370,8 @@ pub fn load_from_repo(s: &mut State, root: &Path) {
             });
         }
     }
-    let pending = s
-        .agent_review
-        .approvals
-        .iter()
-        .find(|item| item.status == "pending");
-    let approvals = AgentApprovalData {
-        pending: s.agent_review.pending_approvals().len(),
-        first_approval_id: pending.map(|item| item.approval_id.clone()),
-        first_tool: pending.map(|item| item.tool.clone()),
-        first_repo: pending.map(|item| item.repo.clone()),
-        first_digest: pending.map(|item| item.request_digest.clone()),
-    };
+    refresh_approvals(s);
+    let approvals = s.agent_task.approvals.clone();
     let provenance = s.agent_review.metadata.provenance.first();
     let task_id = provenance
         .and_then(|p| p.task_id.clone())
@@ -507,7 +514,11 @@ pub fn open_approvals(s: &mut State, tx: &mut Tx, approval_id: Option<&str>) {
     s.agent_review.panel_open = true;
     s.agent_review.selected_approval = approval_id.map(str::to_owned);
     sync_view(s);
-    tx.focus("agent-approvals", true);
+    if s.agent_review.pending_approvals().is_empty() {
+        tx.focus("agent-approvals", true);
+    } else {
+        tx.focus("agent-approval-grant-0", true);
+    }
     s.set_status(match approval_id {
         Some(id) => format!("Single-use approval {id}: Grant or Deny"),
         None => "Single-use approvals: Grant or Deny".to_owned(),
