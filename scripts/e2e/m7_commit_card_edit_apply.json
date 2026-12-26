@@ -23,7 +23,13 @@
   {"t": 0.80, "type": "key", "name": "Backspace"},
   {"t": 0.82, "type": "key", "name": "Backspace"},
   {"t": 0.84, "type": "key", "name": "Backspace"},
-  {"t": 0.92, "type": "type", "text": "feat: reworded from card", "every": 0.02},
-  {"t": 1.55, "type": "tap", "key": "commit-editor-submit"},
-  {"t": 1.80, "type": "tap", "key": "reorder-confirm"}
+  {"t": 0.86, "type": "key", "name": "Backspace"},
+  {"t": 0.88, "type": "key", "name": "Backspace"},
+  {"t": 0.90, "type": "key", "name": "Backspace"},
+  {"t": 0.92, "type": "key", "name": "Backspace"},
+  {"t": 0.94, "type": "key", "name": "Backspace"},
+  {"t": 0.96, "type": "key", "name": "Backspace"},
+  {"t": 1.04, "type": "type", "text": "feat: reworded from card", "every": 0.02},
+  {"t": 1.65, "type": "tap", "key": "commit-editor-submit"},
+  {"t": 1.90, "type": "tap", "key": "reorder-confirm"}
 ]

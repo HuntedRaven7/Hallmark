@@ -407,7 +407,7 @@ fn m7_commit_card_uncommit_split_reorder_and_edit_apply() {
         SCENARIO,
         "edit-apply",
         "m7_commit_card_edit_apply.json",
-        240,
+        260,
         5,
     );
     assert_snapshot(&edited, SCENARIO, "edit-apply");
