@@ -16,7 +16,7 @@ use hallmark_test::headless::{HeadlessApp, HeadlessRun, InputScript, assert_png_
 use hallmark_test::jj::{JjFixture, is_available};
 use serde_json::json;
 
-use crate::common::{PNG_HEIGHT, PNG_WIDTH, app, artifact_root, capture, skip_planned};
+use crate::common::{PNG_HEIGHT, PNG_WIDTH, app, capture, capture_inline, skip_planned};
 
 const SCENARIO: &str = "m7-operations-timeline";
 
@@ -28,16 +28,7 @@ fn assert_capture(run: &HeadlessRun) {
 }
 
 fn capture_script(builder: &HeadlessApp, name: &str, script: &InputScript) -> HeadlessRun {
-    let dir = artifact_root(SCENARIO).join(name);
-    fs::create_dir_all(&dir).expect("create capture dir");
-    let script_path = dir.join("script.json");
-    script.write(&script_path).expect("write input script");
-    let app = builder
-        .clone()
-        .script_file(&script_path)
-        .frames(60)
-        .every(5);
-    app.capture(&dir).expect("capture script run")
+    capture_inline(builder, SCENARIO, name, script, 60, 5)
 }
 
 fn find_row_key(run: &HeadlessRun, needle: &str) -> Option<String> {

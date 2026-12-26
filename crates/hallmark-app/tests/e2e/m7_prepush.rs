@@ -9,10 +9,12 @@
 use std::path::PathBuf;
 
 use hallmark_test::git::{GitFixture, GitRepo};
-use hallmark_test::headless::{HeadlessApp, InputScript, assert_png_size};
+use hallmark_test::headless::{HeadlessApp, InputScript};
 use serde_json::json;
 
-use crate::common::{PNG_HEIGHT, PNG_WIDTH, app};
+use crate::common::{app, assert_snapshot, capture, capture_inline};
+
+const SCENARIO: &str = "m7-prepush";
 
 struct Remote(PathBuf);
 
@@ -71,11 +73,8 @@ fn session_app(repo: &GitRepo) -> HeadlessApp {
         .arg("2")
 }
 
-fn assert_capture(run: &hallmark_test::headless::HeadlessRun) {
-    let tree = run.tree().expect("element tree");
-    tree.assert_no_warnings().expect("no layout warnings");
-    let png = run.png().expect("PNG");
-    assert_png_size(&png.path, PNG_WIDTH, PNG_HEIGHT).expect("Rune scale 2");
+fn assert_capture(run: &hallmark_test::headless::HeadlessRun, name: &str) {
+    assert_snapshot(run, SCENARIO, name);
 }
 
 fn key_press(t: f64, name: &str, cmd: bool, shift: bool, alt: bool) -> serde_json::Value {
@@ -99,16 +98,10 @@ fn m7_prepush_tab_badges_drawer_and_blocked_push() {
     assert_eq!(repo.ahead_behind().expect("ahead/behind"), (2, 0));
 
     let builder = session_app(&repo);
-    let root = std::env::temp_dir().join(format!(
-        "hallmark-m7-prepush-blocked-{}",
-        std::process::id()
-    ));
 
     // Risk flags and failed verification appear on the tab before the drawer is opened.
-    let initial = builder
-        .capture(&root.join("badges"))
-        .expect("badges capture");
-    assert_capture(&initial);
+    let initial = capture(&builder, SCENARIO, "badges");
+    assert_capture(&initial, "badges");
     let tree = initial.tree().expect("badges tree");
     tree.assert_key("session-tab-demo-00").expect("active tab");
     let risk = tree
@@ -125,10 +118,8 @@ fn m7_prepush_tab_badges_drawer_and_blocked_push() {
     // Opening the session's pre-push drawer reuses pre_push.rs views and blocks the push.
     let mut open = InputScript::new();
     open.step(key_press(0.10, "r", true, false, false));
-    let drawer = builder
-        .run_script(&open, &root.join("drawer"))
-        .expect("drawer capture");
-    assert_capture(&drawer);
+    let drawer = capture_inline(&builder, SCENARIO, "drawer", &open, 80, 5);
+    assert_capture(&drawer, "drawer");
     let tree = drawer.tree().expect("drawer tree");
     for key in [
         "pre-push-drawer",
@@ -167,10 +158,8 @@ fn m7_prepush_tab_badges_drawer_and_blocked_push() {
         .step(key_press(0.20, "x", false, false, true))
         .step(key_press(0.30, "m", false, false, true))
         .step(key_press(0.40, "p", true, true, false));
-    let after = builder
-        .run_script(&blocked, &root.join("blocked"))
-        .expect("blocked capture");
-    assert_capture(&after);
+    let after = capture_inline(&builder, SCENARIO, "blocked", &blocked, 80, 5);
+    assert_capture(&after, "blocked");
     after
         .tree()
         .expect("blocked tree")
@@ -198,10 +187,7 @@ fn m7_prepush_session_marks_and_two_step_confirm_push() {
     let outgoing = repo.head().expect("outgoing oid");
     assert_eq!(repo.ahead_behind().expect("ahead/behind"), (1, 0));
 
-    let root = std::env::temp_dir().join(format!(
-        "hallmark-m7-prepush-confirm-{}",
-        std::process::id()
-    ));
+    let builder = session_app(&repo);
 
     // Mark one hunk in tab 1, switch to tab 2 and back: the drawer and mark are session-scoped.
     let mut session_switch = InputScript::new();
@@ -210,10 +196,8 @@ fn m7_prepush_session_marks_and_two_step_confirm_push() {
         .step(key_press(0.20, "r", true, true, false))
         .step(key_press(0.30, "2", true, false, false))
         .step(key_press(0.40, "1", true, false, false));
-    let restored = session_app(&repo)
-        .run_script(&session_switch, &root.join("session-marks"))
-        .expect("session marks capture");
-    assert_capture(&restored);
+    let restored = capture_inline(&builder, SCENARIO, "session-marks", &session_switch, 80, 5);
+    assert_capture(&restored, "session-marks");
     let tree = restored.tree().expect("session marks tree");
     tree.assert_key("pre-push-drawer")
         .expect("drawer preserved for active session");
@@ -228,10 +212,8 @@ fn m7_prepush_session_marks_and_two_step_confirm_push() {
         .step(key_press(0.20, "x", false, false, true))
         .step(key_press(0.30, "v", true, true, false))
         .step(key_press(0.40, "p", true, true, false));
-    let warned = session_app(&repo)
-        .run_script(&confirmed, &root.join("warned"))
-        .expect("warned capture");
-    assert_capture(&warned);
+    let warned = capture_inline(&builder, SCENARIO, "warned", &confirmed, 80, 5);
+    assert_capture(&warned, "warned");
     warned
         .tree()
         .expect("warned tree")
@@ -246,10 +228,8 @@ fn m7_prepush_session_marks_and_two_step_confirm_push() {
 
     let mut twice = confirmed;
     twice.step(key_press(0.55, "p", true, true, false));
-    let pushed = session_app(&repo)
-        .run_script(&twice, &root.join("pushed"))
-        .expect("pushed capture");
-    assert_capture(&pushed);
+    let pushed = capture_inline(&builder, SCENARIO, "pushed", &twice, 80, 5);
+    assert_capture(&pushed, "pushed");
     assert_eq!(remote.head(), outgoing, "second press should push");
     pushed
         .tree()

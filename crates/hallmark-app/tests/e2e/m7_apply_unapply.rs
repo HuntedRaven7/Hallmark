@@ -11,7 +11,10 @@ use std::fs;
 use hallmark_test::git::{GitFixture, GitRepo};
 use hallmark_test::headless::{ElementTree, HeadlessApp, HeadlessRun, InputScript};
 
-use crate::common::{app, assert_snapshot, capture, capture_script, repo_app, tree_text};
+use crate::common::{
+    app, assert_snapshot, capture, capture_inline as common_capture_inline, capture_retry,
+    capture_script, repo_app, tree_text,
+};
 
 const SCENARIO: &str = "m7-apply-unapply";
 
@@ -23,17 +26,9 @@ fn demo_app(tabs: usize) -> HeadlessApp {
         .arg("lane-board")
 }
 
-/// Captures an inline script with standard PNG/tree assertions.
+/// Captures an inline script with standard PNG/tree assertions and Windows flake retry.
 fn capture_inline(builder: &HeadlessApp, name: &str, steps: InputScript) -> HeadlessRun {
-    let dir = crate::common::artifact_root(SCENARIO).join(name);
-    steps.write(&dir.join("script.json")).expect("write script");
-    let run = builder
-        .clone()
-        .script_file(dir.join("script.json"))
-        .frames(90)
-        .every(5)
-        .capture(&dir)
-        .unwrap_or_else(|e| panic!("capture {name}: {e}"));
+    let run = common_capture_inline(builder, SCENARIO, name, &steps, 90, 5);
     assert_snapshot(&run, SCENARIO, name);
     run
 }
@@ -328,9 +323,10 @@ fn m7_apply_unapply_preserves_exact_bytes_refuses_overlap_and_undoes() {
     let timeline_builder = repo_app(repo.path(), Some("operations"))
         .arg("--hallmark-tabs")
         .arg("2");
-    let timeline = timeline_builder
-        .capture(&crate::common::artifact_root(SCENARIO).join("repo-timeline-initial"))
-        .expect("timeline initial capture");
+    let timeline = capture_retry(SCENARIO, "repo-timeline-initial", || {
+        timeline_builder
+            .capture(&crate::common::artifact_root(SCENARIO).join("repo-timeline-initial"))
+    });
     let unapply_row = find_row_key(
         timeline.tree().expect("timeline tree"),
         "Undo: unapplied lane",
