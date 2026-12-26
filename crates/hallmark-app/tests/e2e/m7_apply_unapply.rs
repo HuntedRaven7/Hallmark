@@ -336,11 +336,6 @@ fn m7_apply_unapply_preserves_exact_bytes_refuses_overlap_and_undoes() {
         "Undo: unapplied lane",
     )
     .expect("unapply timeline row");
-    let apply_row = find_row_key(
-        timeline.tree().expect("timeline tree"),
-        "Undo: applied lane",
-    )
-    .expect("apply timeline row");
     let mut undo_unapply = InputScript::new();
     undo_unapply
         .tap(0.10, &unapply_row)
@@ -356,9 +351,14 @@ fn m7_apply_unapply_preserves_exact_bytes_refuses_overlap_and_undoes() {
         "timeline undo of unapply restores exact applied bytes"
     );
 
+    let apply_row_after = find_row_key(
+        undo_unapply_run.tree().expect("undo unapply tree"),
+        "Undo: applied lane",
+    )
+    .expect("apply timeline row after first undo");
     let mut undo_apply = InputScript::new();
     undo_apply
-        .tap(0.10, &apply_row)
+        .tap(0.10, &apply_row_after)
         .tap(0.35, "timeline-revert-button");
     let undo_apply_run = capture_inline(&timeline_builder, "repo-timeline-undo-apply", undo_apply);
     assert_eq!(
