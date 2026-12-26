@@ -788,14 +788,15 @@ pub fn agent_approval_badge(data: &AgentApprovalData) -> Option<TabBadge> {
         return None;
     }
     let cue = agent_approval_cue();
-    let jump = data.first_approval_id.as_ref().map(|approval_id| {
-        BadgeJump::AgentApproval {
+    let jump = data
+        .first_approval_id
+        .as_ref()
+        .map(|approval_id| BadgeJump::AgentApproval {
             approval_id: approval_id.clone(),
             tool: data.first_tool.clone().unwrap_or_default(),
             repo: data.first_repo.clone().unwrap_or_default(),
             digest: data.first_digest.clone().unwrap_or_default(),
-        }
-    });
+        });
     Some(TabBadge {
         key: "agent_approvals",
         text: format!("{}{}", cue.shape, data.pending),

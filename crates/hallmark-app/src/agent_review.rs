@@ -11,7 +11,6 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
-use hallmark_agent::checkpoints::CheckpointLedger;
 use hallmark_review::annotations::{
     AgentReviewMetadata, ChangeGroup, DiffSide as FindingDiffSide, Finding, FindingLocation,
     FindingVerification, GroupBy,
@@ -595,7 +594,7 @@ pub fn refresh_checkpoints(s: &mut State) {
                     continue;
                 }
                 if let Ok(text) = std::fs::read_to_string(&path)
-                    && let Ok(ledger) = serde_json::from_str::<CheckpointLedger>(&text)
+                    && let Ok(ledger) = serde_json::from_str::<AgentCheckpointLedger>(&text)
                 {
                     let active = ledger.active_checkpoint;
                     for (index, cp) in ledger.checkpoints.iter().enumerate() {
@@ -620,6 +619,28 @@ pub fn refresh_checkpoints(s: &mut State) {
     }
     checkpoints.sort_by(|a, b| (&a.task_id, &a.agent, a.step).cmp(&(&b.task_id, &b.agent, b.step)));
     s.agent_review.checkpoints = checkpoints;
+}
+
+/// Subset of `hallmark_agent::checkpoints::CheckpointLedger` written to
+/// `<git-dir>/hallmark-agent/<task>-<agent>.json`. Unknown fields are ignored so ledgers
+/// written by newer agent builds still load.
+#[derive(Clone, Debug, Deserialize)]
+struct AgentCheckpointLedger {
+    task_id: String,
+    agent: String,
+    root: PathBuf,
+    active_checkpoint: usize,
+    checkpoints: Vec<AgentCheckpoint>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct AgentCheckpoint {
+    id: String,
+    step: usize,
+    label: String,
+    commit: String,
+    #[serde(default)]
+    verification: Option<FindingVerification>,
 }
 
 /// One-click rollback of an isolated agent worktree to any checkpoint.

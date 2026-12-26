@@ -8,16 +8,13 @@
 
 use std::path::Path;
 
-use hallmark_agent::checkpoints::AgentWorktree;
-use hallmark_agent::permissions::{PermissionConfig, RepoRules};
-use hallmark_agent::schema::Permission;
-use hallmark_core::RepoId;
+use hallmark_app::agent_task_tab::{PermissionPolicy, RepoPermissionRules, create_agent_worktree};
 use hallmark_review::annotations::{
     AgentReviewMetadata, ExecutedCommand, Finding, FindingLocation, FindingStore, IntentRecord,
     Provenance, SuggestedPatch,
 };
 use hallmark_review::risk::Severity;
-use hallmark_review::verify::{VerificationStatus, VerifyConfig, VerifyCommand};
+use hallmark_review::verify::{VerificationStatus, VerifyCommand, VerifyConfig};
 use hallmark_test::git::{GitFixture, GitRepo};
 use serde_json::json;
 
@@ -27,8 +24,11 @@ fn write_json(path: &Path, value: &serde_json::Value) {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).expect("create .hallmark");
     }
-    std::fs::write(path, serde_json::to_string_pretty(value).expect("serialize"))
-        .expect("write fixture");
+    std::fs::write(
+        path,
+        serde_json::to_string_pretty(value).expect("serialize"),
+    )
+    .expect("write fixture");
 }
 
 fn setup(repo: &GitRepo) -> String {
@@ -48,11 +48,7 @@ fn setup(repo: &GitRepo) -> String {
     write_json(
         &repo.path().join(".hallmark/verify.json"),
         &serde_json::to_value(VerifyConfig {
-            commands: vec![VerifyCommand::new(
-                "tests",
-                "git",
-                ["--version"],
-            )],
+            commands: vec![VerifyCommand::new("tests", "git", ["--version"])],
             stop_on_failure: true,
         })
         .expect("verify config json"),
@@ -65,7 +61,11 @@ fn setup(repo: &GitRepo) -> String {
                     "finding-131",
                     "claude",
                     Severity::High,
-                    FindingLocation::new("src/lib.rs", hallmark_review::annotations::DiffSide::New, 1),
+                    FindingLocation::new(
+                        "src/lib.rs",
+                        hallmark_review::annotations::DiffSide::New,
+                        1,
+                    ),
                     "check whitespace-only input",
                     "*",
                 )
@@ -90,14 +90,19 @@ fn setup(repo: &GitRepo) -> String {
             ..Provenance::default()
         }],
         intents: vec![
-            IntentRecord::new("intent-131", "Harden input parsing", "claude", ["src/lib.rs"])
-                .with_verification(hallmark_review::annotations::FindingVerification {
-                    status: VerificationStatus::Failed,
-                    exit_code: Some(1),
-                    output: "agent claimed failed\n".to_owned(),
-                    verification_id: "agent-claim".to_owned(),
-                    stale: false,
-                }),
+            IntentRecord::new(
+                "intent-131",
+                "Harden input parsing",
+                "claude",
+                ["src/lib.rs"],
+            )
+            .with_verification(hallmark_review::annotations::FindingVerification {
+                status: VerificationStatus::Failed,
+                exit_code: Some(1),
+                output: "agent claimed failed\n".to_owned(),
+                verification_id: "agent-claim".to_owned(),
+                stale: false,
+            }),
         ],
     };
     write_json(
@@ -115,10 +120,10 @@ fn setup(repo: &GitRepo) -> String {
             "status": "pending"
         }]),
     );
-    let mut rules = RepoRules::read_only();
-    rules.grants.insert(Permission::Comment);
-    let permissions = PermissionConfig {
-        repos: [(RepoId(repo_key.clone()), rules)].into_iter().collect(),
+    let mut rules = RepoPermissionRules::read_only();
+    rules.grants.insert("comment".to_owned());
+    let permissions = PermissionPolicy {
+        repos: [(repo_key.clone(), rules)].into_iter().collect(),
     };
     write_json(
         &repo.path().join(".hallmark/permissions.json"),
@@ -130,18 +135,15 @@ fn setup(repo: &GitRepo) -> String {
         .expect("commit fixtures");
 
     // Two isolated worktrees for the same task, each with its own checkpoint ledger.
-    let mut claude = AgentWorktree::create(repo.path(), "task-131", "claude", None)
-        .expect("claude isolated worktree");
-    claude.checkpoint("claude step 1").expect("claude checkpoint");
-    let mut codex = AgentWorktree::create(repo.path(), "task-131", "codex", None)
-        .expect("codex isolated worktree");
-    codex.checkpoint("codex step 1").expect("codex checkpoint");
+    create_agent_worktree(repo.path(), "task-131", "claude").expect("claude isolated worktree");
+    create_agent_worktree(repo.path(), "task-131", "codex").expect("codex isolated worktree");
 
     repo_key
 }
 
 fn task_app(repo: &GitRepo, view: &str) -> hallmark_test::headless::HeadlessApp {
-    app().env("HALLMARK_REPO", repo.path())
+    app()
+        .env("HALLMARK_REPO", repo.path())
         .env("HALLMARK_VIEW", view)
         .arg("--hallmark-agent-task")
         .arg("task-131")
@@ -212,7 +214,10 @@ fn m7_agent_task_tab_provenance_annotations_checkpoints_and_compare() {
         "[A]1",
         "no auto push or merge",
     ] {
-        assert!(text.contains(expected), "missing {expected:?} in agent task tab");
+        assert!(
+            text.contains(expected),
+            "missing {expected:?} in agent task tab"
+        );
     }
     assert!(
         !tree.elements.iter().any(|element| {

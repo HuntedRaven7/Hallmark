@@ -1135,7 +1135,11 @@ pub fn state_from_args() -> State {
                     .ok();
             }
             other if other.starts_with("--hallmark-agent-task=") => {
-                agent_task = Some(other.trim_start_matches("--hallmark-agent-task=").to_owned());
+                agent_task = Some(
+                    other
+                        .trim_start_matches("--hallmark-agent-task=")
+                        .to_owned(),
+                );
             }
             _ => {}
         }

@@ -8,8 +8,7 @@ use hallmark_app::agent_review::{
 };
 use hallmark_app::agent_task_tab::{self, AgentTaskState};
 use hallmark_app::badge_cues::{
-    AgentApprovalData, AgentPermissionData, BadgeJump, agent_approval_badge,
-    agent_permission_badge,
+    AgentApprovalData, AgentPermissionData, BadgeJump, agent_approval_badge, agent_permission_badge,
 };
 use hallmark_app::diff_view::{AnnotationKind, DiffSide, LineAnchor};
 use hallmark_app::session::{Session, SessionId};
@@ -105,7 +104,10 @@ fn actionable_tab_badges_open_the_agent_task_tab() {
     assert_eq!(approval.text, "[A]1");
     tabs::jump_to_badge(&mut s, &mut tx, &id, approval);
     assert_eq!(s.view, ViewId::AgentTask);
-    assert_eq!(s.agent_review.selected_approval.as_deref(), Some("approval-x"));
+    assert_eq!(
+        s.agent_review.selected_approval.as_deref(),
+        Some("approval-x")
+    );
     assert!(s.status.contains("Single-use approval approval-x"));
 
     // Lane badges share the same actionable jump targets.
@@ -113,7 +115,10 @@ fn actionable_tab_badges_open_the_agent_task_tab() {
     assert_eq!(lane.len(), 2);
     agent_task_tab::activate_badge(&mut s, &mut tx, &lane[1]);
     assert_eq!(s.view, ViewId::AgentTask);
-    assert_eq!(s.agent_review.selected_approval.as_deref(), Some("approval-x"));
+    assert_eq!(
+        s.agent_review.selected_approval.as_deref(),
+        Some("approval-x")
+    );
 }
 
 #[test]
@@ -138,7 +143,12 @@ fn agent_task_headless_view_renders_metadata_and_no_chat_console() {
             plan: vec!["inspect".to_owned()],
             ..Provenance::default()
         }],
-        intents: vec![IntentRecord::new("i-x", "Harden parser", "claude", ["src/lib.rs"])],
+        intents: vec![IntentRecord::new(
+            "i-x",
+            "Harden parser",
+            "claude",
+            ["src/lib.rs"],
+        )],
     };
     let cp = |id: &str, agent: &str, step: usize| CheckpointSummary {
         id: id.to_owned(),
@@ -203,7 +213,11 @@ fn view_id_labels_are_unique_and_cover_the_agent_task_tab() {
     ];
     let mut labels = std::collections::BTreeSet::new();
     for view in views {
-        assert!(labels.insert(view.label()), "duplicate label: {}", view.label());
+        assert!(
+            labels.insert(view.label()),
+            "duplicate label: {}",
+            view.label()
+        );
     }
     let mut registry =
         hallmark_app::command::CommandRegistry::new(shell::default_commands()).expect("commands");

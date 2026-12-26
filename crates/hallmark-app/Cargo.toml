@@ -25,7 +25,6 @@ release-tooling = ["rune/tooling"]
 
 [dependencies]
 gix.workspace = true
-hallmark-agent.workspace = true
 hallmark-core.workspace = true
 hallmark-forge.workspace = true
 hallmark-git.workspace = true
