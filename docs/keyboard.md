@@ -163,6 +163,8 @@ Commands are grouped by category in registration order.
 | Confirm applying suggested change | `alt+c` | `⌥C` | `Alt+C` | `agent.confirm_suggestion` |
 | Re-run verification for agent findings | `alt+t` | `⌥T` | `Alt+T` | `agent.run_verify` |
 | Approve selected permission request | `alt+q` | `⌥Q` | `Alt+Q` | `agent.approve` |
+| Open agent task tab | `mod+alt+w` | `⌥⌘W` | `Ctrl+Alt+W` | `agent.open_task_tab` |
+| Create isolated agent worktree | `mod+alt+shift+a` | `⌥⇧⌘A` | `Ctrl+Alt+Shift+A` | `agent.create_worktree` |
 
 ## Session
 

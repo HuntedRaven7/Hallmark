@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::State;
 use crate::badge_cues::{
-    AgentFindingsData, BadgeJump, CiBadgeData, ReviewBadgeData, SinceLastReviewData, ci_badge,
+    AgentApprovalData, AgentFindingsData, AgentPermissionData, BadgeJump, CiBadgeData,
+    ReviewBadgeData, SinceLastReviewData, agent_approval_badge, agent_permission_badge, ci_badge,
     findings_badge, review_badges, since_last_review_badge,
 };
 pub use crate::badge_cues::{BadgeTone, TabBadge};
@@ -181,6 +182,10 @@ pub struct TabState {
     pub since_last_review: Option<SinceLastReviewData>,
     /// Open agent findings projected from `AgentReviewState`.
     pub agent_findings: Option<AgentFindingsData>,
+    /// Per-repo agent permission policy projected from `permissions.json` (#131).
+    pub agent_permissions: Option<AgentPermissionData>,
+    /// Pending single-use agent approvals projected from `agent-approvals.json` (#131).
+    pub agent_approvals: Option<AgentApprovalData>,
 }
 
 /// Live UI state of the tab strip.
@@ -320,6 +325,18 @@ pub fn badge_summary(session: &Session, state: &TabState) -> TabBadges {
         && let Some(badge) = findings_badge(findings)
     {
         badges.push(badge);
+    }
+    if session.kind == SessionKind::WorktreeTask {
+        if let Some(permissions) = &state.agent_permissions
+            && let Some(badge) = agent_permission_badge(permissions)
+        {
+            badges.push(badge);
+        }
+        if let Some(approvals) = &state.agent_approvals
+            && let Some(badge) = agent_approval_badge(approvals)
+        {
+            badges.push(badge);
+        }
     }
     if let Some(since) = &state.since_last_review
         && let Some(badge) = since_last_review_badge(since)
@@ -563,6 +580,21 @@ pub fn jump_to_badge(s: &mut State, tx: &mut Tx, session_id: &SessionId, badge: 
                 to.chars().take(7).collect::<String>()
             ));
         }
+        BadgeJump::AgentApproval {
+            approval_id,
+            tool,
+            repo,
+            digest,
+        } => {
+            crate::agent_task_tab::open_approvals(s, tx, Some(approval_id));
+            s.set_status(format!(
+                "Single-use approval {approval_id} for {tool} on {repo} (digest {}) — Grant or Deny",
+                digest.chars().take(12).collect::<String>()
+            ));
+        }
+        BadgeJump::AgentPermissions { repo } => {
+            crate::agent_task_tab::open_permissions(s, tx, Some(repo));
+        }
     }
 }
 
@@ -573,7 +605,10 @@ fn select_diff_location(
     hunk_index: usize,
     line: Option<u64>,
 ) -> bool {
-    if !matches!(s.view, ViewId::Changes | ViewId::Review | ViewId::Focus) {
+    if !matches!(
+        s.view,
+        ViewId::Changes | ViewId::Review | ViewId::Focus | ViewId::AgentTask
+    ) {
         s.view = ViewId::Changes;
     }
     if s.view == ViewId::Focus {
@@ -624,6 +659,7 @@ fn view_label(view: ViewId) -> &'static str {
         ViewId::Keymap => "keymap",
         ViewId::Focus => "focus",
         ViewId::PullRequest => "pr_review",
+        ViewId::AgentTask => "agent_task",
     }
 }
 
@@ -636,6 +672,7 @@ fn view_from_label(label: &str) -> Option<ViewId> {
         "keymap" => Some(ViewId::Keymap),
         "focus" => Some(ViewId::Focus),
         "pr_review" => Some(ViewId::PullRequest),
+        "agent_task" => Some(ViewId::AgentTask),
         _ => None,
     }
 }
@@ -648,6 +685,9 @@ pub fn sync_badges(s: &mut State) {
     let Some(id) = s.sessions.active_id().cloned() else {
         return;
     };
+    if s.agent_task.loaded {
+        crate::agent_task_tab::sync_badges(s);
+    }
     let tab = s.tabs.state_mut(&id);
     tab.risk_flags = s.pre_push.risk_report.active().count();
     tab.verify_badge = VerifyBadge::from_review(&s.pre_push);
@@ -694,7 +734,19 @@ pub fn load_active(s: &mut State, tx: &mut Tx) {
         crate::changes::ChangeSection::Unstaged
     };
     s.pre_push = s.pre_push_by_session.get(&id).cloned().unwrap_or_default();
-    s.view = view_from_label(&state.view).unwrap_or(ViewId::Changes);
+    let is_agent_task = s
+        .sessions
+        .active()
+        .is_some_and(|session| session.kind == SessionKind::WorktreeTask);
+    s.view = view_from_label(&state.view).unwrap_or(if is_agent_task {
+        ViewId::AgentTask
+    } else {
+        ViewId::Changes
+    });
+    if s.view == ViewId::AgentTask {
+        s.agent_review.panel_open = true;
+        crate::agent_task_tab::sync_badges(s);
+    }
     if s.view == ViewId::Review || s.pre_push.drawer_open {
         crate::pre_push::sync_view(s);
     } else {
@@ -1196,6 +1248,24 @@ pub fn seed_demo_sessions(s: &mut State, count: usize) {
             first_path: Some("src/tabs.rs".to_owned()),
             first_hunk: 0,
             first_line: Some(42),
+        });
+        state.agent_approvals = Some(AgentApprovalData {
+            pending: 1,
+            first_approval_id: Some("approval-1".to_owned()),
+            first_tool: Some("hallmark.comment".to_owned()),
+            first_repo: Some("workspace".to_owned()),
+            first_digest: Some("deadbeef".to_owned()),
+        });
+    }
+    if let Some(agent) = s.sessions.find(&SessionId::new("demo-09")) {
+        let state = s.tabs.state_mut(&agent.id);
+        state.agent_permissions = Some(AgentPermissionData {
+            repo: "workspace".to_owned(),
+            grants: 2,
+            grant_names: vec!["comment".to_owned(), "suggest_change".to_owned()],
+            read_only: false,
+            require_approval: true,
+            protected_actions: Vec::new(),
         });
     }
     let _ = s.sessions.switch(&SessionId::new("demo-00"));

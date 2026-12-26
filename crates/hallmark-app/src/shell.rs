@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hallmark_core::{Remote, Repo, RepoId};
+use hallmark_core::{RefName, Remote, Repo, RepoId, Worktree, WorktreeId, WorktreeStatus};
 use hallmark_git::{GitBackend, PullStrategy, Sync, process::block_on};
 use rune::tok::{space, type_};
 use rune::{
@@ -22,7 +22,9 @@ use crate::lane_board;
 use crate::operations_timeline;
 use crate::stacked_lanes;
 use crate::theme::{self, PaintTokens};
-use crate::{diff_view, history, huge_diff, jj_view, pre_push, reorder, tabs, worktree_dashboard};
+use crate::{
+    diff_view, history, huge_diff, jj_view, pre_push, reorder, session, tabs, worktree_dashboard,
+};
 
 /// Height of the client-drawn headerbar band, matching Rune's caption controls (#139).
 pub const HEADERBAR_HEIGHT: f32 = 44.0;
@@ -39,6 +41,8 @@ pub enum ViewId {
     Focus,
     /// Worktree-backed PR review session tab (#130).
     PullRequest,
+    /// Agent task session tab: provenance, inline findings, checkpoints and approvals (#131).
+    AgentTask,
 }
 
 impl ViewId {
@@ -51,6 +55,7 @@ impl ViewId {
             Self::Keymap => "Keybindings",
             Self::Focus => "Focus",
             Self::PullRequest => "PR review",
+            Self::AgentTask => "Agent task",
         }
     }
 }
@@ -503,6 +508,7 @@ pub fn default_commands() -> Vec<Command> {
     commands.extend(reorder::commands());
     commands.extend(worktree_dashboard::commands());
     commands.extend(agent_review::commands());
+    commands.extend(crate::agent_task_tab::commands());
     commands.extend(tabs::commands());
     commands.extend(crate::pr_review::commands());
     commands.extend(lane_board::commands());
@@ -536,8 +542,9 @@ pub fn set_view(s: &mut State, tx: &mut Tx, view: ViewId) {
         ViewId::Keymap => {}
         ViewId::Focus => crate::focus_pane::sync_view(s),
         ViewId::PullRequest => {}
+        ViewId::AgentTask => crate::agent_task_tab::sync_view(s),
     }
-    if view != ViewId::Focus {
+    if view != ViewId::Focus && view != ViewId::AgentTask {
         agent_review::sync_view(s);
     }
     s.status = format!("View: {}", view.label());
@@ -1102,6 +1109,7 @@ pub fn state_from_args() -> State {
     let mut tab_count = std::env::var("HALLMARK_TABS")
         .ok()
         .and_then(|value| value.parse::<usize>().ok());
+    let mut agent_task = std::env::var("HALLMARK_AGENT_TASK").ok();
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -1129,6 +1137,12 @@ pub fn state_from_args() -> State {
                     i += 1;
                 }
             }
+            "--hallmark-agent-task" => {
+                if let Some(value) = args.get(i + 1) {
+                    agent_task = Some(value.clone());
+                    i += 1;
+                }
+            }
             other if other.starts_with("--hallmark-repo=") => {
                 repo = Some(other.trim_start_matches("--hallmark-repo=").to_owned());
             }
@@ -1146,6 +1160,13 @@ pub fn state_from_args() -> State {
                     .trim_start_matches("--hallmark-tabs=")
                     .parse::<usize>()
                     .ok();
+            }
+            other if other.starts_with("--hallmark-agent-task=") => {
+                agent_task = Some(
+                    other
+                        .trim_start_matches("--hallmark-agent-task=")
+                        .to_owned(),
+                );
             }
             _ => {}
         }
@@ -1184,6 +1205,44 @@ pub fn state_from_args() -> State {
         stacked_lanes::seed_stack_session(&mut state);
     }
     tabs::sync_badges(&mut state);
+    if let Some(task) = agent_task
+        && let Some(root) = state.agent_review.repo_root.clone()
+    {
+        let who = state
+            .agent_task
+            .agent
+            .clone()
+            .unwrap_or_else(|| "agent".to_owned());
+        if let Ok(path) =
+            crate::agent_task_tab::create_isolated_worktree(&mut state, &root, &task, &who)
+        {
+            let repo = state
+                .repo_id
+                .clone()
+                .unwrap_or_else(|| RepoId::new("workspace"));
+            let worktree = Worktree {
+                id: WorktreeId::new(format!("agent-{task}-{who}")),
+                path: path.to_string_lossy().into_owned(),
+                head: Some(RefName::new(format!("hallmark/agent/{task}/{who}"))),
+                working_copy: None,
+                status: WorktreeStatus::Active,
+                is_main: false,
+            };
+            let session = session::Session::from_agent_task(
+                repo,
+                &task,
+                &who,
+                Some(&worktree),
+                session::unix_now(),
+            );
+            let mut tx = Tx::default();
+            if let Err(err) = tabs::open_session(&mut state, &mut tx, session) {
+                state.set_status(err.to_string());
+            }
+        }
+        state.view = ViewId::AgentTask;
+        state.agent_review.panel_open = true;
+    }
     if let Some(view_name) = view.as_deref() {
         state.view = match view_name {
             "review" => ViewId::Review,
@@ -1192,6 +1251,10 @@ pub fn state_from_args() -> State {
             "keymap" => ViewId::Keymap,
             "focus" => ViewId::Focus,
             "pr_review" | "pr-review" => ViewId::PullRequest,
+            "agent_task" | "agent-task" => {
+                state.agent_review.panel_open = true;
+                ViewId::AgentTask
+            }
             "agent" => {
                 state.agent_review.panel_open = true;
                 ViewId::Changes
@@ -1228,7 +1291,11 @@ pub fn state_from_args() -> State {
     } else if state.view != ViewId::PullRequest {
         changes::sync_view(&mut state);
     }
-    agent_review::sync_view(&mut state);
+    if state.view == ViewId::AgentTask {
+        crate::agent_task_tab::sync_view(&mut state);
+    } else {
+        agent_review::sync_view(&mut state);
+    }
     state
 }
 
@@ -1753,6 +1820,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             ViewId::Worktrees => worktree_dashboard::view(s, cx),
             ViewId::Focus => crate::focus_pane::view(s, cx),
             ViewId::PullRequest => crate::pr_review::view(s, cx),
+            ViewId::AgentTask => crate::agent_task_tab::view(s, cx),
         },
     };
 

@@ -912,12 +912,14 @@ fn view_name(view: ViewId) -> &'static str {
         ViewId::Keymap => "keymap",
         ViewId::Focus => "focus",
         ViewId::PullRequest => "pr_review",
+        ViewId::AgentTask => "agent_task",
     }
 }
 
 fn parse_view(name: &str) -> ViewId {
     match name {
         "pr_review" => ViewId::PullRequest,
+        "agent_task" => ViewId::AgentTask,
         "focus" => ViewId::Focus,
         "review" => ViewId::Review,
         "history" => ViewId::History,
