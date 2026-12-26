@@ -425,7 +425,13 @@ impl State {
     /// Queues a PR review action off-thread, or executes it synchronously in headless E2E mode.
     pub fn dispatch_pr_review(&mut self, action: pr_review::PrReviewAction) {
         if self.headless {
-            let event = block_on(pr_review::perform(action));
+            // Forge HTTP clients need a Tokio reactor for timeouts; headless E2E runs
+            // synchronously on the UI thread with a short-lived current-thread runtime.
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("headless Tokio runtime");
+            let event = rt.block_on(pr_review::perform(action));
             pr_review::handle_event(self, event);
             return;
         }

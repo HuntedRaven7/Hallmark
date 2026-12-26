@@ -3331,10 +3331,14 @@ mod tests {
             "pr-review-cleanup",
             "pr-review-since-summary",
             "pr-review-body-text",
-            "pr-review-timeline-0",
+            "pr-review-row-0",
         ] {
             assert!(tree.contains(key), "missing {key} in {tree}");
         }
+        assert!(
+            tree.contains("Approved by alice"),
+            "timeline missing: {tree}"
+        );
         assert!(
             rt.accessibility_json()["warnings"]
                 .as_array()
@@ -3342,17 +3346,20 @@ mod tests {
             "layout warnings: {tree}"
         );
 
-        for (section, key) in [
-            (PrSection::Files, "pr-review-file-0"),
-            (PrSection::Ci, "pr-review-check-0"),
-            (PrSection::Threads, "pr-review-thread-0"),
-            (PrSection::Since, "pr-review-since-event-0"),
+        for (section, expected) in [
+            (PrSection::Files, "Inspect src/cache.rs"),
+            (PrSection::Ci, "unit (Linux)"),
+            (PrSection::Threads, "Please guard the header"),
+            (PrSection::Since, "commit head7 Fix ETag"),
             (PrSection::Compare, "pr-review-compare-lane-0"),
         ] {
             rt.state.pr_review.section = section;
             rt.frame(1.0 / 60.0);
             let tree = rt.accessibility_json().to_string();
-            assert!(tree.contains(key), "missing {key} in {section:?}: {tree}");
+            assert!(
+                tree.contains(expected),
+                "missing {expected} in {section:?}: {tree}"
+            );
             assert!(
                 rt.accessibility_json()["warnings"]
                     .as_array()
