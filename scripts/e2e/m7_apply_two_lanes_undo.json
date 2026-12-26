@@ -1,0 +1,8 @@
+[
+  {"t": 0.10, "type": "tap", "key": "lane-apply-0"},
+  {"t": 0.30, "type": "key", "name": "Enter"},
+  {"t": 0.55, "type": "tap", "key": "lane-apply-1"},
+  {"t": 0.75, "type": "key", "name": "Enter"},
+  {"t": 1.00, "type": "key", "name": "t", "cmd": true, "alt": true},
+  {"t": 1.30, "type": "tap", "key": "timeline-revert-button"}
+]

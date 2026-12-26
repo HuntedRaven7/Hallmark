@@ -34,6 +34,22 @@ pub enum DiscardApproval {
 pub enum UndoKind {
     DiscardFile,
     DiscardAll,
+    /// Exact working-tree and index state saved before applying a lane (#124).
+    LaneApply,
+    /// Exact working-tree and index state saved before unapplying a lane (#124).
+    LaneUnapply,
+}
+
+impl UndoKind {
+    /// Plain-language verb for a snapshot's origin.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::DiscardFile | Self::DiscardAll => "discarding",
+            Self::LaneApply => "applying a lane",
+            Self::LaneUnapply => "unapplying a lane",
+        }
+    }
 }
 
 /// One saved working-tree file in an undo snapshot.
@@ -136,6 +152,45 @@ impl Staging {
             .submit(CommandSpec::git(["add", "-A"], repo_root)?)?
             .await?;
         Ok(())
+    }
+
+    /// Snapshot the exact index and working-tree bytes of `affected` before an operation.
+    ///
+    /// `description` overrides the default discard wording for lane apply/unapply (#124).
+    pub async fn snapshot_paths(
+        &self,
+        repo_id: &RepoId,
+        repo_root: &Path,
+        git_dir: &Path,
+        kind: UndoKind,
+        description: Option<String>,
+        affected: &[String],
+    ) -> Result<UndoSnapshot> {
+        let root = repo_root.to_path_buf();
+        let dir = git_dir.to_path_buf();
+        let id = repo_id.clone();
+        let affected = affected.to_vec();
+        self.pool
+            .submit_fn(move || write_snapshot(&id, &root, &dir, kind, description, &affected))?
+            .await
+    }
+
+    /// Restore a saved snapshot's exact bytes without consuming its timeline entry.
+    ///
+    /// Used to roll back a failed lane operation or to reverse the apply state when
+    /// unapplying a lane while keeping the apply entry undoable in the Operations Timeline.
+    pub async fn restore_exact(
+        &self,
+        repo_root: &Path,
+        git_dir: &Path,
+        snapshot: &UndoSnapshot,
+    ) -> Result<UndoSnapshot> {
+        let root = repo_root.to_path_buf();
+        let dir = git_dir.to_path_buf();
+        let snapshot = snapshot.clone();
+        self.pool
+            .submit_fn(move || restore_snapshot(&root, &dir, &snapshot, false))?
+            .await
     }
 
     /// Discard all staged and unstaged changes to one file, creating an undo snapshot first.
@@ -264,7 +319,7 @@ impl Staging {
         let dir = git_dir.to_path_buf();
         let snapshot = target.clone();
         self.pool
-            .submit_fn(move || restore_snapshot(&root, &dir, &snapshot))?
+            .submit_fn(move || restore_snapshot(&root, &dir, &snapshot, true))?
             .await
     }
 
@@ -276,13 +331,7 @@ impl Staging {
         kind: UndoKind,
         affected: &[String],
     ) -> Result<UndoSnapshot> {
-        let root = repo_root.to_path_buf();
-        let dir = git_dir.to_path_buf();
-        let id = repo_id.clone();
-        let kind_copy = kind;
-        let affected_copy = affected.to_vec();
-        self.pool
-            .submit_fn(move || write_snapshot(&id, &root, &dir, kind_copy, &affected_copy))?
+        self.snapshot_paths(repo_id, repo_root, git_dir, kind, None, affected)
             .await
     }
 }
@@ -304,6 +353,7 @@ fn write_snapshot(
     repo_root: &Path,
     git_dir: &Path,
     kind: UndoKind,
+    description: Option<String>,
     affected: &[String],
 ) -> Result<UndoSnapshot> {
     let timestamp = now_unix();
@@ -353,11 +403,13 @@ fn write_snapshot(
         });
     }
 
-    let description = if affected.len() == 1 {
-        format!("Discard changes to {}", affected[0])
-    } else {
-        format!("Discard changes to {} files", affected.len())
-    };
+    let description = description.unwrap_or_else(|| {
+        if affected.len() == 1 {
+            format!("Discard changes to {}", affected[0])
+        } else {
+            format!("Discard changes to {} files", affected.len())
+        }
+    });
     let snapshot = UndoSnapshot {
         id,
         repo: repo_id.clone(),
@@ -380,6 +432,7 @@ fn restore_snapshot(
     repo_root: &Path,
     git_dir: &Path,
     snapshot: &UndoSnapshot,
+    consume: bool,
 ) -> Result<UndoSnapshot> {
     let snap = snapshot_dir(git_dir, &snapshot.id);
     if !snap.join("meta.json").is_file() {
@@ -407,8 +460,10 @@ fn restore_snapshot(
         }
     }
     let mut updated = snapshot.clone();
-    updated.consumed = true;
-    fs::write(snap.join("meta.json"), serde_json::to_vec_pretty(&updated)?)?;
+    if consume {
+        updated.consumed = true;
+        fs::write(snap.join("meta.json"), serde_json::to_vec_pretty(&updated)?)?;
+    }
     Ok(updated)
 }
 

@@ -7,7 +7,7 @@
 //! rows are virtualized per `docs/adr/0001-rune-platform.md`.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -35,7 +35,9 @@ use crate::State;
 use crate::assignment::{self, AssignmentBackend, AssignmentRecord, working_tree_bytes};
 use crate::command::Command;
 use crate::diff_view::{self, DiffViewerState, LineAnchor};
+use crate::lane_apply::{self, AppliedLane, perform_action};
 use crate::lane_board::AssignmentGranularity;
+use crate::operations_timeline::SessionMetadataSnapshot;
 use crate::pre_push::{self, CommitSummary};
 
 /// Row height of the virtualized file/section list.
@@ -546,6 +548,26 @@ pub enum RepoAction {
         staged_line_indices: Option<Vec<usize>>,
         worktree_root: Option<PathBuf>,
     },
+    /// Apply a virtual branch lane's exact bytes to the shared working tree (#124).
+    ApplyLane {
+        lane_id: String,
+        lane_title: String,
+        paths: Vec<String>,
+        branch: Option<String>,
+        base: Option<String>,
+        already_applied: BTreeMap<String, AppliedLane>,
+        before: Option<SessionMetadataSnapshot>,
+    },
+    /// Remove only one lane's changes from the shared working tree (#124).
+    UnapplyLane {
+        lane_id: String,
+        lane_title: String,
+        paths: Vec<String>,
+        expected: BTreeMap<String, Option<Vec<u8>>>,
+        undo_op: Option<String>,
+        already_applied: BTreeMap<String, AppliedLane>,
+        before: Option<SessionMetadataSnapshot>,
+    },
 }
 
 /// Result of an off-thread repository operation, drained on the UI thread.
@@ -566,6 +588,22 @@ pub enum RepoEvent {
     },
     /// Conflict/divergence blocked an assignment; carries conflict resolver explanations.
     Conflicts(Vec<String>),
+    /// A lane was applied with a byte-exact undo snapshot (#124).
+    LaneApplied {
+        applied: AppliedLane,
+        undo_op: Option<OperationId>,
+        description: String,
+        before: Option<SessionMetadataSnapshot>,
+    },
+    /// A lane was unapplied with a byte-exact undo snapshot (#124).
+    LaneUnapplied {
+        lane_id: String,
+        lane_title: String,
+        affected: Vec<String>,
+        undo_op: Option<OperationId>,
+        description: String,
+        before: Option<SessionMetadataSnapshot>,
+    },
     Verified(Verification),
     Error(String),
 }
@@ -686,6 +724,36 @@ pub fn perform(
     let (Some(backend), Some(repo)) = (backend, repo) else {
         return RepoEvent::Error("No repository open".to_owned());
     };
+    if let Some(event) = perform_action(backend, repo, &action) {
+        match (&action, &event) {
+            (
+                RepoAction::ApplyLane { already_applied, .. },
+                RepoEvent::LaneApplied { applied, .. },
+            ) => {
+                let mut updated = already_applied.clone();
+                updated.insert(applied.lane_id.clone(), applied.clone());
+                if let Ok((_, git_dir)) = backend.repo_paths(repo) {
+                    let _ = lane_apply::save_applied_lanes(&git_dir, &updated);
+                }
+            }
+            (
+                RepoAction::UnapplyLane {
+                    lane_id,
+                    already_applied,
+                    ..
+                },
+                RepoEvent::LaneUnapplied { .. },
+            ) => {
+                let mut updated = already_applied.clone();
+                updated.remove(lane_id);
+                if let Ok((_, git_dir)) = backend.repo_paths(repo) {
+                    let _ = lane_apply::save_applied_lanes(&git_dir, &updated);
+                }
+            }
+            _ => {}
+        }
+        return event;
+    }
     match action {
         RepoAction::Refresh => match load_snapshot(backend, repo, risk_config) {
             Ok(snapshot) => RepoEvent::Loaded(Box::new(snapshot)),

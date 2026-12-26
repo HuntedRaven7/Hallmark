@@ -102,6 +102,9 @@ pub struct SessionMetadataSnapshot {
     /// restores [`Self`] only if the live session still matches this fingerprint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_operation: Option<SessionFingerprint>,
+    /// Applied-lane ids captured before an apply/unapply operation (#124).
+    #[serde(default)]
+    pub applied_lanes: Vec<String>,
 }
 
 impl SessionMetadataSnapshot {
@@ -119,6 +122,7 @@ impl SessionMetadataSnapshot {
             assignments,
             target_branch: session.target_branch.clone(),
             after_operation: None,
+            applied_lanes: Vec::new(),
         }
     }
 
@@ -321,7 +325,9 @@ fn truncate_lines(text: &str, max: usize) -> String {
 #[must_use]
 pub fn capture_active_session_metadata(s: &State) -> Option<SessionMetadataSnapshot> {
     let session = s.sessions.active()?;
-    Some(SessionMetadataSnapshot::capture(session, &s.session_store))
+    let mut metadata = SessionMetadataSnapshot::capture(session, &s.session_store);
+    metadata.applied_lanes = s.lane_board.applied_lanes.iter().cloned().collect();
+    Some(metadata)
 }
 
 /// Captures a fingerprint of the active session to detect later divergence before a revert.
@@ -386,6 +392,68 @@ pub fn record_session_operation(
         target_head: None,
         current_head: None,
         git_op: None,
+        jj_restore_op: None,
+        jj_op: None,
+    });
+    refresh(s);
+}
+
+/// Records one lane apply/unapply for the Operations Timeline (#124).
+///
+/// When `git_op` is present the journal row carries the exact pre-operation session metadata
+/// (including applied lanes) and shares the backend snapshot's id, so `refresh` keeps one
+/// timeline entry whose undo restores both the exact working-tree bytes and the applied-lane set.
+pub fn record_lane_operation(
+    s: &mut State,
+    description: impl Into<String>,
+    detail: impl Into<String>,
+    files: Vec<String>,
+    before: Option<SessionMetadataSnapshot>,
+    git_op: Option<OperationId>,
+) {
+    let description = description.into();
+    let detail = detail.into();
+    let session_id = s.sessions.active_id().cloned();
+    let session_label = s
+        .sessions
+        .active()
+        .map_or_else(|| "Workspace".to_owned(), |session| session.title.clone());
+    let id = git_op.as_ref().map_or_else(
+        || format!("session:{}:{}", session::unix_now(), s.timeline.journal.len() + 1),
+        |op| op.0.clone(),
+    );
+    let after_operation = capture_active_session_fingerprint(s);
+    let session_metadata = before.map(|mut metadata| {
+        metadata.after_operation = after_operation;
+        metadata
+    });
+    let snapshot = Some(TimelineSnapshot {
+        files: files.clone(),
+        diff: String::new(),
+        summary: if files.is_empty() {
+            "Session metadata".to_owned()
+        } else {
+            format!("{} affected", files.len())
+        },
+    });
+    s.timeline.journal.push(TimelineEntry {
+        id,
+        description,
+        detail,
+        timestamp: session::unix_now(),
+        session_id,
+        session_label,
+        backend: TimelineBackend::Session,
+        source: TimelineSource::SessionAction,
+        safe: true,
+        warning: None,
+        steps: vec!["Restore the exact working-tree snapshot and applied lanes".to_owned()],
+        snapshot,
+        session_metadata,
+        files,
+        target_head: None,
+        current_head: None,
+        git_op,
         jj_restore_op: None,
         jj_op: None,
     });
@@ -909,6 +977,12 @@ pub fn revert_entry(s: &mut State, entry: &TimelineEntry) -> Result<RevertResult
                 "session metadata changed since this operation; kept the current session state"
                     .to_owned(),
             );
+        }
+        if metadata.after_operation.is_some() {
+            let expected: std::collections::BTreeSet<String> =
+                metadata.applied_lanes.iter().cloned().collect();
+            s.lane_board.applied.retain(|id, _| expected.contains(id));
+            s.lane_board.applied_lanes = expected;
         }
     }
     if let Some(id) = consumed_id {
