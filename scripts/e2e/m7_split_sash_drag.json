@@ -1,0 +1,6 @@
+[
+  {"t": 0.10, "type": "drag", "key": "split-sash", "dx": 120, "dy": 0, "dur": 0.15},
+  {"t": 0.45, "type": "tap", "key": "split-control-sync"},
+  {"t": 0.60, "type": "key", "name": "Down", "cmd": true},
+  {"t": 0.80, "type": "tap", "key": "split-control-swap"}
+]

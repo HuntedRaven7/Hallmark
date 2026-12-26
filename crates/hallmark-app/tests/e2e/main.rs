@@ -29,6 +29,7 @@ mod m7_operations_timeline;
 mod m7_performance;
 mod m7_persist;
 mod m7_prepush;
+mod m7_split_groups;
 mod m7_stacked_lanes;
 mod m7_tabs;
 mod m7_theme;

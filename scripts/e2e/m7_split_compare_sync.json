@@ -1,0 +1,5 @@
+[
+  {"t": 0.10, "type": "key", "name": "Down", "cmd": true},
+  {"t": 0.28, "type": "key", "name": "Down", "cmd": true},
+  {"t": 0.48, "type": "tap", "key": "split-compare-hunk-1-1"}
+]
