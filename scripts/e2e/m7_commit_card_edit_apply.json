@@ -2,7 +2,7 @@
   {"t": 0.05, "type": "key", "name": "o", "cmd": true, "alt": true, "shift": true},
   {"t": 0.20, "type": "tap", "key": "lane-toggle-files-0"},
   {"t": 0.35, "type": "key", "name": "e", "cmd": true, "alt": true, "shift": true},
-  {"t": 0.42, "type": "focus_key", "key": "commit-editor-message"},
+  {"t": 0.42, "focus_key": "commit-editor-message"},
   {"t": 0.46, "type": "key", "name": "Backspace"},
   {"t": 0.48, "type": "key", "name": "Backspace"},
   {"t": 0.50, "type": "key", "name": "Backspace"},
