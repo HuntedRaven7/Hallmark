@@ -20,7 +20,7 @@ use proptest::prelude::*;
 use proptest::string::string_regex;
 
 fn git_output(repo: &hallmark_test::git::GitRepo, args: &[&str]) -> String {
-    String::from_utf8_lossy(&repo.git(args).expect("git command").stdout).into_owned()
+    repo.git(args).expect("git command").stdout
 }
 
 proptest! {

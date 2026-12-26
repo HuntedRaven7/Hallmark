@@ -1983,13 +1983,10 @@ mod tests {
             ),
             "absorb applies cleanly"
         );
-        let target_tree = String::from_utf8_lossy(
-            &repo
-                .git(["show", "HEAD~1:src/lane.rs"])
-                .expect("target tree")
-                .stdout,
-        )
-        .into_owned();
+        let target_tree = repo
+            .git(["show", "HEAD~1:src/lane.rs"])
+            .expect("target tree")
+            .stdout;
         assert!(target_tree.contains("pub fn absorbed() {}"));
         assert!(!target_tree.contains("pub fn remainder() {}"));
         let work = std::fs::read_to_string(repo.path().join("src/lane.rs")).expect("worktree");

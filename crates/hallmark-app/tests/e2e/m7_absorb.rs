@@ -37,18 +37,13 @@ fn oids(repo: &GitRepo) -> Vec<String> {
 }
 
 fn file_at(repo: &GitRepo, rev: &str, path: &str) -> String {
-    String::from_utf8_lossy(
-        &repo
-            .git(["show", &format!("{rev}:{path}")])
-            .expect("git show")
-            .stdout,
-    )
-    .into_owned()
+    repo.git(["show", &format!("{rev}:{path}")])
+        .expect("git show")
+        .stdout
 }
 
 fn status_porcelain(repo: &GitRepo) -> String {
-    String::from_utf8_lossy(&repo.git(["status", "--porcelain"]).expect("status").stdout)
-        .into_owned()
+    repo.git(["status", "--porcelain"]).expect("status").stdout
 }
 
 fn two_hunk_repo(fixture: &GitFixture, name: &str) -> GitRepo {
