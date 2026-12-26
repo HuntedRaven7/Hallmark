@@ -1266,6 +1266,7 @@ pub fn overlay(s: &State, p: &PaintTokens) -> Option<El> {
                 text(preview.explanation.as_str())
                     .key("reorder-preview-explanation")
                     .font(type_::MONO_CAPTION)
+                    .wrap()
                     .color(if preview.requires_confirmation {
                         p.danger
                     } else {
@@ -1282,6 +1283,7 @@ pub fn overlay(s: &State, p: &PaintTokens) -> Option<El> {
                 text(line.as_str())
                     .key(format!("reorder-todo-{i}"))
                     .font(type_::MONO_CAPTION)
+                    .truncate_fade()
                     .color(p.text),
             );
         }
@@ -1298,6 +1300,7 @@ pub fn overlay(s: &State, p: &PaintTokens) -> Option<El> {
                     text(*line)
                         .key(format!("reorder-absorb-diff-{i}"))
                         .font(type_::MONO_CAPTION)
+                        .truncate_fade()
                         .color(if line.starts_with('+') && !line.starts_with("+++") {
                             p.success
                         } else if line.starts_with('-') && !line.starts_with("---") {
@@ -1331,6 +1334,7 @@ pub fn overlay(s: &State, p: &PaintTokens) -> Option<El> {
                     text(format!("  {line}"))
                         .key(format!("reorder-absorb-rewritten-{i}"))
                         .font(type_::MONO_CAPTION)
+                        .truncate_fade()
                         .color(p.text),
                 );
             }
