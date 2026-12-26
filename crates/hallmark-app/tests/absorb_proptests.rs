@@ -106,7 +106,9 @@ proptest! {
         let final_lane = git_output(&repo, &["show", "HEAD:src/lane.rs"]);
         prop_assert!(final_lane.contains(&absorbed_line));
         // Target commit (oldest commit above base) owns the absorbed diff.
-        let target_in_rebase = git_output(&repo, &["rev-parse", &format!("HEAD~{above}")]);
+        let target_in_rebase = git_output(&repo, &["rev-parse", &format!("HEAD~{above}")])
+            .trim()
+            .to_owned();
         let target_lane = git_output(&repo, &["show", &format!("{target_in_rebase}:src/lane.rs")]);
         prop_assert!(target_lane.contains(&absorbed_line));
         prop_assert!(git_output(&repo, &["status", "--porcelain"]).trim().is_empty());
