@@ -331,10 +331,16 @@ fn m7_apply_unapply_preserves_exact_bytes_refuses_overlap_and_undoes() {
     let timeline = timeline_builder
         .capture(&crate::common::artifact_root(SCENARIO).join("repo-timeline-initial"))
         .expect("timeline initial capture");
-    let unapply_row = find_row_key(timeline.tree().expect("timeline tree"), "Unapplied lane")
-        .expect("unapply timeline row");
-    let apply_row = find_row_key(timeline.tree().expect("timeline tree"), "Applied lane")
-        .expect("apply timeline row");
+    let unapply_row = find_row_key(
+        timeline.tree().expect("timeline tree"),
+        "Undo: unapplied lane",
+    )
+    .expect("unapply timeline row");
+    let apply_row = find_row_key(
+        timeline.tree().expect("timeline tree"),
+        "Undo: applied lane",
+    )
+    .expect("apply timeline row");
     let mut undo_unapply = InputScript::new();
     undo_unapply
         .tap(0.10, &unapply_row)
