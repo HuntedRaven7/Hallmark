@@ -1108,6 +1108,8 @@ pub struct EnvPrConfig {
     pub fork_url: Option<String>,
     pub fork_repo: Option<String>,
     pub source_branch: Option<String>,
+    /// Optional path of an existing isolated worktree for headless close-confirmation tests.
+    pub worktree: Option<String>,
 }
 
 /// Reads the optional PR review configuration from the process environment.
@@ -1124,6 +1126,7 @@ pub fn env_config() -> EnvPrConfig {
         fork_url: env("HALLMARK_PR_FORK_URL"),
         fork_repo: env("HALLMARK_PR_FORK_REPO"),
         source_branch: env("HALLMARK_PR_SOURCE_BRANCH"),
+        worktree: env("HALLMARK_PR_WORKTREE"),
     }
 }
 
@@ -1254,6 +1257,20 @@ pub fn open_in_session(s: &mut State, tx: &mut Tx) {
         is_fork,
         ..PrReviewTab::default()
     };
+    if let Some(worktree_path) = cfg.worktree {
+        tab.checkout = Some(PrCheckoutInfo {
+            branch: format!("pr/{number}"),
+            worktree_path,
+            fetched_ref: String::new(),
+            editable: cfg.editable,
+            tracking: if cfg.editable {
+                format!("origin/{}", tab.source_branch)
+            } else {
+                "local only".to_owned()
+            },
+            added_remote: None,
+        });
+    }
     let mut session = Session::new(
         SessionKind::PullRequest,
         tab.title.clone(),
@@ -1267,6 +1284,12 @@ pub fn open_in_session(s: &mut State, tx: &mut Tx) {
     let mut lane = SessionLane::new(format!("pr/{number}"), tab.title.clone());
     if !tab.head_sha.is_empty() {
         lane.change_id = Some(hallmark_core::ChangeId::new(tab.head_sha.clone()));
+    }
+    if let Some(checkout) = &tab.checkout {
+        lane.worktree_path = Some(checkout.worktree_path.clone());
+        lane.worktree_id = Some(hallmark_core::WorktreeId(checkout.worktree_path.clone()));
+        session.pr_checkout_approved = true;
+        session.badges.isolated = true;
     }
     session.lanes.push(lane);
     open_pr_session(s, tx, session, tab, account);

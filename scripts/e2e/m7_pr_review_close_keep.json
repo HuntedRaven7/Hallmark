@@ -1,4 +1,6 @@
 [
-  {"t": 0.20, "type": "tap", "key": "pr-review-close-tab"},
-  {"t": 0.60, "type": "tap", "key": "pr-review-close-keep"}
+  {"t": 0.10, "type": "key", "name": "t", "cmd": true},
+  {"t": 0.24, "type": "tap", "key": "tabs-new-pr"},
+  {"t": 0.60, "type": "tap", "key": "pr-review-close-tab"},
+  {"t": 0.90, "type": "tap", "key": "pr-review-close-keep"}
 ]

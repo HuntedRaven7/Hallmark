@@ -209,7 +209,7 @@ async fn m7_pr_review_fork_checkout_comments_ci_and_cleanup() {
     for expected in [
         "Fork PR · read-only",
         "pr/7 (local only)",
-        "alice: Please guard the header",
+        "alice: Use a conditional GET here.",
         "My review: Approved",
         "Worktree ready",
         "CI log 5001 loaded",
@@ -226,8 +226,20 @@ async fn m7_pr_review_fork_checkout_comments_ci_and_cleanup() {
     );
     assert_eq!(main_state(&main), before, "main working tree was modified");
 
+    let posted = server.received_requests().await.expect("wiremock requests");
+    assert!(
+        posted.iter().any(|req| {
+            req.method.as_str() == "POST"
+                && req.url.path().ends_with("/pulls/7/comments")
+                && String::from_utf8_lossy(&req.body).contains("Please guard the header")
+        }),
+        "typed review comment was not posted to GitHub"
+    );
+    let close_app = app
+        .clone()
+        .env("HALLMARK_PR_WORKTREE", worktree.to_string_lossy().as_ref());
     let closed = capture_script(
-        &app,
+        &close_app,
         "m7-pr-review",
         "fork-close",
         "m7_pr_review_close_cleanup.json",
@@ -300,8 +312,11 @@ async fn m7_pr_review_maintainer_edit_and_preserve_on_close() {
     let upstream = upstream_out.stdout_trimmed();
     assert_eq!(upstream, "origin/fix/cache");
 
+    let close_app = app
+        .clone()
+        .env("HALLMARK_PR_WORKTREE", worktree.to_string_lossy().as_ref());
     let closed = capture_script(
-        &app,
+        &close_app,
         "m7-pr-review",
         "maintainer-close",
         "m7_pr_review_close_keep.json",
