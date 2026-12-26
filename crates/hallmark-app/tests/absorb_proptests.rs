@@ -10,11 +10,11 @@
 
 use std::sync::Arc;
 
+use hallmark_git::GitBackend;
 use hallmark_git::process::block_on;
 use hallmark_git::rebase_ops::{
     AbsorbRequest, PublishedApproval, RewriteOutcome, apply_rewrite, load_history, undo_rewrite,
 };
-use hallmark_git::GitBackend;
 use hallmark_test::git::GitFixture;
 use proptest::prelude::*;
 use proptest::string::string_regex;

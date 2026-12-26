@@ -57,12 +57,16 @@ fn two_hunk_repo(fixture: &GitFixture, name: &str) -> GitRepo {
         .expect("README");
     repo.write_text("src/lane.rs", &base_lane())
         .expect("base lane");
-    repo.commit_all("base: absorb fixture").expect("base commit");
-    repo.write_text("src/a.rs", "pub fn a() {}\n").expect("a.rs");
+    repo.commit_all("base: absorb fixture")
+        .expect("base commit");
+    repo.write_text("src/a.rs", "pub fn a() {}\n")
+        .expect("a.rs");
     repo.commit_all("feat: first commit").expect("commit A");
-    repo.write_text("src/b.rs", "pub fn b() {}\n").expect("b.rs");
+    repo.write_text("src/b.rs", "pub fn b() {}\n")
+        .expect("b.rs");
     repo.commit_all("feat: second commit").expect("commit B");
-    repo.write_text("src/c.rs", "pub fn c() {}\n").expect("c.rs");
+    repo.write_text("src/c.rs", "pub fn c() {}\n")
+        .expect("c.rs");
     repo.commit_all("feat: third commit").expect("commit C");
 
     let mut modified = base_lane();
@@ -97,8 +101,7 @@ fn absorb_preview_shows_exact_diff_and_commits_that_will_be_rewritten() {
         .expect("confirmation shows commits rewritten by restack");
     let text = tree_text(&preview);
     assert!(
-        text.contains("pub fn first_hunk()")
-            && text.contains("confirm with mod+alt+shift+enter"),
+        text.contains("pub fn first_hunk()") && text.contains("confirm with mod+alt+shift+enter"),
         "exact diff and confirmation chord: {text}"
     );
     assert!(
@@ -128,7 +131,11 @@ fn absorb_absorbs_diff_and_restacks_commits_with_one_click_undo() {
     );
     assert_snapshot(&applied, SCENARIO, "apply");
     let after_oids = oids(&repo);
-    assert_eq!(after_oids.len(), before_oids.len(), "restack preserves commit count");
+    assert_eq!(
+        after_oids.len(),
+        before_oids.len(),
+        "restack preserves commit count"
+    );
     for i in 0..4 {
         assert_ne!(after_oids[i], before_oids[i], "commit {i} is rewritten");
     }
@@ -243,13 +250,15 @@ fn conflict_repo(fixture: &GitFixture, name: &str) -> GitRepo {
         .expect("base lane");
     repo.commit_all("base: absorb conflict fixture")
         .expect("base commit");
-    repo.write_text("src/a.rs", "pub fn a() {}\n").expect("a.rs");
+    repo.write_text("src/a.rs", "pub fn a() {}\n")
+        .expect("a.rs");
     repo.commit_all("feat: A").expect("commit A");
     let changed = base_lane().replace("fn line_0() {}", "fn b_line_0() {}");
     repo.write_text("src/lane.rs", &changed)
         .expect("B changes line 0");
     repo.commit_all("feat: B").expect("commit B");
-    repo.write_text("src/c.rs", "pub fn c() {}\n").expect("c.rs");
+    repo.write_text("src/c.rs", "pub fn c() {}\n")
+        .expect("c.rs");
     repo.commit_all("feat: C").expect("commit C");
     let mut work = changed.replace("fn b_line_0() {}", "fn work_line_0() {}");
     work.push_str("pub fn second_hunk() {}\n");
@@ -274,7 +283,11 @@ fn absorb_conflicts_surface_in_the_resolver_and_can_be_resolved() {
         5,
     );
     assert_snapshot(&resolved, SCENARIO, "conflict-resolve");
-    assert_eq!(oids(&repo).len(), before_len, "conflict resolution restacks all commits");
+    assert_eq!(
+        oids(&repo).len(),
+        before_len,
+        "conflict resolution restacks all commits"
+    );
     assert!(
         !status_porcelain(&repo).contains("UU"),
         "no unresolved index entries after resolver"

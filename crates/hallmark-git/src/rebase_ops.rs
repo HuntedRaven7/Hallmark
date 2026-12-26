@@ -562,7 +562,9 @@ async fn capture_absorb_patches(
                         hunk_index: hunk,
                         line_indices: line_index.map(|line| vec![line]),
                     };
-                    PartialStaging::new(pool.clone()).stage(root, &[selection]).await?;
+                    PartialStaging::new(pool.clone())
+                        .stage(root, &[selection])
+                        .await?;
                 }
                 None => {
                     pool.git(["add", "--", path], root).await?;
@@ -686,7 +688,10 @@ pub async fn plan_absorb(
             "Absorb {} into {} {} (confirm with mod+alt+shift+enter)",
             request.description, target.short_id, target.subject
         ),
-        format!("{} commit(s) will be rewritten (restacked above target):", rewritten.len()),
+        format!(
+            "{} commit(s) will be rewritten (restacked above target):",
+            rewritten.len()
+        ),
     ];
     lines.extend(rewritten.iter().map(|line| format!("  {line}")));
     if !published.is_empty() {
@@ -695,9 +700,8 @@ pub async fn plan_absorb(
             published.join(", ")
         ));
     }
-    lines.push(
-        "Conflicts use the resolver; every rewrite can be undone with one click.".to_owned(),
-    );
+    lines
+        .push("Conflicts use the resolver; every rewrite can be undone with one click.".to_owned());
     Ok(RewritePreview {
         kind: RewriteKind::Absorb(AbsorbSpec {
             target: target.oid.clone(),
@@ -749,7 +753,10 @@ async fn apply_absorb(
     } else {
         fs::write(git_dir.join(ABSORB_REMAINDER_FILE), remainder.as_bytes())?;
     }
-    fs::write(git_dir.join("hallmark-absorb-backup.patch"), backup.as_bytes())?;
+    fs::write(
+        git_dir.join("hallmark-absorb-backup.patch"),
+        backup.as_bytes(),
+    )?;
     // The exact diff and remainder are now persisted; reset tracked files so `git rebase -i`
     // can replay the branch cleanly without stashing the absorbed change back onto the tip.
     pool.git(["reset", "-q", "--hard", "HEAD"], root).await?;
@@ -1366,7 +1373,10 @@ pub async fn undo_rewrite(
         Some(record) if record.absorb_remainder.is_some() => {
             // Absorb leaves the non-absorbed diff uncommitted; undo is safe only when the
             // working tree still matches that exact remainder.
-            let current = pool.git(["diff", "--binary", "HEAD"], root).await?.stdout_utf8();
+            let current = pool
+                .git(["diff", "--binary", "HEAD"], root)
+                .await?
+                .stdout_utf8();
             if current != record.absorb_remainder.as_deref().unwrap_or_default() {
                 return Err(HistoryRewriteError::DirtyWorkingTree);
             }
@@ -1414,7 +1424,10 @@ pub async fn undo_rewrite(
         .await?;
     // Absorb left the non-absorbed diff uncommitted on the rewritten tip; restore the full
     // pre-absorb working-tree diff on the original history so one-click undo loses nothing.
-    if let Some(backup) = record.absorb_backup.as_ref().or(record.absorb_remainder.as_ref())
+    if let Some(backup) = record
+        .absorb_backup
+        .as_ref()
+        .or(record.absorb_remainder.as_ref())
         && !backup.is_empty()
     {
         let apply =
@@ -1832,14 +1845,16 @@ mod tests {
     fn absorb_fixture(name: &str) -> hallmark_test::git::GitRepo {
         let fixture = hallmark_test::git::GitFixture::new().expect("fixture");
         let repo = fixture.init(name).expect("init");
-        let base: String = (0..20)
-            .map(|i| format!("fn line_{i}() {{}}\n"))
-            .collect();
+        let base: String = (0..20).map(|i| format!("fn line_{i}() {{}}\n")).collect();
         repo.write_text("src/lane.rs", &base).expect("base lane");
-        repo.commit_all("base: absorb fixture").expect("base commit");
-        repo.write_text("src/a.rs", "pub fn a() {}\n").expect("a.rs");
-        repo.commit_all("feat: absorb target").expect("target commit");
-        repo.write_text("src/b.rs", "pub fn b() {}\n").expect("b.rs");
+        repo.commit_all("base: absorb fixture")
+            .expect("base commit");
+        repo.write_text("src/a.rs", "pub fn a() {}\n")
+            .expect("a.rs");
+        repo.commit_all("feat: absorb target")
+            .expect("target commit");
+        repo.write_text("src/b.rs", "pub fn b() {}\n")
+            .expect("b.rs");
         repo.commit_all("feat: above target").expect("above commit");
         let mut work = base.clone();
         work.insert_str(0, "pub fn absorbed() {}\n");
@@ -1979,8 +1994,10 @@ mod tests {
         assert!(work.contains("pub fn remainder() {}"));
         block_on(undo_rewrite(&pool, repo.path(), None)).expect("undo");
         assert_eq!(repo.head().expect("restored head"), before);
-        assert!(std::fs::read_to_string(repo.path().join("src/lane.rs"))
-            .expect("worktree")
-            .contains("pub fn absorbed() {}"));
+        assert!(
+            std::fs::read_to_string(repo.path().join("src/lane.rs"))
+                .expect("worktree")
+                .contains("pub fn absorbed() {}")
+        );
     }
 }
