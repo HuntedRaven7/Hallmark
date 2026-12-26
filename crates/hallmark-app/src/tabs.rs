@@ -49,6 +49,8 @@ pub const TAB_OVERSCAN_EDGE: f32 = 2.0;
 pub const OVERFLOW_VISIBLE_LIMIT: usize = 6;
 /// Maximum number of badges painted inside one tab (all badges remain in its accessible label).
 pub const MAX_VISIBLE_BADGES: usize = 4;
+/// Maximum number of inactive tabs that may hold a full pre-push diff cache (#135).
+pub const MAX_CACHED_INACTIVE_DIFFS: usize = 0;
 
 fn mod_key(key: ChordKey) -> Chord {
     Chord::new(key).with(ChordMod::Primary)
@@ -182,6 +184,8 @@ pub struct TabState {
     pub since_last_review: Option<SinceLastReviewData>,
     /// Open agent findings projected from `AgentReviewState`.
     pub agent_findings: Option<AgentFindingsData>,
+    /// Whether the pre-push review drawer was open in this tab.
+    pub review_drawer_open: bool,
     /// Per-repo agent permission policy projected from `permissions.json` (#131).
     pub agent_permissions: Option<AgentPermissionData>,
     /// Pending single-use agent approvals projected from `agent-approvals.json` (#131).
@@ -686,10 +690,66 @@ pub fn sync_badges(s: &mut State) {
     if s.agent_task.loaded {
         crate::agent_task_tab::sync_badges(s);
     }
+    // Active tab's expensive models were evicted and could not be rehydrated; keep the
+    // lightweight badge projections rather than overwriting them with empty defaults (#135).
+    if s.pre_push.diff_evicted {
+        return;
+    }
     let tab = s.tabs.state_mut(&id);
     tab.risk_flags = s.pre_push.risk_report.active().count();
     tab.verify_badge = VerifyBadge::from_review(&s.pre_push);
     s.pre_push_by_session.insert(id, s.pre_push.clone());
+}
+
+/// Evicts expensive diff/risk/verification models from inactive tabs (#135).
+///
+/// Lightweight [`TabState`] selection, marks, scroll offsets and badges stay in
+/// [`TabsState::states`], so memory stays bounded with 30+ tabs and no per-tab `Diff` is retained.
+pub fn evict_inactive_caches(s: &mut State) {
+    let active = s.sessions.active_id().cloned();
+    let mut inactive: Vec<SessionId> = Vec::new();
+    for (id, state) in &mut s.pre_push_by_session {
+        if active.as_ref() == Some(id) {
+            continue;
+        }
+        if !state.diff_evicted {
+            state.evict_expensive();
+        }
+        inactive.push(id.clone());
+    }
+    inactive.sort();
+    for id in inactive.into_iter().skip(MAX_CACHED_INACTIVE_DIFFS) {
+        s.pre_push_by_session.remove(&id);
+    }
+}
+
+/// Approximate heap bytes of expensive diff models cached for inactive tabs (#135).
+#[must_use]
+pub fn inactive_diff_cache_bytes(s: &State) -> usize {
+    let active = s.sessions.active_id();
+    s.pre_push_by_session
+        .iter()
+        .filter(|(id, _)| active != Some(*id))
+        .map(|(_, state)| state.cached_diff_bytes())
+        .sum()
+}
+
+/// Rehydrates the active tab's evicted outgoing diff off the frame loop (#135).
+///
+/// The stored digest keeps review marks intact when the underlying diff has not changed.
+pub fn ensure_active_diff(s: &mut State) {
+    if !s.pre_push.diff_evicted {
+        return;
+    }
+    let Some(repo) = s.repo_id.clone() else {
+        return;
+    };
+    let Some(backend) = s.backend.clone() else {
+        return;
+    };
+    if let Ok(snapshot) = crate::changes::load_snapshot(&backend, &repo, &s.pre_push.risk_config) {
+        s.pre_push.apply_snapshot(&snapshot);
+    }
 }
 
 /// Captures the active tab's selection, scroll offsets, filter and review marks into
@@ -699,6 +759,7 @@ pub fn save_active(s: &mut State) {
         return;
     };
     sync_badges(s);
+    evict_inactive_caches(s);
     let mut state = s.tabs.states.remove(&id).unwrap_or_default();
     state.selected_lane = if s.view == ViewId::Focus {
         s.focus_pane.selected_lane
@@ -715,6 +776,7 @@ pub fn save_active(s: &mut State) {
     state.review_marks = s.pre_push.reviewed.clone();
     state.changed_count = s.changes.entries.len();
     state.view = view_label(s.view).to_owned();
+    state.review_drawer_open = s.pre_push.drawer_open;
     s.tabs.states.insert(id, state);
 }
 
@@ -732,6 +794,14 @@ pub fn load_active(s: &mut State, tx: &mut Tx) {
         crate::changes::ChangeSection::Unstaged
     };
     s.pre_push = s.pre_push_by_session.get(&id).cloned().unwrap_or_default();
+    s.pre_push.drawer_open = state.review_drawer_open;
+    ensure_active_diff(s);
+    if s.pre_push.diff_evicted || !s.pre_push.loaded {
+        // No diff model is available for this tab (evicted with no backend to rehydrate);
+        // keep its lightweight badge projections intact (#135).
+        s.pre_push.diff_evicted = true;
+    }
+    evict_inactive_caches(s);
     let is_agent_task = s
         .sessions
         .active()
@@ -842,6 +912,7 @@ pub fn close_by_id(s: &mut State, tx: &mut Tx, id: &SessionId) {
         Ok(outcome) => {
             s.tabs.states.remove(id);
             s.pre_push_by_session.remove(id);
+            evict_inactive_caches(s);
             let message = if outcome.needs_confirmation() {
                 format!(
                     "Closed {} — {} dirty isolated worktree(s) preserved",
@@ -2479,7 +2550,11 @@ mod tests {
         activate(&mut s, &mut tx, &first);
         assert!(s.pre_push.drawer_open);
         assert!(s.pre_push.reviewed.contains(&("src/lib.rs".to_owned(), 1)));
-        assert_eq!(s.pre_push.risk_report.active().count(), 1);
+        // Inactive tabs evict the expensive risk/verification models while their lightweight
+        // badge projections survive in `TabState` (#135).
+        assert!(s.pre_push.diff.is_empty());
+        assert_eq!(s.pre_push.risk_report.active().count(), 0);
+        assert_eq!(s.tabs.states[&first].risk_flags, 1);
         assert_eq!(s.tabs.states[&first].verify_badge, VerifyBadge::Passed);
     }
 
@@ -2505,5 +2580,119 @@ mod tests {
             .verify_store
             .sync_target(&VerifyTarget::from_diff(&review.diff));
         assert_eq!(VerifyBadge::from_review(&review), VerifyBadge::Stale);
+    }
+
+    fn large_outgoing_snapshot() -> crate::changes::RepoSnapshot {
+        use hallmark_core::{Diff, DiffLine, FileDiff, FileStatus, Hunk, LineKind, LineRange};
+        use hallmark_review::risk::RiskReport;
+        use hallmark_review::verify::VerificationStore;
+
+        let lines = (0..2_000)
+            .map(|i| DiffLine::new(LineKind::Added, format!("+ added line {i}")))
+            .collect();
+        let hunk = Hunk {
+            old_range: LineRange::new(1, 0),
+            new_range: LineRange::new(1, 2_000),
+            header: Some("@@ -0,0 +1,2000 @@".to_owned()),
+            lines,
+        };
+        let file = FileDiff {
+            path: "src/huge.rs".to_owned(),
+            status: FileStatus::Modified,
+            old_mode: None,
+            new_mode: None,
+            rename: None,
+            binary: None,
+            hunks: vec![hunk],
+            mode_change_only: false,
+        };
+        crate::changes::RepoSnapshot {
+            status: hallmark_git::status::Status::default(),
+            staged_diff: Diff::default(),
+            unstaged_diff: Diff::default(),
+            sync: None,
+            outgoing_commits: Vec::new(),
+            outgoing_diff: Diff {
+                files: vec![file],
+                truncated: false,
+            },
+            risk_report: RiskReport::default(),
+            working_risk_report: RiskReport::default(),
+            repo_state: hallmark_review::risk::RepoState::default(),
+            verify_config: None,
+            verify_store: VerificationStore::default(),
+        }
+    }
+
+    #[test]
+    fn inactive_tabs_evict_expensive_diffs_with_36_tabs() {
+        use hallmark_review::risk::{Anchor, FlagKind, RiskFlag, Severity};
+        use hallmark_review::verify::{Verification, VerificationStatus};
+
+        let mut s = state_with(36);
+        let mut tx = noop_tx();
+        let ids: Vec<SessionId> = s
+            .sessions
+            .sessions()
+            .iter()
+            .map(|sess| sess.id.clone())
+            .collect();
+        let first = ids[0].clone();
+
+        s.pre_push.apply_snapshot(&large_outgoing_snapshot());
+        s.pre_push.reviewed.insert(("src/huge.rs".to_owned(), 0));
+        for i in 0..2 {
+            s.pre_push.risk_report.flags.push(RiskFlag {
+                id: format!("risk.deleted_test:src/file-{i}.rs:1:0:0"),
+                rule: "risk.deleted_test".into(),
+                kind: FlagKind::DeletedTest,
+                severity: Severity::High,
+                message: "Test file deleted".into(),
+                detail: None,
+                anchors: vec![Anchor::new(format!("src/file-{i}.rs"), Some(1), None)],
+                suppression: None,
+            });
+        }
+        s.pre_push.verify_store.record(Verification {
+            id: "verify-36".into(),
+            target: VerifyTarget::from_diff(&s.pre_push.diff),
+            root: ".".into(),
+            results: vec![],
+            status: VerificationStatus::Passed,
+            started_at: 0,
+            finished_at: 0,
+            stale: false,
+        });
+        sync_badges(&mut s);
+        assert_eq!(s.tabs.states[&first].verify_badge, VerifyBadge::Passed);
+        assert_eq!(s.tabs.states[&first].risk_flags, 2);
+        assert!(
+            s.pre_push.cached_diff_bytes() > 100_000,
+            "fixture diff must be expensive enough to matter"
+        );
+
+        for id in ids.iter().cycle().take(72) {
+            activate(&mut s, &mut tx, id);
+            assert_eq!(
+                inactive_diff_cache_bytes(&s),
+                0,
+                "inactive tabs must not retain diff models"
+            );
+            assert!(
+                s.pre_push_by_session
+                    .iter()
+                    .filter(|(key, _)| s.sessions.active_id() != Some(*key))
+                    .all(|(_, state)| state.diff_evicted),
+                "every inactive cache entry must be evicted"
+            );
+        }
+        assert_eq!(s.tabs.states.len(), 36, "lightweight states preserved");
+        assert_eq!(s.tabs.states[&first].verify_badge, VerifyBadge::Passed);
+        assert_eq!(s.tabs.states[&first].risk_flags, 2);
+        assert!(
+            s.tabs.states[&first]
+                .review_marks
+                .contains(&("src/huge.rs".to_owned(), 0))
+        );
     }
 }
