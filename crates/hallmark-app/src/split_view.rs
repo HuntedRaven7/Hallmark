@@ -116,6 +116,7 @@ fn view_label(view: ViewId) -> &'static str {
         ViewId::Worktrees => "worktrees",
         ViewId::Keymap => "keymap",
         ViewId::Focus => "focus",
+        ViewId::AgentTask => "agent_task",
     }
 }
 
