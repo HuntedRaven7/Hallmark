@@ -405,11 +405,11 @@ pub fn request(
         s.set_status(plan.explanation.clone());
         return;
     }
-    if plan.affected.is_empty() {
+    if plan.affected.is_empty() && s.backend.is_some() {
         s.lane_board.pending_apply = None;
         s.set_status(format!(
-            "Apply lane {title}: no staged or branch file changes to {}",
-            operation.preposition()
+            "{} lane {title}: no staged or branch file changes",
+            operation.verb()
         ));
         return;
     }

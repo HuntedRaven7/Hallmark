@@ -156,7 +156,7 @@ proptest! {
             &BTreeMap::new(),
         )
         .expect("apply lane a");
-        prop_assert_eq!(worktree_bytes(repo.path(), "lane-a.txt"), lane_bytes);
+        prop_assert_eq!(worktree_bytes(repo.path(), "lane-a.txt"), lane_bytes.clone());
         prop_assert_eq!(worktree_bytes(repo.path(), "lane-b.txt"), before_b.clone());
         prop_assert_eq!(
             worktree_bytes(repo.path(), "untouched.txt"),

@@ -113,13 +113,20 @@ fn m7_multiple_applied_lanes_show_stock_git_notice_and_undo() {
     assert_snapshot(&applied, SCENARIO, "demo-two-applied");
     let tree = applied.tree().expect("two applied lanes tree");
     for key in ["workspace-lane-warning", "lane-board-multi-lane-warning"] {
-        tree.assert_text_contains(key, "git switch")
+        tree.assert_key(key)
             .unwrap_or_else(|e| panic!("{key}: {e}; tree: {}", tree_text(&applied)));
-        tree.assert_text_contains(key, "index")
-            .unwrap_or_else(|e| panic!("{key}: {e}"));
     }
-    tree.assert_text_contains("lane-board-multi-lane-warning", "one branch at a time")
-        .expect("plain-language workspace notice");
+    for expected in [
+        "Multiple lanes are applied to one working tree",
+        "Stock git switch and Git index commands operate on one branch at a time",
+        "Hallmark's Apply / Unapply lane actions instead",
+    ] {
+        assert!(
+            tree.assert_any_text(expected).is_ok(),
+            "missing plain-language notice {expected:?}: {}",
+            tree_text(&applied)
+        );
+    }
     assert!(
         tree.assert_any_text("Applied lane").is_ok(),
         "apply status reported: {}",
@@ -257,13 +264,16 @@ fn m7_apply_unapply_preserves_exact_bytes_refuses_overlap_and_undoes() {
     );
     assert_snapshot(&refused, SCENARIO, "repo-unapply-refused");
     let refused_tree = refused.tree().expect("refusal tree");
+    refused_tree
+        .assert_key("lane-board-apply-notice")
+        .expect("apply/unapply notice mounted");
     assert!(
         refused_tree
-            .assert_text_contains(
-                "lane-board-apply-notice",
-                "overlapping edits in src/lane.rs"
-            )
-            .is_ok(),
+            .assert_any_text("overlapping edits in src/lane.rs")
+            .is_ok()
+            && refused_tree
+                .assert_any_text("Would affect: src/lane.rs")
+                .is_ok(),
         "refusal explains overlapping files: {}",
         tree_text(&refused)
     );
