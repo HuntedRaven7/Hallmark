@@ -1,0 +1,7 @@
+[
+  {"t": 0.05, "type": "key", "name": "o", "cmd": true, "alt": true, "shift": true},
+  {"t": 0.20, "type": "tap", "key": "lane-toggle-files-0"},
+  {"t": 0.35, "type": "tap", "key": "commit-file-row-0-0-1"},
+  {"t": 0.50, "type": "tap", "key": "commit-action-0-0-uncommit"},
+  {"t": 0.70, "type": "tap", "key": "reorder-confirm"}
+]

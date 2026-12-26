@@ -1,0 +1,5 @@
+[
+  {"t": 0.10, "type": "key", "name": "Right", "cmd": true, "alt": true, "shift": true},
+  {"t": 0.30, "type": "key", "name": "8", "cmd": true, "shift": true},
+  {"t": 0.50, "type": "key", "name": "Left", "cmd": true, "alt": true, "shift": true}
+]

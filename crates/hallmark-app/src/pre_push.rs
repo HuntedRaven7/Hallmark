@@ -82,6 +82,8 @@ pub struct PrePushState {
     pub last_error: Option<String>,
     /// Current combined diff digest, used to clear stale reviewed marks when the diff changes.
     digest: String,
+    /// True when expensive diff/risk/verification models were evicted for an inactive tab (#135).
+    pub diff_evicted: bool,
 }
 
 impl Default for PrePushState {
@@ -112,12 +114,48 @@ impl PrePushState {
             drawer_open: false,
             last_error: None,
             digest: String::new(),
+            diff_evicted: false,
         }
+    }
+
+    /// Evicts expensive diff/risk/verification models for an inactive tab while preserving
+    /// lightweight selection, reviewed marks, digest and badge-relevant metadata (#135).
+    pub fn evict_expensive(&mut self) {
+        self.diff = Diff::default();
+        self.outgoing_commits.clear();
+        self.risk_report = RiskReport::default();
+        self.repo_state = RepoState::default();
+        self.verify_config = None;
+        self.verify_store = VerificationStore::default();
+        self.push_confirmation = false;
+        self.last_error = None;
+        self.diff_evicted = true;
+    }
+
+    /// Approximate heap bytes held by the expensive cached diff models (#135).
+    #[must_use]
+    pub fn cached_diff_bytes(&self) -> usize {
+        let mut bytes = std::mem::size_of::<Self>();
+        for file in &self.diff.files {
+            bytes += file.path.len();
+            for hunk in &file.hunks {
+                bytes += hunk.header.as_ref().map_or(0, String::len);
+                bytes += hunk.lines.len() * std::mem::size_of::<hallmark_core::DiffLine>();
+                for line in &hunk.lines {
+                    bytes += line.text.len();
+                }
+            }
+        }
+        for commit in &self.outgoing_commits {
+            bytes += commit.short_id.len() + commit.subject.len();
+        }
+        bytes
     }
 
     /// Apply a fresh repository snapshot, dropping reviewed marks if the diff changed.
     pub fn apply_snapshot(&mut self, snapshot: &RepoSnapshot) {
         self.loaded = true;
+        self.diff_evicted = false;
         if let Some(sync) = &snapshot.sync {
             self.branch = Some(sync.branch.clone());
             self.upstream = sync.upstream.clone();
@@ -453,6 +491,7 @@ pub fn load_verify_config(root: &Path) -> Option<VerifyConfig> {
 
 /// Sync [`crate::State::diff_view`] with the combined outgoing diff and its risk annotations.
 pub fn sync_view(state: &mut State) {
+    crate::tabs::ensure_active_diff(state);
     if !state.pre_push.loaded {
         return;
     }

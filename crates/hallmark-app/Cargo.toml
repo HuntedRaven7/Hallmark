@@ -16,6 +16,11 @@ name = "lane_board"
 path = "benches/lane_board.rs"
 harness = false
 
+[[bench]]
+name = "tab_performance"
+path = "benches/tab_performance.rs"
+harness = false
+
 [features]
 # Rune's headless CLI flags (`--snap`, `--tree`, `--script`) are always available in
 # debug/CI builds via Rune's default `devtools` feature, but require `tooling` in

@@ -162,6 +162,20 @@ pub struct LayoutState {
     pub nav_rail_width: f32,
     pub focus_pane: FocusPane,
     pub filter: String,
+    /// Active split orientation (`"horizontal"` or `"vertical"`), when a split is open (#132).
+    pub split_axis: Option<String>,
+    /// Sash position of pane 1 (`0.2..=0.8`).
+    pub split_ratio: f32,
+    /// Focused split pane (`0` or `1`).
+    pub split_focus: usize,
+    /// Whether hunk navigation is synchronized across split panes.
+    pub split_sync: bool,
+    /// Session displayed in each split pane.
+    pub split_pane_sessions: Vec<Option<SessionId>>,
+    /// Active repository tab group key.
+    pub active_tab_group: Option<String>,
+    /// Per-repository target branch chosen in the tab group bar.
+    pub tab_group_targets: BTreeMap<String, String>,
 }
 
 /// Relative repository identity recorded in the store.
@@ -298,6 +312,40 @@ impl SessionStore {
             lane_scroll: finite_scroll(state.session_store.layout.lane_scroll),
             focus_scroll: finite_scroll(state.session_store.layout.focus_scroll),
             filter: redact_secrets(&state.session_store.layout.filter),
+            split_axis: state.lane_board.split.map(|axis| {
+                match axis {
+                    crate::lane_board::SplitAxis::Horizontal => "horizontal",
+                    crate::lane_board::SplitAxis::Vertical => "vertical",
+                }
+                .to_owned()
+            }),
+            split_ratio: crate::split_view::SplitViewState::clamp_ratio(state.split_view.ratio),
+            split_focus: state.lane_board.split_focus.min(1),
+            split_sync: state.lane_board.split_sync,
+            split_pane_sessions: state
+                .split_view
+                .panes
+                .iter()
+                .map(|pane| pane.session_id.clone())
+                .collect(),
+            active_tab_group: state
+                .tabs
+                .groups
+                .active
+                .as_deref()
+                .map(|key| sanitize_repo_id(&base, key)),
+            tab_group_targets: state
+                .tabs
+                .groups
+                .groups
+                .iter()
+                .filter_map(|(key, group)| {
+                    group
+                        .target_branch
+                        .as_deref()
+                        .map(|target| (sanitize_repo_id(&base, key), redact_secrets(target)))
+                })
+                .collect(),
         };
         let mut store = Self {
             version: STORE_VERSION,
@@ -343,6 +391,30 @@ impl SessionStore {
         state.sessions = registry;
         state.view = parse_view(&self.layout.view);
         state.sidebar_open = self.layout.sidebar_open;
+        state.lane_board.split = match self.layout.split_axis.as_deref() {
+            Some("horizontal") => Some(crate::lane_board::SplitAxis::Horizontal),
+            Some("vertical") => Some(crate::lane_board::SplitAxis::Vertical),
+            _ => None,
+        };
+        state.lane_board.split_focus = self.layout.split_focus.min(1);
+        state.lane_board.split_sync = self.layout.split_sync;
+        state.split_view.ratio =
+            crate::split_view::SplitViewState::clamp_ratio(self.layout.split_ratio);
+        for (index, pane) in state.split_view.panes.iter_mut().enumerate() {
+            pane.session_id = self
+                .layout
+                .split_pane_sessions
+                .get(index)
+                .and_then(|id| id.clone())
+                .filter(|id| state.sessions.find(id).is_some());
+        }
+        for (key, target) in &self.layout.tab_group_targets {
+            let group = state.tabs.groups.groups.entry(key.clone()).or_default();
+            group.repo = key.clone();
+            group.target_branch = Some(target.clone());
+        }
+        state.tabs.groups.active = self.layout.active_tab_group.clone();
+        crate::tabs::sync_groups(state);
         state.session_store = self.clone();
 
         let active = state.sessions.active_id().cloned();
@@ -441,6 +513,56 @@ impl SessionStore {
         self.layout.focus_width = finite_scroll(self.layout.focus_width);
         self.layout.lane_width = finite_scroll(self.layout.lane_width);
         self.layout.nav_rail_width = finite_scroll(self.layout.nav_rail_width);
+        self.layout.split_axis = match self.layout.split_axis.as_deref() {
+            Some("horizontal" | "vertical") => self.layout.split_axis.clone(),
+            _ => {
+                if self.layout.split_axis.is_some() {
+                    repairs.push("cleared invalid split axis".to_owned());
+                }
+                None
+            }
+        };
+        if self.layout.split_ratio != 0.0 {
+            let clamped_ratio =
+                crate::split_view::SplitViewState::clamp_ratio(self.layout.split_ratio);
+            if (clamped_ratio - self.layout.split_ratio).abs() > f32::EPSILON {
+                repairs.push("clamped split ratio".to_owned());
+            }
+            self.layout.split_ratio = clamped_ratio;
+        }
+        if self.layout.split_focus > 1 {
+            self.layout.split_focus = 0;
+            repairs.push("clamped split focus".to_owned());
+        }
+        self.layout.split_pane_sessions.truncate(2);
+        self.layout.split_pane_sessions.retain(|id| {
+            id.as_ref()
+                .is_none_or(|id| self.registry.find(id).is_some())
+        });
+        let known_repo = |key: &str| {
+            self.registry
+                .sessions()
+                .iter()
+                .any(|session| session.repo_id.as_str() == key)
+        };
+        let active_group = self
+            .layout
+            .active_tab_group
+            .as_deref()
+            .map(redact_secrets)
+            .filter(|key| known_repo(key));
+        self.layout.active_tab_group = active_group;
+        let targets = std::mem::take(&mut self.layout.tab_group_targets);
+        self.layout.tab_group_targets = targets
+            .into_iter()
+            .filter(|(key, _)| known_repo(key))
+            .map(|(key, target)| {
+                (
+                    redact_secrets(key.as_str()),
+                    redact_secrets(target.as_str()),
+                )
+            })
+            .collect();
         self.repo.root = sanitize_relative_path(&self.repo.root);
         self.repo.name = redact_secrets(&self.repo.name);
         self.repo.repo_id = self

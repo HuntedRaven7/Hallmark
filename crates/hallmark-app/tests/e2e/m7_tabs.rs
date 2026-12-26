@@ -280,3 +280,104 @@ fn m7_session_badges_cues_jumps_and_capability_skips() {
         "High Contrast should keep capability skip reasons"
     );
 }
+
+#[test]
+fn m7_pr_and_agent_session_tabs_switch_and_jump() {
+    let builder = tabs_app(6);
+
+    let pr = capture_script(
+        &builder,
+        "m7-tabs",
+        "pr-session",
+        "m7_tabs_pr_session.json",
+        60,
+        5,
+    );
+    assert_snapshot(&pr, "m7-tabs", "pr-session");
+    let tree = pr.tree().expect("PR session tree");
+    assert!(
+        tree.assert_any_text("Session tab: Session 02 — Pull request")
+            .is_ok(),
+        "cmd+alt+3 should activate the PR session tab"
+    );
+    tree.assert_text("session-tab-kind-demo-02", "#")
+        .expect("PR tab kind icon");
+    tree.assert_text("session-tab-badge-demo-02-ci_report", "[X]1m15s")
+        .expect("PR tab CI badge");
+    tree.assert_text("session-tab-badge-demo-02-review_state", "[!]CHG")
+        .expect("PR tab review decision badge");
+    let labels: Vec<&str> = tree
+        .elements
+        .iter()
+        .filter_map(|e| e.label.as_deref())
+        .collect();
+    assert!(
+        labels
+            .iter()
+            .any(|l| l.contains("Session 02 — Pull request") && l.contains(", selected")),
+        "PR session tab should be marked selected"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|l| l.contains("changes requested on your PR")),
+        "PR session tab should describe review state"
+    );
+
+    let agent = capture_script(
+        &builder,
+        "m7-tabs",
+        "agent-session",
+        "m7_tabs_agent_session.json",
+        60,
+        5,
+    );
+    assert_snapshot(&agent, "m7-tabs", "agent-session");
+    let tree = agent.tree().expect("agent session tree");
+    assert!(
+        tree.assert_any_text("Session tab: Session 04 — Worktree task")
+            .is_ok(),
+        "cmd+alt+5 should activate the agent session tab"
+    );
+    tree.assert_text("session-tab-kind-demo-04", "*")
+        .expect("agent tab kind icon");
+    tree.assert_text("session-tab-badge-demo-04-agent_findings", "[F]2")
+        .expect("agent findings badge");
+    let labels: Vec<&str> = tree
+        .elements
+        .iter()
+        .filter_map(|e| e.label.as_deref())
+        .collect();
+    assert!(
+        labels
+            .iter()
+            .any(|l| l.contains("Session 04 — Worktree task") && l.contains(", selected")),
+        "agent session tab should be marked selected"
+    );
+    assert!(
+        labels.iter().any(|l| l.contains("agent running")),
+        "agent session tab should describe running state"
+    );
+    assert!(
+        labels.iter().any(|l| l.contains("2 open agent finding(s)")),
+        "agent session tab should describe open findings"
+    );
+
+    // Activating the agent session tab opens its agent review panel and approval badge.
+    let panel = capture_script(
+        &builder,
+        "m7-tabs",
+        "agent-panel",
+        "m7_tabs_agent_panel.json",
+        60,
+        5,
+    );
+    assert_snapshot(&panel, "m7-tabs", "agent-panel");
+    let tree = panel.tree().expect("agent panel tree");
+    tree.assert_key("agent-review-panel")
+        .expect("agent findings review panel");
+    tree.assert_text("session-tab-badge-demo-04-agent_findings", "[F]2")
+        .expect("agent findings badge");
+    tree.assert_text("session-tab-badge-demo-04-agent_approvals", "[A]1")
+        .expect("single-use approval badge");
+}

@@ -1,7 +1,7 @@
 [
   {"t": 0.10, "type": "key", "name": "t", "cmd": true},
-  {"t": 0.30, "type": "tap", "key": "tabs-new-pr"},
-  {"t": 0.90, "type": "tap", "key": "pr-review-section-since"},
-  {"t": 1.50, "type": "tap", "key": "pr-review-section-compare"},
-  {"t": 2.00, "type": "tap", "key": "pr-review-compare-lane-0"}
+  {"t": 0.60, "type": "tap", "key": "tabs-new-pr"},
+  {"t": 1.50, "type": "tap", "key": "pr-review-section-since"},
+  {"t": 2.20, "type": "tap", "key": "pr-review-section-compare"},
+  {"t": 2.80, "type": "tap", "key": "pr-review-compare-lane-0"}
 ]

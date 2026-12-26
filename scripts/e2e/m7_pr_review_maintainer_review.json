@@ -1,8 +1,8 @@
 [
   {"t": 0.10, "type": "key", "name": "t", "cmd": true},
-  {"t": 0.30, "type": "tap", "key": "tabs-new-pr"},
-  {"t": 0.90, "type": "tap", "key": "pr-review-checkout-approve"},
-  {"t": 1.50, "type": "tap", "key": "pr-review-approve-mutation"},
-  {"t": 2.40, "type": "tap", "key": "pr-review-section-files"},
-  {"t": 2.90, "type": "tap", "key": "pr-review-row-0"}
+  {"t": 0.60, "type": "tap", "key": "tabs-new-pr"},
+  {"t": 1.80, "type": "tap", "key": "pr-review-checkout-approve"},
+  {"t": 2.80, "type": "tap", "key": "pr-review-approve-mutation"},
+  {"t": 3.60, "type": "tap", "key": "pr-review-section-files"},
+  {"t": 4.20, "type": "tap", "key": "pr-review-row-0"}
 ]

@@ -49,6 +49,8 @@ pub const TAB_OVERSCAN_EDGE: f32 = 2.0;
 pub const OVERFLOW_VISIBLE_LIMIT: usize = 6;
 /// Maximum number of badges painted inside one tab (all badges remain in its accessible label).
 pub const MAX_VISIBLE_BADGES: usize = 4;
+/// Maximum number of inactive tabs that may hold a full pre-push diff cache (#135).
+pub const MAX_CACHED_INACTIVE_DIFFS: usize = 0;
 
 fn mod_key(key: ChordKey) -> Chord {
     Chord::new(key).with(ChordMod::Primary)
@@ -66,6 +68,13 @@ fn mod_shift_key(key: ChordKey) -> Chord {
 
 fn alt_shift_key(key: ChordKey) -> Chord {
     Chord::new(key).with(ChordMod::Alt).with(ChordMod::Shift)
+}
+
+fn mod_alt_shift_key(key: ChordKey) -> Chord {
+    Chord::new(key)
+        .with(ChordMod::Primary)
+        .with(ChordMod::Alt)
+        .with(ChordMod::Shift)
 }
 
 /// Activity state of an agent-backed worktree task.
@@ -182,10 +191,60 @@ pub struct TabState {
     pub since_last_review: Option<SinceLastReviewData>,
     /// Open agent findings projected from `AgentReviewState`.
     pub agent_findings: Option<AgentFindingsData>,
+    /// Whether the pre-push review drawer was open in this tab.
+    pub review_drawer_open: bool,
     /// Per-repo agent permission policy projected from `permissions.json` (#131).
     pub agent_permissions: Option<AgentPermissionData>,
     /// Pending single-use agent approvals projected from `agent-approvals.json` (#131).
     pub agent_approvals: Option<AgentApprovalData>,
+}
+
+/// Per-repository tab group with its own target branch and upstream status (#132).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RepoGroup {
+    /// Stable repository key (`RepoId::as_str()`).
+    pub repo: String,
+    /// Short repository label shown in the group bar.
+    pub label: String,
+    /// Target branch chosen for this group (e.g. `origin/main`).
+    pub target_branch: Option<String>,
+    /// Upstream commits not yet in the group's local work.
+    pub upstream_commits: usize,
+    /// Local commits ahead of the group's target.
+    pub local_commits: usize,
+    /// Last focused session in this group.
+    pub last_active: Option<SessionId>,
+    pub order: usize,
+}
+
+impl RepoGroup {
+    /// Target branch text shown in the group bar.
+    #[must_use]
+    pub fn target_label(&self) -> String {
+        self.target_branch
+            .clone()
+            .unwrap_or_else(|| "No target".to_owned())
+    }
+
+    /// Upstream status text shown in the group bar.
+    #[must_use]
+    pub fn upstream_label(&self) -> String {
+        if self.upstream_commits == 0 {
+            "up to date".to_owned()
+        } else {
+            format!("{} upstream", self.upstream_commits)
+        }
+    }
+}
+
+/// Ordered repository groups over [`SessionRegistry`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TabGroupsState {
+    pub groups: BTreeMap<String, RepoGroup>,
+    pub order: Vec<String>,
+    pub active: Option<String>,
 }
 
 /// Live UI state of the tab strip.
@@ -202,6 +261,8 @@ pub struct TabsState {
     pub focused: Option<usize>,
     /// Horizontal scroll offset of the tab strip viewport.
     pub strip_scroll: f32,
+    /// Repository groups with per-group target branch and upstream status (#132).
+    pub groups: TabGroupsState,
     /// Row currently highlighted by a dragged tab.
     #[serde(skip)]
     pub drop_hover: Option<usize>,
@@ -227,6 +288,236 @@ impl TabsState {
     pub fn state_mut(&mut self, id: &SessionId) -> &mut TabState {
         self.states.entry(id.clone()).or_default()
     }
+}
+
+/// Stable key for a repository group.
+#[must_use]
+pub fn group_key(repo: &RepoId) -> String {
+    repo.as_str().to_owned()
+}
+
+/// Stable element key for a repository group button (ASCII-safe for Rune keys).
+#[must_use]
+pub fn group_element_key(key: &str) -> String {
+    let mut out = String::from("tab-group-");
+    for ch in key.chars().take(32) {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    out
+}
+
+/// Rebuilds group order, target branches and upstream status from in-memory sessions and the
+/// active workspace bar. Never performs repository I/O; called on session transitions.
+pub fn sync_groups(s: &mut State) {
+    let mut present: Vec<String> = Vec::new();
+    for session in s.sessions.sessions() {
+        let key = group_key(&session.repo_id);
+        if !present.contains(&key) {
+            present.push(key);
+        }
+    }
+    let mut order: Vec<String> = s
+        .tabs
+        .groups
+        .order
+        .iter()
+        .filter(|key| present.contains(key))
+        .cloned()
+        .collect();
+    for key in &present {
+        if !order.contains(key) {
+            order.push(key.clone());
+        }
+    }
+    s.tabs.groups.order = order.clone();
+    let active_repo = s
+        .sessions
+        .active()
+        .map(|session| group_key(&session.repo_id));
+    let bar_repo = s.repo_id.as_ref().map(group_key);
+    for (position, key) in order.iter().enumerate() {
+        let sessions: Vec<&Session> = s
+            .sessions
+            .sessions()
+            .iter()
+            .filter(|session| group_key(&session.repo_id) == *key)
+            .collect();
+        let mut group = s.tabs.groups.groups.get(key).cloned().unwrap_or_default();
+        let is_new = group.repo.is_empty();
+        group.repo = key.clone();
+        group.label = short_repo(&RepoId::new(key));
+        group.order = position;
+        let active_in_group = sessions
+            .iter()
+            .find(|session| Some(&session.id) == s.sessions.active_id())
+            .or_else(|| {
+                group
+                    .last_active
+                    .as_ref()
+                    .and_then(|id| sessions.iter().find(|session| &session.id == id))
+            })
+            .or_else(|| sessions.first())
+            .copied();
+        if let Some(session) = active_in_group {
+            group.last_active = Some(session.id.clone());
+        }
+        if bar_repo.as_deref() == Some(key.as_str()) && s.workspace_bar.target_branch.is_some() {
+            group.target_branch = s.workspace_bar.target_branch.clone();
+            if s.workspace_bar.upstream_commits > 0 || s.workspace_bar.local_commits > 0 {
+                group.upstream_commits = s.workspace_bar.upstream_commits;
+                group.local_commits = s.workspace_bar.local_commits;
+            }
+        } else if is_new
+            && group.target_branch.is_none()
+            && let Some(target) = active_in_group.and_then(|session| session.target_branch.clone())
+        {
+            group.target_branch = Some(target);
+        }
+        let upstream_from_sessions = sessions
+            .iter()
+            .map(|session| session.badges.behind as usize)
+            .max()
+            .unwrap_or(0);
+        let local_from_sessions = sessions
+            .iter()
+            .map(|session| session.badges.ahead as usize)
+            .max()
+            .unwrap_or(0);
+        if bar_repo.as_deref() != Some(key.as_str()) {
+            group.upstream_commits = upstream_from_sessions;
+            group.local_commits = local_from_sessions;
+        }
+        s.tabs.groups.groups.insert(key.clone(), group);
+    }
+    s.tabs.groups.groups.retain(|key, _| present.contains(key));
+    s.tabs.groups.active = active_repo;
+}
+
+/// Activates the last-focused (or first) session in `key`'s repository group.
+pub fn activate_group(s: &mut State, tx: &mut Tx, key: &str) {
+    sync_groups(s);
+    let target = s
+        .tabs
+        .groups
+        .groups
+        .get(key)
+        .and_then(|group| group.last_active.clone())
+        .or_else(|| {
+            s.sessions
+                .sessions()
+                .iter()
+                .find(|session| group_key(&session.repo_id) == key)
+                .map(|session| session.id.clone())
+        });
+    let Some(id) = target else {
+        return;
+    };
+    activate(s, tx, &id);
+    if let Some(group) = s.tabs.groups.groups.get_mut(key) {
+        group.last_active = Some(id);
+    }
+    s.tabs.groups.active = Some(key.to_owned());
+    let group = s.tabs.groups.groups.get(key).cloned().unwrap_or_default();
+    s.set_status(format!(
+        "Repository group: {} — {}, {}",
+        group.label,
+        group.target_label(),
+        group.upstream_label()
+    ));
+}
+
+/// Cycles to the next (`delta = 1`) or previous (`delta = -1`) repository group.
+pub fn cycle_group(s: &mut State, tx: &mut Tx, delta: isize) {
+    sync_groups(s);
+    if s.tabs.groups.order.is_empty() {
+        return;
+    }
+    let current = s
+        .tabs
+        .groups
+        .active
+        .as_deref()
+        .and_then(|key| s.tabs.groups.order.iter().position(|item| item == key))
+        .unwrap_or(0);
+    let next = (current as isize + delta).rem_euclid(s.tabs.groups.order.len() as isize) as usize;
+    let key = s.tabs.groups.order[next].clone();
+    activate_group(s, tx, &key);
+}
+
+/// Activates the group at `index` (0-based), ignoring out-of-range indices.
+pub fn activate_group_index(s: &mut State, tx: &mut Tx, index: usize) {
+    sync_groups(s);
+    if let Some(key) = s.tabs.groups.order.get(index).cloned() {
+        activate_group(s, tx, &key);
+    }
+}
+
+/// Cycles the target branch of `key` (or the active group) through known local/remote refs.
+pub fn cycle_group_target(s: &mut State, _tx: &mut Tx, key: Option<&str>) {
+    sync_groups(s);
+    let key = key
+        .map(str::to_owned)
+        .or_else(|| s.tabs.groups.active.clone());
+    let Some(key) = key else {
+        s.set_status("No repository group for target branch");
+        return;
+    };
+    let mut options: Vec<String> = Vec::new();
+    if s.repo_id
+        .as_ref()
+        .is_some_and(|repo| group_key(repo) == key)
+    {
+        options.extend(s.workspace_bar.candidates.iter().cloned());
+    }
+    for session in s.sessions.sessions() {
+        if group_key(&session.repo_id) == key
+            && let Some(target) = &session.target_branch
+            && !options.contains(target)
+        {
+            options.push(target.clone());
+        }
+    }
+    options.insert(0, String::new());
+    if let Some(group) = s.tabs.groups.groups.get(&key)
+        && let Some(target) = &group.target_branch
+        && let Some(position) = options.iter().position(|item| item == target)
+    {
+        let next = options[(position + 1) % options.len()].clone();
+        set_group_target(s, &key, if next.is_empty() { None } else { Some(next) });
+        return;
+    }
+    let first = options.get(1).cloned();
+    set_group_target(s, &key, first);
+}
+
+fn set_group_target(s: &mut State, key: &str, target: Option<String>) {
+    if let Some(group) = s.tabs.groups.groups.get_mut(key) {
+        group.target_branch = target.clone();
+    }
+    if s.repo_id
+        .as_ref()
+        .is_some_and(|repo| group_key(repo) == key)
+    {
+        s.workspace_bar.target_branch = target.clone();
+        if let Some((backend, repo)) = crate::shell::active_git_repo(s) {
+            s.workspace_bar.refresh_upstream(&backend, &repo);
+        }
+        if let Some(group) = s.tabs.groups.groups.get_mut(key) {
+            group.upstream_commits = s.workspace_bar.upstream_commits;
+            group.local_commits = s.workspace_bar.local_commits;
+        }
+    }
+    let group = s.tabs.groups.groups.get(key).cloned().unwrap_or_default();
+    s.set_status(format!(
+        "Group {} target branch: {} — {}",
+        group.label,
+        group.target_label(),
+        group.upstream_label()
+    ));
 }
 
 /// Typed in-app drag payload for reordering session tabs.
@@ -688,10 +979,67 @@ pub fn sync_badges(s: &mut State) {
     if s.agent_task.loaded {
         crate::agent_task_tab::sync_badges(s);
     }
+    // Active tab's expensive models were evicted and could not be rehydrated; keep the
+    // lightweight badge projections rather than overwriting them with empty defaults (#135).
+    if s.pre_push.diff_evicted {
+        return;
+    }
     let tab = s.tabs.state_mut(&id);
     tab.risk_flags = s.pre_push.risk_report.active().count();
     tab.verify_badge = VerifyBadge::from_review(&s.pre_push);
     s.pre_push_by_session.insert(id, s.pre_push.clone());
+    sync_groups(s);
+}
+
+/// Evicts expensive diff/risk/verification models from inactive tabs (#135).
+///
+/// Lightweight [`TabState`] selection, marks, scroll offsets and badges stay in
+/// [`TabsState::states`], so memory stays bounded with 30+ tabs and no per-tab `Diff` is retained.
+pub fn evict_inactive_caches(s: &mut State) {
+    let active = s.sessions.active_id().cloned();
+    let mut inactive: Vec<SessionId> = Vec::new();
+    for (id, state) in &mut s.pre_push_by_session {
+        if active.as_ref() == Some(id) {
+            continue;
+        }
+        if !state.diff_evicted {
+            state.evict_expensive();
+        }
+        inactive.push(id.clone());
+    }
+    inactive.sort();
+    for id in inactive.into_iter().skip(MAX_CACHED_INACTIVE_DIFFS) {
+        s.pre_push_by_session.remove(&id);
+    }
+}
+
+/// Approximate heap bytes of expensive diff models cached for inactive tabs (#135).
+#[must_use]
+pub fn inactive_diff_cache_bytes(s: &State) -> usize {
+    let active = s.sessions.active_id();
+    s.pre_push_by_session
+        .iter()
+        .filter(|(id, _)| active != Some(*id))
+        .map(|(_, state)| state.cached_diff_bytes())
+        .sum()
+}
+
+/// Rehydrates the active tab's evicted outgoing diff off the frame loop (#135).
+///
+/// The stored digest keeps review marks intact when the underlying diff has not changed.
+pub fn ensure_active_diff(s: &mut State) {
+    if !s.pre_push.diff_evicted {
+        return;
+    }
+    let Some(repo) = s.repo_id.clone() else {
+        return;
+    };
+    let Some(backend) = s.backend.clone() else {
+        return;
+    };
+    if let Ok(snapshot) = crate::changes::load_snapshot(&backend, &repo, &s.pre_push.risk_config) {
+        s.pre_push.apply_snapshot(&snapshot);
+    }
 }
 
 /// Captures the active tab's selection, scroll offsets, filter and review marks into
@@ -700,7 +1048,9 @@ pub fn save_active(s: &mut State) {
     let Some(id) = s.sessions.active_id().cloned() else {
         return;
     };
+    crate::split_view::sync_from_active(s);
     sync_badges(s);
+    evict_inactive_caches(s);
     let mut state = s.tabs.states.remove(&id).unwrap_or_default();
     state.selected_lane = if s.view == ViewId::Focus {
         s.focus_pane.selected_lane
@@ -717,6 +1067,7 @@ pub fn save_active(s: &mut State) {
     state.review_marks = s.pre_push.reviewed.clone();
     state.changed_count = s.changes.entries.len();
     state.view = view_label(s.view).to_owned();
+    state.review_drawer_open = s.pre_push.drawer_open;
     s.tabs.states.insert(id, state);
 }
 
@@ -734,6 +1085,14 @@ pub fn load_active(s: &mut State, tx: &mut Tx) {
         crate::changes::ChangeSection::Unstaged
     };
     s.pre_push = s.pre_push_by_session.get(&id).cloned().unwrap_or_default();
+    s.pre_push.drawer_open = state.review_drawer_open;
+    ensure_active_diff(s);
+    if s.pre_push.diff_evicted || !s.pre_push.loaded {
+        // No diff model is available for this tab (evicted with no backend to rehydrate);
+        // keep its lightweight badge projections intact (#135).
+        s.pre_push.diff_evicted = true;
+    }
+    evict_inactive_caches(s);
     let is_agent_task = s
         .sessions
         .active()
@@ -790,6 +1149,8 @@ pub fn activate(s: &mut State, tx: &mut Tx, id: &SessionId) {
     let title = session.title.clone();
     let key = tab_key(id);
     load_active(s, tx);
+    sync_groups(s);
+    crate::split_view::sync_from_active(s);
     s.tabs.close_menus();
     tx.focus(key, true);
     s.set_status(format!("Session tab: {title}"));
@@ -815,6 +1176,8 @@ pub fn activate_next(s: &mut State, tx: &mut Tx) {
     let id = session.id.clone();
     let title = session.title.clone();
     load_active(s, tx);
+    sync_groups(s);
+    crate::split_view::sync_from_active(s);
     tx.focus(tab_key(&id), true);
     s.set_status(format!("Session tab: {title}"));
 }
@@ -831,6 +1194,8 @@ pub fn activate_previous(s: &mut State, tx: &mut Tx) {
     let id = session.id.clone();
     let title = session.title.clone();
     load_active(s, tx);
+    sync_groups(s);
+    crate::split_view::sync_from_active(s);
     tx.focus(tab_key(&id), true);
     s.set_status(format!("Session tab: {title}"));
 }
@@ -854,6 +1219,7 @@ pub fn close_by_id(s: &mut State, tx: &mut Tx, id: &SessionId) {
         Ok(outcome) => {
             s.tabs.states.remove(id);
             s.pre_push_by_session.remove(id);
+            evict_inactive_caches(s);
             let message = if outcome.needs_confirmation() {
                 format!(
                     "Closed {} — {} dirty isolated worktree(s) preserved",
@@ -865,6 +1231,7 @@ pub fn close_by_id(s: &mut State, tx: &mut Tx, id: &SessionId) {
             };
             save_active(s);
             load_active(s, tx);
+            sync_groups(s);
             if let Some(active) = s.sessions.active_id().cloned() {
                 tx.focus(tab_key(&active), true);
             }
@@ -1011,6 +1378,8 @@ pub fn open_session(
         .find(&id)
         .map_or_else(String::new, |session| session.title.clone());
     load_active(s, tx);
+    sync_groups(s);
+    crate::split_view::sync_from_active(s);
     tx.focus(tab_key(&id), true);
     s.set_status(format!("Opened session tab: {title}"));
     Ok(id)
@@ -1270,6 +1639,71 @@ pub fn seed_demo_sessions(s: &mut State, count: usize) {
     }
     let _ = s.sessions.switch(&SessionId::new("demo-00"));
     s.set_status(format!("{} session tabs", s.sessions.len()));
+    sync_groups(s);
+}
+
+/// Seeds deterministic sessions across `groups` repositories for headless E2E group scenarios
+/// (`--hallmark-groups=N`). Each group gets its own target branch and upstream commit badge.
+pub fn seed_demo_groups(s: &mut State, groups: usize, per_group: usize) {
+    let names = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"];
+    let targets = [
+        Some("origin/main"),
+        Some("origin/develop"),
+        Some("origin/trunk"),
+        Some("origin/release"),
+        Some("origin/stable"),
+        Some("origin/next"),
+    ];
+    for group in 0..groups.max(1) {
+        let name = names.get(group).copied().unwrap_or("repo");
+        let repo = RepoId::new(format!("/repos/{name}"));
+        let target = targets.get(group).copied().flatten().map(str::to_owned);
+        for i in 0..per_group.max(1) {
+            let id = SessionId::new(format!("group-{group}-{i}"));
+            let kind = [
+                SessionKind::BranchLane,
+                SessionKind::PullRequest,
+                SessionKind::WorktreeTask,
+            ][i % 3];
+            let mut session = Session::new(
+                kind,
+                format!("{name} session {i:02} — {}", kind.label()),
+                repo.clone(),
+                1_700_000_000 + (group * 100 + i) as i64,
+            );
+            session.id = id;
+            session.target_branch = target.clone();
+            session.lanes.push(crate::session::SessionLane::new(
+                format!("{name}-lane-{i}"),
+                format!("{name} lane {i}"),
+            ));
+            session.lanes.push(crate::session::SessionLane::new(
+                format!("{name}-lane-{i}-b"),
+                format!("{name} lane {i}.b"),
+            ));
+            session.badges.behind = (group as u64 + 1) * (i as u64 + 1);
+            session.badges.ahead = (i % 3) as u64;
+            if kind == SessionKind::WorktreeTask {
+                session.agent = Some(format!("agent-{group}"));
+            }
+            if kind == SessionKind::PullRequest {
+                session.pr_number = Some((group * 10 + i + 1) as u64);
+                session.forge = Some(ForgeKind::GitHub);
+            }
+            let _ = s.sessions.add(session);
+        }
+    }
+    let first_id = s
+        .sessions
+        .sessions()
+        .first()
+        .map(|session| session.id.clone());
+    if let Some(id) = first_id {
+        let _ = s.sessions.switch(&id);
+    }
+    sync_groups(s);
+    sync_badges(s);
+    s.set_status(format!("{} repository group(s)", s.tabs.groups.order.len()));
 }
 
 /// Commands registered by the tab strip in `default_commands()`.
@@ -1416,6 +1850,57 @@ pub fn commands() -> Vec<Command> {
             run: activate_9,
         },
     ]);
+    out.extend([
+        Command {
+            id: "tabs.group_next",
+            title: "Next repository group",
+            category: "Session",
+            chord: mod_alt_shift_key(ChordKey::Right),
+            run: |s, tx| cycle_group(s, tx, 1),
+        },
+        Command {
+            id: "tabs.group_previous",
+            title: "Previous repository group",
+            category: "Session",
+            chord: mod_alt_shift_key(ChordKey::Left),
+            run: |s, tx| cycle_group(s, tx, -1),
+        },
+        Command {
+            id: "tabs.group_target",
+            title: "Cycle target branch for active group",
+            category: "Session",
+            chord: mod_alt_shift_key(ChordKey::Char('0')),
+            run: |s, tx| cycle_group_target(s, tx, None),
+        },
+        Command {
+            id: "tabs.group_switch_1",
+            title: "Switch to repository group 1",
+            category: "Session",
+            chord: mod_shift_key(ChordKey::Char('6')),
+            run: |s, tx| activate_group_index(s, tx, 0),
+        },
+        Command {
+            id: "tabs.group_switch_2",
+            title: "Switch to repository group 2",
+            category: "Session",
+            chord: mod_shift_key(ChordKey::Char('7')),
+            run: |s, tx| activate_group_index(s, tx, 1),
+        },
+        Command {
+            id: "tabs.group_switch_3",
+            title: "Switch to repository group 3",
+            category: "Session",
+            chord: mod_shift_key(ChordKey::Char('8')),
+            run: |s, tx| activate_group_index(s, tx, 2),
+        },
+        Command {
+            id: "tabs.group_switch_4",
+            title: "Switch to repository group 4",
+            category: "Session",
+            chord: mod_shift_key(ChordKey::Char('9')),
+            run: |s, tx| activate_group_index(s, tx, 3),
+        },
+    ]);
     out
 }
 
@@ -1521,7 +2006,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             &p,
         ));
     }
-    strip.child(theme::focus_ring(
+    let strip = strip.child(theme::focus_ring(
         row()
             .key("tabs-new-button")
             .role("button")
@@ -1535,7 +2020,129 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             .child(text("+").font(type_::TITLE).color(p.header_text))
             .on_press(open_new_menu),
         &p,
-    ))
+    ));
+    let mut layout = col()
+        .key("tab-groups")
+        .w_full()
+        .min_w(0.0)
+        .fill(p.header_bg);
+    if s.tabs.groups.order.len() > 1 {
+        layout = layout.child(group_bar(s, &p));
+    }
+    layout.child(strip)
+}
+
+const MAX_VISIBLE_GROUPS: usize = 8;
+
+fn group_bar(s: &State, p: &PaintTokens) -> El {
+    let mut bar = row()
+        .key("tab-group-bar")
+        .role("tablist")
+        .label("Repository groups")
+        .h(24.0)
+        .w_full()
+        .min_w(0.0)
+        .px(space::S2)
+        .gap(space::S1)
+        .items_center()
+        .fill(p.header_bg)
+        .border(1.0, p.separator)
+        .scroll_x();
+    let keys: Vec<String> = s
+        .tabs
+        .groups
+        .order
+        .iter()
+        .take(MAX_VISIBLE_GROUPS)
+        .cloned()
+        .collect();
+    for key in keys {
+        let Some(group) = s.tabs.groups.groups.get(&key) else {
+            continue;
+        };
+        let active = s.tabs.groups.active.as_deref() == Some(key.as_str());
+        let element_key = group_element_key(&key);
+        let press_key = key.clone();
+        bar = bar.child(theme::focus_ring(
+            row()
+                .key(element_key.clone())
+                .role("tab")
+                .label(format!(
+                    "Repository group {}: target {}, {}; {} session(s)",
+                    group.label,
+                    group.target_label(),
+                    group.upstream_label(),
+                    s.sessions
+                        .sessions()
+                        .iter()
+                        .filter(|session| group_key(&session.repo_id) == key)
+                        .count()
+                ))
+                .checked(active)
+                .h(20.0)
+                .px(space::S2)
+                .gap(space::S1)
+                .center_y()
+                .radius(p.radius_sm)
+                .fill(if active {
+                    p.accent_selection_bg
+                } else {
+                    Color::TRANSPARENT
+                })
+                .border(
+                    1.0,
+                    if active {
+                        p.accent_selection_border
+                    } else {
+                        p.separator
+                    },
+                )
+                .child(
+                    text(group.label.as_str())
+                        .key(format!("{element_key}-name"))
+                        .font(type_::LABEL)
+                        .color(if active {
+                            p.text_selected
+                        } else {
+                            p.header_text
+                        })
+                        .truncate(),
+                )
+                .child(
+                    text(group.target_label())
+                        .key(format!("{element_key}-target"))
+                        .font(type_::MONO_CAPTION)
+                        .color(p.header_accent)
+                        .truncate(),
+                )
+                .child(
+                    text(group.upstream_label())
+                        .key(format!("{element_key}-upstream"))
+                        .font(type_::MONO_CAPTION)
+                        .color(if group.upstream_commits > 0 {
+                            p.warning
+                        } else {
+                            p.header_text_secondary
+                        })
+                        .truncate(),
+                )
+                .on_press(move |st: &mut State, tx: &mut Tx| {
+                    activate_group(st, tx, &press_key);
+                }),
+            p,
+        ));
+    }
+    if s.tabs.groups.order.len() > MAX_VISIBLE_GROUPS {
+        bar = bar.child(
+            text(format!(
+                "+{}",
+                s.tabs.groups.order.len() - MAX_VISIBLE_GROUPS
+            ))
+            .font(type_::MONO_CAPTION)
+            .color(p.header_text_secondary),
+        );
+    }
+    bar
 }
 
 fn render_tab(s: &State, i: usize) -> El {
@@ -2499,7 +3106,11 @@ mod tests {
         activate(&mut s, &mut tx, &first);
         assert!(s.pre_push.drawer_open);
         assert!(s.pre_push.reviewed.contains(&("src/lib.rs".to_owned(), 1)));
-        assert_eq!(s.pre_push.risk_report.active().count(), 1);
+        // Inactive tabs evict the expensive risk/verification models while their lightweight
+        // badge projections survive in `TabState` (#135).
+        assert!(s.pre_push.diff.is_empty());
+        assert_eq!(s.pre_push.risk_report.active().count(), 0);
+        assert_eq!(s.tabs.states[&first].risk_flags, 1);
         assert_eq!(s.tabs.states[&first].verify_badge, VerifyBadge::Passed);
     }
 
@@ -2525,5 +3136,191 @@ mod tests {
             .verify_store
             .sync_target(&VerifyTarget::from_diff(&review.diff));
         assert_eq!(VerifyBadge::from_review(&review), VerifyBadge::Stale);
+    }
+
+    #[test]
+    fn repository_groups_switch_with_keyboard_and_cycle_target() {
+        let mut s = State::new(20);
+        let mut tx = noop_tx();
+        seed_demo_groups(&mut s, 3, 2);
+        assert_eq!(s.tabs.groups.order.len(), 3);
+        assert_eq!(s.tabs.groups.active.as_deref(), Some("/repos/alpha"));
+        assert_eq!(
+            s.tabs.groups.groups["/repos/alpha"]
+                .target_branch
+                .as_deref(),
+            Some("origin/main")
+        );
+        assert_eq!(s.tabs.groups.groups["/repos/beta"].upstream_commits, 4);
+        assert_eq!(
+            s.tabs.groups.groups["/repos/beta"].upstream_label(),
+            "4 upstream"
+        );
+
+        let first_group = s.sessions.active_id().cloned();
+        crate::shell::execute(&mut s, &mut tx, "tabs.group_next");
+        assert_eq!(s.tabs.groups.active.as_deref(), Some("/repos/beta"));
+        assert_ne!(s.sessions.active_id(), first_group.as_ref());
+        assert!(s.sessions.active().unwrap().repo_id.as_str() == "/repos/beta");
+
+        crate::shell::execute(&mut s, &mut tx, "tabs.group_target");
+        assert_eq!(
+            s.tabs.groups.groups["/repos/beta"].target_branch.as_deref(),
+            None
+        );
+        crate::shell::execute(&mut s, &mut tx, "tabs.group_target");
+        assert_eq!(
+            s.tabs.groups.groups["/repos/beta"].target_branch.as_deref(),
+            Some("origin/develop")
+        );
+
+        crate::shell::execute(&mut s, &mut tx, "tabs.group_switch_3");
+        assert_eq!(s.tabs.groups.active.as_deref(), Some("/repos/gamma"));
+        crate::shell::execute(&mut s, &mut tx, "tabs.group_previous");
+        assert_eq!(s.tabs.groups.active.as_deref(), Some("/repos/beta"));
+    }
+
+    #[test]
+    fn group_bar_and_group_commands_render_in_headless_frame() {
+        let mut s = State::new(20);
+        seed_demo_groups(&mut s, 3, 2);
+        let rt = crate::headless_runtime(s);
+        let tree = rt.accessibility_json().to_string();
+        for needle in [
+            "tab-group-bar",
+            "tab-group-_repos_alpha",
+            "tab-group-_repos_beta",
+            "tab-group-_repos_gamma",
+            "Repository group alpha: target origin/main, 2 upstream",
+            "Repository group beta: target origin/develop, 4 upstream",
+            "origin/trunk",
+            "6 upstream",
+        ] {
+            assert!(tree.contains(needle), "missing {needle} in {tree}");
+        }
+        let registry = CommandRegistry::new(default_commands()).expect("commands");
+        for id in [
+            "tabs.group_next",
+            "tabs.group_previous",
+            "tabs.group_target",
+            "tabs.group_switch_1",
+            "tabs.group_switch_4",
+        ] {
+            assert!(registry.get(id).is_some(), "missing command {id}");
+        }
+    }
+
+    fn large_outgoing_snapshot() -> crate::changes::RepoSnapshot {
+        use hallmark_core::{Diff, DiffLine, FileDiff, FileStatus, Hunk, LineKind, LineRange};
+        use hallmark_review::risk::RiskReport;
+        use hallmark_review::verify::VerificationStore;
+
+        let lines = (0..2_000)
+            .map(|i| DiffLine::new(LineKind::Added, format!("+ added line {i}")))
+            .collect();
+        let hunk = Hunk {
+            old_range: LineRange::new(1, 0),
+            new_range: LineRange::new(1, 2_000),
+            header: Some("@@ -0,0 +1,2000 @@".to_owned()),
+            lines,
+        };
+        let file = FileDiff {
+            path: "src/huge.rs".to_owned(),
+            status: FileStatus::Modified,
+            old_mode: None,
+            new_mode: None,
+            rename: None,
+            binary: None,
+            hunks: vec![hunk],
+            mode_change_only: false,
+        };
+        crate::changes::RepoSnapshot {
+            status: hallmark_git::status::Status::default(),
+            staged_diff: Diff::default(),
+            unstaged_diff: Diff::default(),
+            sync: None,
+            outgoing_commits: Vec::new(),
+            outgoing_diff: Diff {
+                files: vec![file],
+                truncated: false,
+            },
+            risk_report: RiskReport::default(),
+            working_risk_report: RiskReport::default(),
+            repo_state: hallmark_review::risk::RepoState::default(),
+            verify_config: None,
+            verify_store: VerificationStore::default(),
+        }
+    }
+
+    #[test]
+    fn inactive_tabs_evict_expensive_diffs_with_36_tabs() {
+        use hallmark_review::risk::{Anchor, FlagKind, RiskFlag, Severity};
+        use hallmark_review::verify::{Verification, VerificationStatus};
+
+        let mut s = state_with(36);
+        let mut tx = noop_tx();
+        let ids: Vec<SessionId> = s
+            .sessions
+            .sessions()
+            .iter()
+            .map(|sess| sess.id.clone())
+            .collect();
+        let first = ids[0].clone();
+
+        s.pre_push.apply_snapshot(&large_outgoing_snapshot());
+        s.pre_push.reviewed.insert(("src/huge.rs".to_owned(), 0));
+        for i in 0..2 {
+            s.pre_push.risk_report.flags.push(RiskFlag {
+                id: format!("risk.deleted_test:src/file-{i}.rs:1:0:0"),
+                rule: "risk.deleted_test".into(),
+                kind: FlagKind::DeletedTest,
+                severity: Severity::High,
+                message: "Test file deleted".into(),
+                detail: None,
+                anchors: vec![Anchor::new(format!("src/file-{i}.rs"), Some(1), None)],
+                suppression: None,
+            });
+        }
+        s.pre_push.verify_store.record(Verification {
+            id: "verify-36".into(),
+            target: VerifyTarget::from_diff(&s.pre_push.diff),
+            root: ".".into(),
+            results: vec![],
+            status: VerificationStatus::Passed,
+            started_at: 0,
+            finished_at: 0,
+            stale: false,
+        });
+        sync_badges(&mut s);
+        assert_eq!(s.tabs.states[&first].verify_badge, VerifyBadge::Passed);
+        assert_eq!(s.tabs.states[&first].risk_flags, 2);
+        assert!(
+            s.pre_push.cached_diff_bytes() > 100_000,
+            "fixture diff must be expensive enough to matter"
+        );
+
+        for id in ids.iter().cycle().take(72) {
+            activate(&mut s, &mut tx, id);
+            assert_eq!(
+                inactive_diff_cache_bytes(&s),
+                0,
+                "inactive tabs must not retain diff models"
+            );
+            assert!(
+                s.pre_push_by_session
+                    .iter()
+                    .filter(|(key, _)| s.sessions.active_id() != Some(*key))
+                    .all(|(_, state)| state.diff_evicted),
+                "every inactive cache entry must be evicted"
+            );
+        }
+        assert_eq!(s.tabs.states.len(), 36, "lightweight states preserved");
+        assert_eq!(s.tabs.states[&first].verify_badge, VerifyBadge::Passed);
+        assert_eq!(s.tabs.states[&first].risk_flags, 2);
+        assert!(
+            s.tabs.states[&first]
+                .review_marks
+                .contains(&("src/huge.rs".to_owned(), 0))
+        );
     }
 }

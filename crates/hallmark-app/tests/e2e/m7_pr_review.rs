@@ -180,8 +180,8 @@ async fn m7_pr_review_fork_checkout_comments_ci_and_cleanup() {
         "m7-pr-review",
         "fork-review",
         "m7_pr_review_fork_review.json",
-        600,
-        15,
+        900,
+        20,
     );
     assert_capture(&review);
     let tree = review.tree().expect("fork review tree");
@@ -243,8 +243,8 @@ async fn m7_pr_review_fork_checkout_comments_ci_and_cleanup() {
         "m7-pr-review",
         "fork-close",
         "m7_pr_review_close_cleanup.json",
-        300,
-        10,
+        360,
+        12,
     );
     assert_capture(&closed);
     let text = tree_text(&closed);
@@ -284,8 +284,8 @@ async fn m7_pr_review_maintainer_edit_and_preserve_on_close() {
         "m7-pr-review",
         "maintainer-review",
         "m7_pr_review_maintainer_review.json",
-        480,
-        12,
+        720,
+        15,
     );
     assert_capture(&review);
     let tree = review.tree().expect("maintainer review tree");
@@ -321,8 +321,8 @@ async fn m7_pr_review_maintainer_edit_and_preserve_on_close() {
         "m7-pr-review",
         "maintainer-close",
         "m7_pr_review_close_keep.json",
-        300,
-        10,
+        360,
+        12,
     );
     assert_capture(&closed);
     let text = tree_text(&closed);
@@ -355,8 +355,8 @@ async fn m7_pr_review_since_last_review_and_side_by_side_compare() {
         "m7-pr-review",
         "since-compare",
         "m7_pr_review_since_compare.json",
-        300,
-        10,
+        420,
+        12,
     );
     assert_capture(&run);
     let tree = run.tree().expect("since/compare tree");

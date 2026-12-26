@@ -15,7 +15,10 @@ use hallmark_test::headless::{HeadlessApp, HeadlessRun, InputScript};
 use hallmark_test::jj::{JjFixture, is_available};
 use serde_json::json;
 
-use crate::common::{assert_snapshot, capture_script, repo_app, script, tree_text};
+use crate::common::{
+    assert_snapshot, capture_inline as common_capture_inline, capture_script, repo_app, script,
+    tree_text,
+};
 
 const SCENARIO: &str = "m7-assignment";
 
@@ -47,18 +50,9 @@ fn reset_index(repo: &Path) {
     assert!(status.success(), "git reset failed");
 }
 
-/// Captures an inline `InputScript`, using the standard PNG/tree assertions.
+/// Captures an inline `InputScript`, using the standard PNG/tree assertions and retry.
 fn capture_inline(builder: &HeadlessApp, name: &str, steps: InputScript) -> HeadlessRun {
-    let dir = crate::common::artifact_root(SCENARIO).join(name);
-    steps.write(&dir.join("script.json")).expect("write script");
-    let app = builder
-        .clone()
-        .script_file(dir.join("script.json"))
-        .frames(90)
-        .every(5);
-    let run = app
-        .capture(&dir)
-        .unwrap_or_else(|e| panic!("capture {name}: {e}"));
+    let run = common_capture_inline(builder, SCENARIO, name, &steps, 90, 5);
     assert_snapshot(&run, SCENARIO, name);
     run
 }

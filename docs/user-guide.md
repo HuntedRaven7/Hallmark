@@ -558,6 +558,26 @@ keyboard assignment controls.
 Published commits require explicit confirmation before rewriting, and every step is guarded by
 byte-exact stash backups so no work is lost on failure.
 
+## Split view and repository tab groups (M7, #132)
+
+Open a side-by-side comparison with **Split view horizontally** (`mod+alt+shift+h`) or stack two
+panes with **Split view vertically** (`mod+alt+shift+v`). Pane 1 shows the active session; pane 2
+shows another session from the same repository group when available, with its own diff hunks,
+lanes and agent findings. Focus moves between panes with `alt+shift+g` / `alt+shift+v`,
+panes swap with `mod+alt+shift+w` and the split closes with `mod+alt+shift+c`.
+
+Drag the **split sash** between the panes to resize them (or use `mod+alt+shift+pageup` /
+`mod+alt+shift+pagedown` as keyboard equivalents). **Synchronized hunk navigation**
+(`mod+alt+shift+y`) keeps both panes on the same hunk so two diffs or lanes can be reviewed
+together; when off, each pane tracks its own hunk.
+
+When tabs span multiple repositories, a repository group bar above the tab strip lists each
+repository with its target branch and upstream commit status. Use `mod+alt+shift+right` /
+`mod+alt+shift+left`, `mod+shift+6`–`mod+shift+9`, or click a group to switch between them.
+`mod+alt+shift+0` cycles the active group's target branch. The split axis, sash position,
+focused pane, sync mode and group targets are saved with `.hallmark/sessions.json` and restored
+at launch.
+
 ## Where to go next
 
 - [Keyboard shortcut reference](keyboard.md) — every command and its platform-specific keys.
