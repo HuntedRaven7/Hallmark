@@ -1240,7 +1240,7 @@ pub fn open_in_session(s: &mut State, tx: &mut Tx) {
         .as_deref()
         .is_some_and(|fork| !fork.eq_ignore_ascii_case(&repo_slug))
         || cfg.fork_url.is_some();
-    let tab = PrReviewTab {
+    let mut tab = PrReviewTab {
         number,
         repo_slug: repo_slug.clone(),
         remote_url: String::new(),
