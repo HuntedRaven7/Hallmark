@@ -1,0 +1,5 @@
+[
+  {"t": 0.10, "type": "key", "name": "l", "cmd": true, "alt": true},
+  {"t": 0.25, "type": "tap", "key": "assignment-expand-0"},
+  {"t": 0.40, "type": "drag", "key": "assignment-hunk-handle-0-0", "to": "lane-drop-zone-0", "dur": 0.50}
+]
