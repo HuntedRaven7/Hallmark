@@ -158,7 +158,10 @@ fn is_windows_headless_flake(err: &TestError) -> bool {
 }
 
 /// Runs a headless capture, retrying up to three times on the intermittent Windows Rune crash.
-fn capture_retry(
+///
+/// Shared by all M7 scenarios — including scripts constructed inline in Rust — so the bounded
+/// retry applies uniformly across the three-OS CI matrix.
+pub fn capture_retry(
     scenario: &str,
     name: &str,
     mut run: impl FnMut() -> TestResult<HeadlessRun>,
@@ -194,6 +197,21 @@ pub fn capture_script(
 ) -> HeadlessRun {
     let dir = artifact_root(scenario).join(name);
     let steps = script(script_name);
+    capture_inline(builder, scenario, name, &steps, frames, every)
+}
+
+/// Captures an inline `InputScript` into `<artifact_root>/<scenario>/<os>/<name>/`,
+/// writing `script.json` alongside `snap.png` and `tree.json` and applying the bounded
+/// Windows headless retry.
+pub fn capture_inline(
+    builder: &HeadlessApp,
+    scenario: &str,
+    name: &str,
+    steps: &InputScript,
+    frames: usize,
+    every: usize,
+) -> HeadlessRun {
+    let dir = artifact_root(scenario).join(name);
     steps
         .write(&dir.join("script.json"))
         .expect("write scenario script");

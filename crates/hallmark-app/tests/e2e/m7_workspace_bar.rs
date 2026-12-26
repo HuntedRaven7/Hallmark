@@ -7,7 +7,9 @@
 use hallmark_test::git::GitFixture;
 use hallmark_test::headless::{HeadlessApp, InputScript};
 
-use crate::common::{app, assert_snapshot, capture, capture_script, has_command, repo_app};
+use crate::common::{
+    app, assert_snapshot, capture, capture_inline, capture_script, has_command, repo_app,
+};
 
 const SCENARIO: &str = "m7-workspace-bar";
 
@@ -356,12 +358,7 @@ fn m7_top_bar_menus_and_new_session() {
     // A scripted Escape closes the open menu without changing repository state.
     let mut escape = InputScript::new();
     escape.tap(0.10, "top-repo-switcher").key(0.30, "Escape");
-    let closed = builder
-        .run_script(
-            &escape,
-            &crate::common::artifact_root(SCENARIO).join("repo-escape"),
-        )
-        .expect("repo escape capture");
+    let closed = capture_inline(&builder, SCENARIO, "repo-escape", &escape, 60, 5);
     assert_snapshot(&closed, SCENARIO, "repo-escape");
     assert!(
         closed
