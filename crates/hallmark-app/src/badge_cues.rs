@@ -86,6 +86,15 @@ pub enum BadgeJump {
         commits: usize,
         path: Option<String>,
     },
+    /// Open a pending single-use agent approval in the Agent task tab.
+    AgentApproval {
+        approval_id: String,
+        tool: String,
+        repo: String,
+        digest: String,
+    },
+    /// Open per-repo agent permissions in the Agent task tab.
+    AgentPermissions { repo: String },
 }
 
 /// One status badge rendered inside a session tab.
@@ -678,6 +687,133 @@ pub fn findings_badge(data: &AgentFindingsData) -> Option<TabBadge> {
     })
 }
 
+/// Non-color cue for per-repo agent permission policy.
+#[must_use]
+pub const fn agent_permission_cue(read_only: bool) -> IndicatorCue {
+    if read_only {
+        IndicatorCue {
+            icon: "RO",
+            shape: "[RO]",
+            label: "AGENT PERMISSIONS READ-ONLY",
+        }
+    } else {
+        IndicatorCue {
+            icon: "P",
+            shape: "[P]",
+            label: "AGENT PERMISSION GRANTS",
+        }
+    }
+}
+
+/// Non-color cue for a pending single-use human approval.
+#[must_use]
+pub const fn agent_approval_cue() -> IndicatorCue {
+    IndicatorCue {
+        icon: "A",
+        shape: "[A]",
+        label: "SINGLE-USE APPROVAL REQUIRED",
+    }
+}
+
+/// Serde-safe per-repo permission projection for agent task tab/lane badges (#131).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentPermissionData {
+    pub repo: String,
+    pub grants: usize,
+    /// Granted permission names (e.g. `comment`, `suggest_change`).
+    pub grant_names: Vec<String>,
+    pub read_only: bool,
+    pub require_approval: bool,
+    /// Explicitly granted protected actions (never pushed or merged automatically).
+    pub protected_actions: Vec<String>,
+}
+
+/// Builds an actionable per-repo permission badge.
+#[must_use]
+pub fn agent_permission_badge(data: &AgentPermissionData) -> Option<TabBadge> {
+    let cue = agent_permission_cue(data.read_only);
+    let mut label = format!(
+        "{}: {} per-repo permission grant(s), {}",
+        cue.label,
+        data.grants,
+        if data.require_approval {
+            "human approval required for each mutation"
+        } else {
+            "approval required"
+        }
+    );
+    if !data.protected_actions.is_empty() {
+        label.push_str(&format!(
+            "; protected actions: {}",
+            data.protected_actions.join(", ")
+        ));
+    }
+    label.push_str("; no auto push or merge");
+    Some(TabBadge {
+        key: "agent_permissions",
+        text: if data.read_only {
+            cue.shape.to_owned()
+        } else {
+            format!("{} {}", cue.shape, data.grants)
+        },
+        tone: if data.read_only {
+            BadgeTone::Warn
+        } else {
+            BadgeTone::Accent
+        },
+        label,
+        jump: Some(BadgeJump::AgentPermissions {
+            repo: data.repo.clone(),
+        }),
+        skip_reason: None,
+    })
+}
+
+/// Serde-safe single-use approval projection for agent task tab/lane badges (#131).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentApprovalData {
+    pub pending: usize,
+    pub first_approval_id: Option<String>,
+    pub first_tool: Option<String>,
+    pub first_repo: Option<String>,
+    pub first_digest: Option<String>,
+}
+
+/// Builds an actionable single-use approval badge, or `None` when none are pending.
+#[must_use]
+pub fn agent_approval_badge(data: &AgentApprovalData) -> Option<TabBadge> {
+    if data.pending == 0 {
+        return None;
+    }
+    let cue = agent_approval_cue();
+    let jump = data
+        .first_approval_id
+        .as_ref()
+        .map(|approval_id| BadgeJump::AgentApproval {
+            approval_id: approval_id.clone(),
+            tool: data.first_tool.clone().unwrap_or_default(),
+            repo: data.first_repo.clone().unwrap_or_default(),
+            digest: data.first_digest.clone().unwrap_or_default(),
+        });
+    Some(TabBadge {
+        key: "agent_approvals",
+        text: format!("{}{}", cue.shape, data.pending),
+        tone: if data.pending > 1 {
+            BadgeTone::Danger
+        } else {
+            BadgeTone::Warn
+        },
+        label: format!(
+            "{}: {} pending single-use approval(s) bound to exact request bytes; no auto push or merge",
+            cue.label, data.pending
+        ),
+        jump,
+        skip_reason: None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -715,5 +851,49 @@ mod tests {
         assert_eq!(format_duration(45), "45s");
         assert_eq!(format_duration(150), "2m30s");
         assert_eq!(format_duration(3_720), "1h2m");
+        assert_eq!(agent_permission_cue(true).shape, "[RO]");
+        assert_eq!(agent_permission_cue(false).shape, "[P]");
+        assert_eq!(agent_approval_cue().shape, "[A]");
+    }
+
+    #[test]
+    fn agent_permission_and_approval_badges_are_actionable() {
+        let read_only = agent_permission_badge(&AgentPermissionData {
+            repo: "acme/widget".to_owned(),
+            read_only: true,
+            require_approval: true,
+            ..AgentPermissionData::default()
+        })
+        .expect("read-only badge");
+        assert_eq!(read_only.key, "agent_permissions");
+        assert_eq!(read_only.text, "[RO]");
+        assert!(read_only.label.contains("no auto push or merge"));
+        assert_eq!(
+            read_only.jump,
+            Some(BadgeJump::AgentPermissions {
+                repo: "acme/widget".to_owned()
+            })
+        );
+
+        let approval = agent_approval_badge(&AgentApprovalData {
+            pending: 2,
+            first_approval_id: Some("approval-7".to_owned()),
+            first_tool: Some("hallmark.comment".to_owned()),
+            first_repo: Some("acme/widget".to_owned()),
+            first_digest: Some("deadbeef".to_owned()),
+        })
+        .expect("approval badge");
+        assert_eq!(approval.key, "agent_approvals");
+        assert_eq!(approval.text, "[A]2");
+        assert_eq!(
+            approval.jump,
+            Some(BadgeJump::AgentApproval {
+                approval_id: "approval-7".to_owned(),
+                tool: "hallmark.comment".to_owned(),
+                repo: "acme/widget".to_owned(),
+                digest: "deadbeef".to_owned(),
+            })
+        );
+        assert!(agent_approval_badge(&AgentApprovalData::default()).is_none());
     }
 }

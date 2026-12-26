@@ -1,0 +1,4 @@
+[
+  {"t": 0.05, "type": "wheel", "key": "agent-review-body", "dx": 0, "dy": -600},
+  {"t": 0.15, "type": "tap", "key": "agent-rollback-0"}
+]

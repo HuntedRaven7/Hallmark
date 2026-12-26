@@ -76,6 +76,8 @@ pub struct AgentReviewState {
     pub pending_suggestion: Option<PendingSuggestion>,
     pub checkpoints: Vec<CheckpointSummary>,
     pub approvals: Vec<ApprovalItem>,
+    /// Approval highlighted when jumped to from a tab or lane badge.
+    pub selected_approval: Option<String>,
     pub verification: Option<FindingVerification>,
     pub status: String,
 }
@@ -93,6 +95,7 @@ impl Default for AgentReviewState {
             pending_suggestion: None,
             checkpoints: Vec::new(),
             approvals: Vec::new(),
+            selected_approval: None,
             verification: None,
             status: String::new(),
         }
@@ -119,6 +122,7 @@ impl AgentReviewState {
             pending_suggestion: None,
             checkpoints,
             approvals,
+            selected_approval: None,
             verification: None,
             status: String::new(),
         }
@@ -403,10 +407,11 @@ pub fn apply_confirmed(s: &mut State) {
         s.set_status("No suggestion awaiting confirmation".to_owned());
         return;
     };
-    let Some(root) = s.agent_review.repo_root.clone() else {
+    let root = task_root(s);
+    if root.as_os_str().is_empty() {
         s.set_status("No repository open".to_owned());
         return;
-    };
+    }
     if !safe_relative_path(&pending.path) {
         s.set_status(format!("Unsafe suggestion path: {}", pending.path));
         return;
@@ -478,12 +483,22 @@ pub fn dismiss_selected(s: &mut State, _: &mut Tx) {
     dismiss_finding(s, &id);
 }
 
+/// Root whose files agent actions may touch: the isolated task worktree when present,
+/// never the primary workspace working tree.
+fn task_root(s: &State) -> PathBuf {
+    crate::agent_task_tab::active_worktree_root(s)
+        .map(Path::to_path_buf)
+        .or_else(|| s.agent_review.repo_root.clone())
+        .unwrap_or_default()
+}
+
 /// Run the repo's configured test command with Hallmark's own `VerifyRunner`.
 pub fn run_verification(s: &mut State, _: &mut Tx) {
-    let Some(root) = s.agent_review.repo_root.clone() else {
+    let root = task_root(s);
+    if root.as_os_str().is_empty() {
         s.set_status("No repository open".to_owned());
         return;
-    };
+    }
     if !s.headless {
         s.dispatch(changes::RepoAction::RunVerify);
         s.set_status("Running configured verification".to_owned());
@@ -524,23 +539,37 @@ pub fn deny_selected(s: &mut State, _: &mut Tx) {
 }
 
 pub fn decide_approval(s: &mut State, approval_id: &str, approve: bool) {
-    let Some(item) = s
+    let Some(index) = s
         .agent_review
         .approvals
-        .iter_mut()
-        .find(|item| item.approval_id == approval_id)
+        .iter()
+        .position(|item| item.approval_id == approval_id)
     else {
         s.set_status(format!("Approval {approval_id} is not pending"));
         return;
     };
+    let item = &s.agent_review.approvals[index];
     if item.status != "pending" {
         return;
     }
-    item.status = if approve { "granted" } else { "denied" }.to_owned();
+    let repo = item.repo.clone();
+    let permission = item.permission.clone();
     let tool = item.tool.clone();
+    if approve && !crate::agent_task_tab::permission_allows(s, &repo, &permission) {
+        s.set_status(format!(
+            "Per-repo permission '{permission}' not granted for {repo} — approval refused"
+        ));
+        return;
+    }
+    s.agent_review.approvals[index].status = if approve { "granted" } else { "denied" }.to_owned();
+    if s.agent_review.selected_approval.as_deref() == Some(approval_id) {
+        s.agent_review.selected_approval = None;
+    }
     s.agent_review.persist();
+    crate::agent_task_tab::refresh_approvals(s);
+    crate::agent_task_tab::sync_badges(s);
     s.set_status(format!(
-        "{} approval {approval_id} for {tool}",
+        "{} single-use approval {approval_id} for {tool}",
         if approve { "Granted" } else { "Denied" }
     ));
 }
@@ -593,8 +622,10 @@ pub fn refresh_checkpoints(s: &mut State) {
     s.agent_review.checkpoints = checkpoints;
 }
 
+/// Subset of `hallmark_agent::checkpoints::CheckpointLedger` written to
+/// `<git-dir>/hallmark-agent/<task>-<agent>.json`. Unknown fields are ignored so ledgers
+/// written by newer agent builds still load.
 #[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct AgentCheckpointLedger {
     task_id: String,
     agent: String,
@@ -604,7 +635,6 @@ struct AgentCheckpointLedger {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct AgentCheckpoint {
     id: String,
     step: usize,
@@ -631,18 +661,19 @@ pub fn rollback_to_checkpoint(s: &mut State, checkpoint_id: &str) {
         s.set_status(format!("Worktree for {} is no longer present", cp.agent));
         return;
     }
+    let root = crate::agent_task_tab::strip_extended_prefix(&cp.root);
     let reset = std::process::Command::new("git")
-        .current_dir(&cp.root)
+        .current_dir(&root)
         .args(["reset", "--hard", &cp.commit])
         .output();
     let clean = std::process::Command::new("git")
-        .current_dir(&cp.root)
+        .current_dir(&root)
         .args(["clean", "-fd"])
         .output();
     match (reset, clean) {
         (Ok(reset), Ok(clean)) if reset.status.success() && clean.status.success() => {
-            s.agent_review.status = format!("Rolled back {} to {}", cp.agent, cp.id);
             refresh_checkpoints(s);
+            s.agent_review.status = format!("Rolled back {} to {}", cp.agent, cp.id);
             s.set_status(s.agent_review.status.clone());
         }
         (Ok(out), _) | (_, Ok(out)) => {
@@ -727,6 +758,75 @@ pub fn compare_agents(agent: &AgentReviewState, task: &str) -> Option<String> {
         format!("{}: {} checkpoint(s), {verify}", who, cps.len())
     };
     Some(format!("{} | {}", summary(left), summary(right)))
+}
+
+/// One agent's side of a side-by-side task comparison.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentCompareSide {
+    pub agent: String,
+    pub checkpoints: usize,
+    pub verification: String,
+    pub open_findings: usize,
+    pub pending_approvals: usize,
+    pub worktree: Option<PathBuf>,
+}
+
+/// Detailed side-by-side comparison of two agents on the same task, from checkpoint ledgers
+/// and review metadata. Returns `None` when fewer than two agents participated.
+#[must_use]
+pub fn compare_agents_detailed(
+    agent: &AgentReviewState,
+    task: &str,
+) -> Option<(AgentCompareSide, AgentCompareSide)> {
+    let mut names: Vec<&str> = agent
+        .checkpoints
+        .iter()
+        .filter(|cp| cp.task_id == task)
+        .map(|cp| cp.agent.as_str())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if names.len() < 2 {
+        return None;
+    }
+    let right = names.pop()?;
+    let left = names.pop()?;
+    let side = |who: &str| AgentCompareSide {
+        agent: who.to_owned(),
+        checkpoints: agent
+            .checkpoints
+            .iter()
+            .filter(|cp| cp.task_id == task && cp.agent == who)
+            .count(),
+        verification: agent
+            .checkpoints
+            .iter()
+            .filter(|cp| cp.task_id == task && cp.agent == who)
+            .rev()
+            .find_map(|cp| cp.verification.as_ref())
+            .map_or_else(
+                || "not verified".to_owned(),
+                FindingVerification::status_label,
+            ),
+        open_findings: agent
+            .metadata
+            .findings
+            .findings
+            .iter()
+            .filter(|f| f.is_open() && f.source_agent == who)
+            .count(),
+        pending_approvals: agent
+            .approvals
+            .iter()
+            .filter(|a| a.status == "pending" && a.tool.contains(who))
+            .count(),
+        worktree: agent
+            .checkpoints
+            .iter()
+            .find(|cp| cp.task_id == task && cp.agent == who)
+            .map(|cp| cp.root.clone()),
+    };
+    Some((side(left), side(right)))
 }
 
 fn safe_relative_path(path: &str) -> bool {
@@ -1262,7 +1362,10 @@ fn approvals_section(agent: &AgentReviewState, p: &PaintTokens) -> El {
         .w_full()
         .gap(space::S1)
         .child(section(
-            &format!("Approvals ({} pending)", agent.pending_approvals().len()),
+            &format!(
+                "Single-use approvals ({} pending)",
+                agent.pending_approvals().len()
+            ),
             "agent-approvals-title",
             p,
         ));
@@ -1275,17 +1378,33 @@ fn approvals_section(agent: &AgentReviewState, p: &PaintTokens) -> El {
         );
     }
     for (i, item) in agent.approvals.iter().enumerate() {
+        let selected = agent.selected_approval.as_deref() == Some(item.approval_id.as_str());
         col = col.child(
             row()
                 .key(format!("agent-approval-{i}"))
                 .role("row")
-                .label(format!("{} {} {}", item.tool, item.permission, item.status))
+                .label(format!(
+                    "{} {} {} (single-use, digest {})",
+                    item.tool, item.permission, item.status, item.request_digest
+                ))
+                .checked(selected)
                 .w_full()
                 .px(space::S2)
                 .gap(space::S2)
                 .items_center()
-                .fill(p.control)
-                .border(1.0, p.separator)
+                .fill(if selected {
+                    p.accent_selection_bg
+                } else {
+                    p.control
+                })
+                .border(
+                    1.0,
+                    if selected {
+                        p.accent_selection_border
+                    } else {
+                        p.separator
+                    },
+                )
                 .child(
                     text(format!("{} · {}", item.tool, item.status))
                         .font(type_::MONO_CAPTION)
