@@ -1,6 +1,6 @@
 [
   {"t": 0.05, "type": "key", "name": "o", "cmd": true, "alt": true, "shift": true},
   {"t": 0.20, "type": "tap", "key": "lane-toggle-files-0"},
-  {"t": 0.35, "type": "key", "name": "b", "cmd": true, "alt": true, "shift": true},
+  {"t": 0.35, "type": "key", "name": "g", "cmd": true, "alt": true, "shift": true},
   {"t": 0.55, "type": "key", "name": "Enter", "alt": true, "shift": true}
 ]

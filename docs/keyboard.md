@@ -218,8 +218,8 @@ Commands are grouped by category in registration order.
 | Edit message of selected commit | `mod+alt+shift+e` | `⌥⇧⌘E` | `Ctrl+Alt+Shift+E` | `commit.edit_message` |
 | Uncommit selected file from commit | `mod+alt+shift+d` | `⌥⇧⌘D` | `Ctrl+Alt+Shift+D` | `commit.uncommit_file` |
 | Undo commit (leave changes uncommitted) | `mod+alt+shift+z` | `⌥⇧⌘Z` | `Ctrl+Alt+Shift+Z` | `commit.undo_commit` |
-| Squash selected commit with previous | `mod+alt+shift+b` | `⌥⇧⌘B` | `Ctrl+Alt+Shift+B` | `commit.squash_previous` |
-| Split selected commit (empty commit + changes) | `mod+alt+shift+i` | `⌥⇧⌘I` | `Ctrl+Alt+Shift+I` | `commit.split` |
+| Squash selected commit with previous | `mod+alt+shift+g` | `⌥⇧⌘G` | `Ctrl+Alt+Shift+G` | `commit.squash_previous` |
+| Split selected commit (empty commit + changes) | `mod+alt+shift+m` | `⌥⇧⌘M` | `Ctrl+Alt+Shift+M` | `commit.split` |
 | Move selected commit card up | `mod+alt+shift+k` | `⌥⇧⌘K` | `Ctrl+Alt+Shift+K` | `commit.card_up` |
 | Move selected commit card down | `mod+alt+shift+j` | `⌥⇧⌘J` | `Ctrl+Alt+Shift+J` | `commit.card_down` |
 | Move selected commit to next lane | `mod+alt+shift+l` | `⌥⇧⌘L` | `Ctrl+Alt+Shift+L` | `commit.move_to_lane` |
@@ -236,6 +236,8 @@ Commands are grouped by category in registration order.
 | Previous unassigned change | `mod+alt+k` | `⌥⌘K` | `Ctrl+Alt+K` | `assignment.previous` |
 | Assign selection to focused lane | `mod+alt+enter` | `⌥⌘↩` | `Ctrl+Alt+Enter` | `assignment.to_lane` |
 | Assign selection to new lane | `mod+alt+shift+n` | `⌥⇧⌘N` | `Ctrl+Alt+Shift+N` | `assignment.to_new_lane` |
+| Commit to new branch / Start session | `mod+alt+shift+b` | `⌥⇧⌘B` | `Ctrl+Alt+Shift+B` | `unassigned.commit_to_new_session` |
+| Opt in to streaming huge diff | `mod+alt+shift+i` | `⌥⇧⌘I` | `Ctrl+Alt+Shift+I` | `unassigned.load_huge_diff` |
 | Unassign selection from lane | `mod+alt+shift+u` | `⌥⇧⌘U` | `Ctrl+Alt+Shift+U` | `assignment.unassign` |
 
 ## Absorb

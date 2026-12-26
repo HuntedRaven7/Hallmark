@@ -289,6 +289,40 @@ recorded with the session they affected.
   restores HEAD, index, working tree and session metadata. When uncommitted changes or an
   in-progress merge/rebase would be lost, the revert is refused with a plain-language warning.
 
+## Unassigned changes column (M7 workspace)
+
+The first column of the lane board (`mod+alt+l`) lists every working-tree change not yet assigned
+to a lane: added, modified, deleted, renamed, untracked, conflicted, binary and copied files (#117).
+Each card shows a status word, path, `+`/`−` line counts, hunk count, risk flag badges from
+`RiskEngine` and notices for binary, conflicted, large or huge files.
+
+- Drag a file, hunk or individual line card onto a lane's **Start a commit...** zone to assign it,
+  or onto a commit card in a lane's rail to preview absorbing it into that commit
+  (`mod+alt+shift+enter` confirms, `mod+alt+shift+x` cancels).
+- Keyboard equivalents are `alt+s` (stage file), `alt+h` (stage hunk), `alt+l` (stage line),
+  `mod+alt+enter` (assign to focused lane), and the **Assignment** commands in the command palette
+  (`mod+p`). Expand a file card's **hunks** button to select individual hunks and lines.
+- **New branch / Start session** (`mod+alt+shift+b`, also a button in the column) prompts for a
+  branch/session name, then creates a new branch-lane session from the selected unassigned changes
+  and confirms the result in plain language.
+- Binary files show a text-diff-unavailable notice; large files offer **Load** (`alt+o`), and
+  files at or above 100,000 diff lines offer **Stream** (`mod+alt+shift+i`) to opt in to the
+  bounded streaming huge-diff viewer.
+
+### Assigning and unassigning lanes (M7)
+
+Drop a file, hunk or line onto a lane card or its **Start a commit...** staged drop zone to assign
+it (#119). The same action is available from the command palette with **Assign selection to
+focused lane** (`mod+alt+enter`), **Assign selection to new lane** (`mod+alt+shift+n`) and
+**Unassign selection from lane** (`mod+alt+shift+u`). Unassignment reverses the exact staged
+selection and restores the change to Unassigned, leaving working-tree bytes untouched.
+
+Assignment follows explicit backend capabilities: Git sessions stage whole files or individual
+hunks/lines in the index (or an isolated lane worktree) through the bounded `ProcessPool`, while
+jj sessions map assignment to `jj split` and unassignment to `jj restore` / operation-log undo
+without pretending a Git index exists. Conflicted or diverged files are refused and explained in
+the **Conflict resolver** panel on the lane board.
+
 ## Focus pane (M7 workspace)
 
 The **Focus** view (`mod+5`, or the Focus button in the navigation rail) is the third column of

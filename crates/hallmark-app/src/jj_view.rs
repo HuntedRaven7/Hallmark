@@ -29,9 +29,13 @@ use rune::tok::{space, type_};
 use rune::{Color, Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
 
 use crate::State;
+use crate::assignment::{
+    AssignmentBackend, AssignmentRecord, assignment_label, working_tree_bytes,
+};
 use crate::changes::{self, ChangeSection, RepoEvent, RepoSnapshot};
 use crate::command::CommandId;
 use crate::diff_view;
+use crate::lane_board::AssignmentGranularity;
 use crate::theme;
 
 /// Plain-language repository metadata read from [`JjBackend`] off the frame loop.
@@ -99,6 +103,21 @@ pub enum JjAction {
     /// Absorb `@` changes into mutable ancestors, optionally restricted to `paths` (#129).
     Absorb(Vec<String>),
     CreateBookmark,
+    /// Assign a file/hunk/line to a lane via `jj split` (#119).
+    Assign {
+        lane_id: String,
+        lane_title: String,
+        path: String,
+        granularity: AssignmentGranularity,
+        hunk_index: Option<usize>,
+        line_index: Option<usize>,
+    },
+    /// Reverse a lane assignment via `jj restore` (file) or op-log undo (partial).
+    Unassign {
+        path: String,
+        key: Option<String>,
+        granularity: AssignmentGranularity,
+    },
     /// Move an existing local jj bookmark onto `@`.
     MoveBookmark(String),
 }
@@ -277,6 +296,7 @@ async fn load_jj_async(
         outgoing_commits: Vec::new(),
         outgoing_diff: Diff::default(),
         risk_report: hallmark_review::risk::RiskReport::default(),
+        working_risk_report: hallmark_review::risk::RiskReport::default(),
         repo_state: RepoState::default(),
         verify_config: None,
         verify_store: VerificationStore::default(),
@@ -330,6 +350,33 @@ pub fn perform(
     let (Some(backend), Some(repo)) = (backend, repo) else {
         return RepoEvent::Error("No jj repository open".to_owned());
     };
+    if matches!(action, JjAction::Assign { .. } | JjAction::Unassign { .. }) {
+        return match action {
+            JjAction::Assign {
+                lane_id,
+                lane_title,
+                path,
+                granularity,
+                hunk_index,
+                line_index,
+            } => jj_assign(
+                backend,
+                repo,
+                &lane_id,
+                &lane_title,
+                &path,
+                granularity,
+                hunk_index,
+                line_index,
+            ),
+            JjAction::Unassign {
+                path,
+                key,
+                granularity,
+            } => jj_unassign(backend, repo, &path, key, granularity),
+            _ => unreachable!("assignment actions handled above"),
+        };
+    }
     let result = match action {
         JjAction::Refresh => Ok(None),
         JjAction::SplitFile(path) => block_on(backend.split(
@@ -418,6 +465,9 @@ pub fn perform(
         JjAction::MoveBookmark(name) => block_on(backend.move_bookmark(repo, &name, "@"))
             .map(|_| Some(format!("Moved bookmark '{name}' to @")))
             .map_err(|e| e.to_string()),
+        JjAction::Assign { .. } | JjAction::Unassign { .. } => {
+            unreachable!("assignment actions return before the general dispatch")
+        }
     };
     match result {
         Ok(last_action) => match load_jj(backend, repo) {
@@ -429,6 +479,152 @@ pub fn perform(
             Err(err) => RepoEvent::Error(err),
         },
         Err(err) => RepoEvent::Error(err),
+    }
+}
+
+fn jj_root(repo: &RepoId) -> Result<PathBuf, String> {
+    find_jj_root(Path::new(repo.as_str()))
+        .and_then(|root| std::fs::canonicalize(root).ok())
+        .ok_or_else(|| "jj workspace root unavailable".to_owned())
+}
+
+fn jj_conflict_explanations(backend: &JjBackend, repo: &RepoId) -> Vec<String> {
+    block_on(backend.conflicts(repo, &ChangeId::new("working-copy")))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|conflict| {
+            format!(
+                "Conflict in {} ({:?}): resolve before assignment",
+                conflict.path, conflict.status
+            )
+        })
+        .collect()
+}
+
+/// Assign a file, hunk or line to a lane via `jj split` (#119).
+///
+/// jj has no staging index: the selected work is split into its own change while the working
+/// tree bytes stay byte-for-byte identical.
+#[allow(clippy::too_many_arguments)]
+fn jj_assign(
+    backend: &JjBackend,
+    repo: &RepoId,
+    lane_id: &str,
+    lane_title: &str,
+    path: &str,
+    granularity: AssignmentGranularity,
+    hunk_index: Option<usize>,
+    line_index: Option<usize>,
+) -> RepoEvent {
+    let caps = backend.capabilities();
+    if caps.supports_vcs(VcsCapability::StagingIndex)
+        || caps.supports_vcs(VcsCapability::PartialStaging)
+        || !caps.supports_vcs(VcsCapability::WorkingCopyChange)
+        || !caps.supports_vcs(VcsCapability::Split)
+    {
+        return RepoEvent::Error(
+            "assignment requires jj working-copy split capabilities; no Git index is assumed"
+                .to_owned(),
+        );
+    }
+    let root = match jj_root(repo) {
+        Ok(root) => root,
+        Err(err) => return RepoEvent::Error(err),
+    };
+    let before = match working_tree_bytes(&root, path) {
+        Ok(bytes) => bytes,
+        Err(err) => return RepoEvent::Error(err),
+    };
+    let conflicts = jj_conflict_explanations(backend, repo);
+    if !conflicts.is_empty() {
+        return RepoEvent::Conflicts(conflicts);
+    }
+    let label = assignment_label(path, granularity, hunk_index, line_index);
+    let selection = match granularity {
+        AssignmentGranularity::File => SplitSelection::Files(vec![path.to_owned()]),
+        AssignmentGranularity::Hunk => SplitSelection::Hunks(vec![HunkSelection {
+            path: path.to_owned(),
+            hunk_index: hunk_index.unwrap_or(0),
+            line_indices: None,
+        }]),
+        AssignmentGranularity::Line => SplitSelection::Lines(vec![HunkSelection {
+            path: path.to_owned(),
+            hunk_index: hunk_index.unwrap_or(0),
+            line_indices: line_index.map(|index| vec![index]),
+        }]),
+    };
+    let request = SplitRequest {
+        rev: None,
+        selection,
+        selected_message: Some(format!("Assign {label} to lane {lane_title}")),
+        remaining_message: Some("Unassigned working copy".to_owned()),
+    };
+    if let Err(err) = block_on(backend.split(repo, request)) {
+        let conflicts = jj_conflict_explanations(backend, repo);
+        return if conflicts.is_empty() {
+            RepoEvent::Error(format!("{err}; working-tree bytes were preserved"))
+        } else {
+            RepoEvent::Conflicts(conflicts)
+        };
+    }
+    if working_tree_bytes(&root, path).ok().flatten() != before {
+        let _ = block_on(backend.undo(repo, None));
+        return RepoEvent::Error(format!(
+            "jj split changed working-tree bytes for {path}; undone to preserve work"
+        ));
+    }
+    RepoEvent::Assigned(AssignmentRecord::new(
+        lane_id,
+        lane_title,
+        path,
+        granularity,
+        hunk_index,
+        line_index,
+        None,
+        AssignmentBackend::JjSplit,
+    ))
+}
+
+/// Reverse a jj lane assignment via `jj restore` (whole file) or op-log undo (hunk/line).
+fn jj_unassign(
+    backend: &JjBackend,
+    repo: &RepoId,
+    path: &str,
+    key: Option<String>,
+    granularity: AssignmentGranularity,
+) -> RepoEvent {
+    let root = match jj_root(repo) {
+        Ok(root) => root,
+        Err(err) => return RepoEvent::Error(err),
+    };
+    let before = match working_tree_bytes(&root, path) {
+        Ok(bytes) => bytes,
+        Err(err) => return RepoEvent::Error(err),
+    };
+    let result = match granularity {
+        AssignmentGranularity::File => {
+            block_on(backend.restore(repo, &[path.to_owned()])).map(|_| ())
+        }
+        AssignmentGranularity::Hunk | AssignmentGranularity::Line => {
+            block_on(backend.undo(repo, None)).map(|_| ())
+        }
+    };
+    if let Err(err) = result {
+        let conflicts = jj_conflict_explanations(backend, repo);
+        return if conflicts.is_empty() {
+            RepoEvent::Error(format!("{err}; working-tree bytes were preserved"))
+        } else {
+            RepoEvent::Conflicts(conflicts)
+        };
+    }
+    if working_tree_bytes(&root, path).ok().flatten() != before {
+        return RepoEvent::Error(format!(
+            "unassignment of {path} changed working-tree bytes; refusing to lose work"
+        ));
+    }
+    RepoEvent::Unassigned {
+        path: path.to_owned(),
+        key,
     }
 }
 
