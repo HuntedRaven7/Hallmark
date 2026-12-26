@@ -26,6 +26,7 @@ use hallmark_forge::credentials::{
 };
 use hallmark_forge::github::checks::{ChecksClient, LogOptions};
 use hallmark_forge::github::review::{GitHubReviewClient, ReviewThread};
+use hallmark_forge::github::since_last_review::review_range_from_detail;
 use hallmark_forge::github::{
     GitHubConfig, GitHubProvider, PrDetail, TimelineEvent, TimelineEventKind,
 };
@@ -318,7 +319,6 @@ fn derive_fork_url(remote_url: &str, fork_slug: &str) -> Option<String> {
 
 /// Pending mutation awaiting explicit user approval.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
 pub struct PendingPrMutation {
     pub session_id: SessionId,
     pub account_id: String,
@@ -1182,7 +1182,7 @@ pub fn select_account(s: &mut State, tx: &mut Tx, account_id: &str) {
     {
         let mut tab = tab;
         tab.account_id = account_id.to_owned();
-        s.pr_review.tabs.insert(id.clone(), tab);
+        s.pr_review.tabs.insert(id.clone(), tab.clone());
         dispatch_load(s, &id, &tab, account_id);
     }
     s.set_status(format!("PR review account: {account_id}"));
@@ -1241,7 +1241,7 @@ pub fn open_in_session(s: &mut State, tx: &mut Tx) {
         author: String::new(),
         state: ReviewState::Open,
         source_branch: cfg.source_branch.clone().unwrap_or_default(),
-        target_branch: s.workspace_bar.target_branch.clone(),
+        target_branch: s.workspace_bar.target_branch.clone().unwrap_or_default(),
         fork_repo: cfg.fork_repo.clone(),
         fork_url: cfg.fork_url.clone(),
         editable: cfg.editable,
@@ -1259,7 +1259,7 @@ pub fn open_in_session(s: &mut State, tx: &mut Tx) {
     session.id = SessionId::new(format!("pr-{number}"));
     session.pr_number = Some(number);
     session.forge = Some(ForgeKind::GitHub);
-    session.target_branch = tab.target_branch.clone();
+    session.target_branch = Some(tab.target_branch.clone());
     let mut lane = SessionLane::new(format!("pr/{number}"), tab.title.clone());
     if !tab.head_sha.is_empty() {
         lane.change_id = Some(hallmark_core::ChangeId::new(tab.head_sha.clone()));
@@ -1997,7 +1997,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             button,
             "button",
             format!("Review as {}", account.login),
-            p,
+            &p,
         ));
     }
     for section in PrSection::all() {
@@ -2007,7 +2007,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             key,
             section.label().to_owned(),
             s.pr_review.section == target,
-            p,
+            &p,
             move |st: &mut State, tx: &mut Tx| {
                 st.pr_review.section = target;
                 st.set_status(format!("PR review: {}", target.label()));
@@ -2024,8 +2024,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
-        .child(section_header(s, tab, p))
-        .child(section_detail(s, tab, p))
+        .child(section_header(s, tab, &p))
+        .child(section_detail(s, tab, &p))
         .child(
             col()
                 .key("pr-review-rows-viewport")
@@ -2052,7 +2052,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .child(side_panel(s, tab, p))
+        .child(side_panel(s, tab, &p))
         .child(main);
 
     col()
@@ -2068,7 +2068,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 fn section_header(s: &State, tab: &PrReviewTab, p: &PaintTokens) -> El {
-    let text = match s.pr_review.section {
+    let heading = match s.pr_review.section {
         PrSection::Detail => format!(
             "#{} {} · by {} · {} → {} · {}",
             tab.number,
@@ -2109,7 +2109,7 @@ fn section_header(s: &State, tab: &PrReviewTab, p: &PaintTokens) -> El {
         .fill(p.card)
         .border(1.0, p.separator)
         .child(
-            text(text.as_str())
+            text(heading.as_str())
                 .key("pr-review-section-title")
                 .font(type_::LABEL)
                 .color(p.text)
@@ -2207,7 +2207,7 @@ fn render_section_row(s: &State, i: usize) -> El {
                         st.pr_review.selected_file = i;
                         st.set_status(format!("Selected PR file: {path}"));
                     });
-                theme::focus_ring(el, p)
+                theme::focus_ring(el, &p)
             },
         ),
         PrSection::Ci => tab.checks.get(i).map_or_else(
@@ -2251,7 +2251,7 @@ fn render_section_row(s: &State, i: usize) -> El {
                         load_check_logs(st, &check_id);
                         st.set_status(format!("Requested CI logs: {check_name}"));
                     });
-                theme::focus_ring(el, p)
+                theme::focus_ring(el, &p)
             },
         ),
         PrSection::Threads => tab.threads.get(i).map_or_else(
@@ -2294,7 +2294,7 @@ fn render_section_row(s: &State, i: usize) -> El {
                     .on_press(move |st: &mut State, _: &mut Tx| {
                         st.pr_review.selected_thread = Some(thread_id.clone());
                     });
-                theme::focus_ring(el, p)
+                theme::focus_ring(el, &p)
             },
         ),
         PrSection::Since => tab
@@ -2405,7 +2405,7 @@ fn section_detail(s: &State, tab: &PrReviewTab, p: &PaintTokens) -> El {
                         .color(p.text_secondary),
                 );
             if let Some(patch) = file.and_then(|f| f.patch.as_deref()) {
-                let mut viewport = col()
+                let viewport = col()
                     .key("pr-review-patch-viewport")
                     .w_full()
                     .grow(1.0)
@@ -2667,7 +2667,7 @@ fn post_comment(s: &mut State, tx: &mut Tx) {
         .and_then(|tab| {
             tab.threads
                 .iter()
-                .find(|t| t.id == s.pr_review.selected_thread)
+                .find(|t| s.pr_review.selected_thread.as_deref() == Some(t.id.as_str()))
                 .or_else(|| tab.threads.first())
                 .map(|t| (t.path.clone(), t.line))
         })
@@ -3098,13 +3098,11 @@ fn cleanup_dialog(prompt: &PrClosePrompt, p: &PaintTokens) -> El {
                     cancel_overlays,
                 )),
         );
-    Some(
-        el().key("pr-review-cleanup-scrim")
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .fill(p.scrim)
-            .center()
-            .child(dialog),
-    )
+    el().key("pr-review-cleanup-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(p.scrim)
+        .center()
+        .child(dialog)
 }
 
 #[cfg(test)]
