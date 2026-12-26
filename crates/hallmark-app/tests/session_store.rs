@@ -662,7 +662,11 @@ fn split_and_tab_group_layout_round_trips_and_sanitizes() {
     );
     assert_eq!(store.layout.active_tab_group.as_deref(), Some("alpha"));
     assert_eq!(
-        store.layout.tab_group_targets.get("beta").map(String::as_str),
+        store
+            .layout
+            .tab_group_targets
+            .get("beta")
+            .map(String::as_str),
         Some("origin/develop")
     );
 
@@ -685,7 +689,12 @@ fn split_and_tab_group_layout_round_trips_and_sanitizes() {
         Some(SessionId::new("group-1-0"))
     );
     assert_eq!(
-        restored.tabs.groups.groups.get("beta").and_then(|g| g.target_branch.as_deref()),
+        restored
+            .tabs
+            .groups
+            .groups
+            .get("beta")
+            .and_then(|g| g.target_branch.as_deref()),
         Some("origin/develop")
     );
     assert_eq!(restored.tabs.groups.order.len(), 3);

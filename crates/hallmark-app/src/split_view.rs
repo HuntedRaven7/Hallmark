@@ -15,10 +15,10 @@ use crate::command::Command;
 use crate::lane_board::SplitAxis;
 use crate::session::{SessionId, SessionKind};
 use crate::shell::ViewId;
-use crate::theme::{self, PaintTokens};
 use crate::tabs;
+use crate::theme::{self, PaintTokens};
 use rune::tok::{space, type_};
-use rune::{Cx, Cursor, Drag, El, Orientation, Phase, Tx, col, el, memo, row, text};
+use rune::{Cursor, Cx, Drag, El, Orientation, Phase, Tx, col, el, memo, row, text};
 
 /// Minimum fraction of the split container owned by the first pane.
 pub const MIN_SPLIT_RATIO: f32 = 0.2;
@@ -101,7 +101,9 @@ pub fn sync_from_active(s: &mut State) {
     pane.selected_lane = if s.view == ViewId::Focus {
         s.focus_pane.selected_lane
     } else {
-        s.sessions.active().map_or(0, |session| session.selected_lane)
+        s.sessions
+            .active()
+            .map_or(0, |session| session.selected_lane)
     };
     pane.view = view_label(s.view).to_owned();
 }
@@ -144,9 +146,10 @@ pub fn open_split(s: &mut State, _tx: &mut Tx, axis: SplitAxis) {
         .as_ref()
         .and_then(|id| s.sessions.find(id))
         .and_then(|session| {
-            s.sessions.sessions().iter().find(|other| {
-                other.id != session.id && other.repo_id == session.repo_id
-            })
+            s.sessions
+                .sessions()
+                .iter()
+                .find(|other| other.id != session.id && other.repo_id == session.repo_id)
         })
         .or_else(|| {
             active.as_ref().and_then(|id| {
@@ -161,7 +164,10 @@ pub fn open_split(s: &mut State, _tx: &mut Tx, axis: SplitAxis) {
     s.split_view.panes[0] = SplitPaneState {
         session_id: active.clone(),
         selected_hunk: hunk,
-        selected_lane: s.sessions.active().map_or(0, |session| session.selected_lane),
+        selected_lane: s
+            .sessions
+            .active()
+            .map_or(0, |session| session.selected_lane),
         view: view_label(s.view).to_owned(),
     };
     s.split_view.panes[1] = SplitPaneState {
@@ -297,7 +303,11 @@ pub fn set_pane_hunk(s: &mut State, pane: usize, hunk: usize) {
         pane + 1,
         hunk + 1,
         count,
-        if s.lane_board.split_sync { "synced" } else { "independent" }
+        if s.lane_board.split_sync {
+            "synced"
+        } else {
+            "independent"
+        }
     ));
 }
 
@@ -461,8 +471,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>, focused_body: El) -> El {
             .min_w(0.0)
             .min_h(0.0)
             .child(
-                el()
-                    .key("split-pane-0")
+                el().key("split-pane-0")
                     .grow(ratio)
                     .min_w(0.0)
                     .min_h(0.0)
@@ -471,8 +480,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>, focused_body: El) -> El {
             )
             .child(sash)
             .child(
-                el()
-                    .key("split-pane-1")
+                el().key("split-pane-1")
                     .grow(1.0 - ratio)
                     .min_w(0.0)
                     .min_h(0.0)
@@ -489,8 +497,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>, focused_body: El) -> El {
             .min_w(0.0)
             .min_h(0.0)
             .child(
-                el()
-                    .key("split-pane-0")
+                el().key("split-pane-0")
                     .grow(ratio)
                     .min_w(0.0)
                     .min_h(0.0)
@@ -499,8 +506,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>, focused_body: El) -> El {
             )
             .child(sash)
             .child(
-                el()
-                    .key("split-pane-1")
+                el().key("split-pane-1")
                     .grow(1.0 - ratio)
                     .min_w(0.0)
                     .min_h(0.0)
@@ -516,12 +522,12 @@ pub fn view(s: &State, _cx: &mut Cx<State>, focused_body: El) -> El {
 
 fn pane_view(s: &State, p: &PaintTokens, index: usize, focused: bool, body: Option<El>) -> El {
     let pane = &s.split_view.panes[index];
-    let session = pane
-        .session_id
-        .as_ref()
-        .and_then(|id| s.sessions.find(id));
+    let session = pane.session_id.as_ref().and_then(|id| s.sessions.find(id));
     let title = title_for(s, index);
-    let repo = session.map_or_else(|| "workspace".to_owned(), |session| short_repo(session.repo_id.as_str()));
+    let repo = session.map_or_else(
+        || "workspace".to_owned(),
+        |session| short_repo(session.repo_id.as_str()),
+    );
     let kind = session.map_or("Session", |session| session.kind.label());
     let count = s.diff_view.hunks().len();
     let hunk = pane.selected_hunk.min(count.saturating_sub(1));
@@ -548,12 +554,23 @@ fn pane_view(s: &State, p: &PaintTokens, index: usize, focused: bool, body: Opti
         } else {
             p.header_bg
         })
-        .border(1.0, if focused { p.accent_selection_border } else { p.separator })
+        .border(
+            1.0,
+            if focused {
+                p.accent_selection_border
+            } else {
+                p.separator
+            },
+        )
         .child(
             text(format!("P{}", index + 1))
                 .key(format!("split-pane-focus-{index}"))
                 .font(type_::MONO_CAPTION)
-                .color(if focused { p.header_accent } else { p.text_secondary }),
+                .color(if focused {
+                    p.header_accent
+                } else {
+                    p.text_secondary
+                }),
         )
         .child(
             text(title.as_str())
@@ -564,11 +581,15 @@ fn pane_view(s: &State, p: &PaintTokens, index: usize, focused: bool, body: Opti
         )
         .child(el().grow(1.0).min_w(0.0))
         .child(
-            text(format!("{repo} · H{}/{}", if count == 0 { 0 } else { hunk + 1 }, count))
-                .key(format!("split-pane-hunk-{index}"))
-                .font(type_::MONO_CAPTION)
-                .color(p.header_text_secondary)
-                .truncate(),
+            text(format!(
+                "{repo} · H{}/{}",
+                if count == 0 { 0 } else { hunk + 1 },
+                count
+            ))
+            .key(format!("split-pane-hunk-{index}"))
+            .font(type_::MONO_CAPTION)
+            .color(p.header_text_secondary)
+            .truncate(),
         );
     let content = match body {
         Some(body) => el()
@@ -588,8 +609,7 @@ fn pane_view(s: &State, p: &PaintTokens, index: usize, focused: bool, body: Opti
         .min_h(0.0)
         .child(header)
         .child(
-            el()
-                .key(format!("split-pane-content-{index}"))
+            el().key(format!("split-pane-content-{index}"))
                 .w_full()
                 .grow(1.0)
                 .min_w(0.0)
@@ -601,10 +621,7 @@ fn pane_view(s: &State, p: &PaintTokens, index: usize, focused: bool, body: Opti
 /// Bounded comparison summary for the unfocused pane: diff hunks, lanes and agent findings.
 fn compare_pane(s: &State, p: &PaintTokens, index: usize) -> El {
     let pane = &s.split_view.panes[index];
-    let session = pane
-        .session_id
-        .as_ref()
-        .and_then(|id| s.sessions.find(id));
+    let session = pane.session_id.as_ref().and_then(|id| s.sessions.find(id));
     let hunks = s.diff_view.hunks();
     let mut body = col()
         .key(format!("split-compare-{index}"))
@@ -688,7 +705,10 @@ fn compare_pane(s: &State, p: &PaintTokens, index: usize) -> El {
                 .color(p.accent),
         );
         for (i, lane) in session.lanes.iter().enumerate().take(MAX_COMPARE_LANES) {
-            let active = i == pane.selected_lane.min(session.lanes.len().saturating_sub(1));
+            let active = i
+                == pane
+                    .selected_lane
+                    .min(session.lanes.len().saturating_sub(1));
             let key = format!("split-compare-lane-{index}-{i}");
             let lane_title = lane.title.clone();
             let run_pane = index;
@@ -787,34 +807,36 @@ fn sash_view(s: &State, p: &PaintTokens, axis: SplitAxis, span: Option<f32>) -> 
             SplitAxis::Vertical => Cursor::ResizeNs,
         })
         .hover_fill(p.accent_hover)
-        .on_drag(move |st: &mut State, d: &mut Drag, tx: &mut Tx| match d.phase {
-            Phase::Down => {
-                d.data = st.split_view.ratio;
-                d.data_rect[0] = span.unwrap_or(900.0);
-                st.split_view.sash_dragging = true;
-            }
-            Phase::Move => {
-                let span = d.data_rect[0].max(1.0);
-                let delta = match axis {
-                    SplitAxis::Horizontal => d.dx,
-                    SplitAxis::Vertical => d.dy,
-                };
-                let next = SplitViewState::clamp_ratio(d.data + delta / span);
-                if (next - st.split_view.ratio).abs() > 0.001 {
-                    st.split_view.ratio = next;
-                    tx.instant();
+        .on_drag(
+            move |st: &mut State, d: &mut Drag, tx: &mut Tx| match d.phase {
+                Phase::Down => {
+                    d.data = st.split_view.ratio;
+                    d.data_rect[0] = span.unwrap_or(900.0);
+                    st.split_view.sash_dragging = true;
                 }
-            }
-            Phase::Up => {
-                st.split_view.sash_dragging = false;
-                let next = st.split_view.ratio;
-                st.set_status(format!(
-                    "Split sash: pane 1 {}% / pane 2 {}%",
-                    (next * 100.0).round() as i32,
-                    ((1.0 - next) * 100.0).round() as i32
-                ));
-            }
-        });
+                Phase::Move => {
+                    let span = d.data_rect[0].max(1.0);
+                    let delta = match axis {
+                        SplitAxis::Horizontal => d.dx,
+                        SplitAxis::Vertical => d.dy,
+                    };
+                    let next = SplitViewState::clamp_ratio(d.data + delta / span);
+                    if (next - st.split_view.ratio).abs() > 0.001 {
+                        st.split_view.ratio = next;
+                        tx.instant();
+                    }
+                }
+                Phase::Up => {
+                    st.split_view.sash_dragging = false;
+                    let next = st.split_view.ratio;
+                    st.set_status(format!(
+                        "Split sash: pane 1 {}% / pane 2 {}%",
+                        (next * 100.0).round() as i32,
+                        ((1.0 - next) * 100.0).round() as i32
+                    ));
+                }
+            },
+        );
     sash = match axis {
         SplitAxis::Horizontal => sash.w(SASH_SIZE).min_w(SASH_SIZE).h_full(),
         SplitAxis::Vertical => sash.h(SASH_SIZE).min_h(SASH_SIZE).w_full(),
@@ -854,13 +876,21 @@ pub fn header_controls(s: &State, p: &PaintTokens) -> Option<El> {
             },
             focus_toggle as fn(&mut State, &mut Tx),
         ),
-        ("split-control-swap", "Swap", swap_split as fn(&mut State, &mut Tx)),
+        (
+            "split-control-swap",
+            "Swap",
+            swap_split as fn(&mut State, &mut Tx),
+        ),
         (
             "split-control-sync",
             if sync { "Sync: on" } else { "Sync: off" },
             toggle_split_sync as fn(&mut State, &mut Tx),
         ),
-        ("split-control-close", "Close", close_split as fn(&mut State, &mut Tx)),
+        (
+            "split-control-close",
+            "Close",
+            close_split as fn(&mut State, &mut Tx),
+        ),
     ] {
         bar = bar.child(theme::focus_ring(
             row()
@@ -873,15 +903,13 @@ pub fn header_controls(s: &State, p: &PaintTokens) -> Option<El> {
                 .radius(p.radius_sm)
                 .fill(p.control)
                 .border(1.0, p.card_border)
-                .child(
-                    text(label)
-                        .font(type_::MONO_CAPTION)
-                        .color(if sync && key == "split-control-sync" {
-                            p.success
-                        } else {
-                            p.header_text
-                        }),
-                )
+                .child(text(label).font(type_::MONO_CAPTION).color(
+                    if sync && key == "split-control-sync" {
+                        p.success
+                    } else {
+                        p.header_text
+                    },
+                ))
                 .on_press(run),
             p,
         ));

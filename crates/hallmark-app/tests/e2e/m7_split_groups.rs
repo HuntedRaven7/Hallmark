@@ -17,9 +17,7 @@ fn split_app(axis: &str, ratio: Option<f32>, sync: bool) -> hallmark_test::headl
         .arg("--hallmark-split")
         .arg(axis);
     if let Some(ratio) = ratio {
-        builder = builder
-            .arg("--hallmark-split-ratio")
-            .arg(ratio.to_string());
+        builder = builder.arg("--hallmark-split-ratio").arg(ratio.to_string());
     }
     if sync {
         builder = builder.arg("--hallmark-split-sync");
@@ -28,9 +26,7 @@ fn split_app(axis: &str, ratio: Option<f32>, sync: bool) -> hallmark_test::headl
 }
 
 fn groups_app(groups: usize) -> hallmark_test::headless::HeadlessApp {
-    app()
-        .arg("--hallmark-groups")
-        .arg(groups.to_string())
+    app().arg("--hallmark-groups").arg(groups.to_string())
 }
 
 #[test]
@@ -152,7 +148,11 @@ fn m7_split_horizontal_sash_drag_swap_and_close() {
         "mod+alt+shift+v should switch to a vertical split: {text}"
     );
     assert!(
-        vertical.tree().expect("vertical tree").by_key("split-view").is_some(),
+        vertical
+            .tree()
+            .expect("vertical tree")
+            .by_key("split-view")
+            .is_some(),
         "vertical split should mount the split container"
     );
 
@@ -167,7 +167,8 @@ fn m7_split_horizontal_sash_drag_swap_and_close() {
     assert_snapshot(&resized, SCENARIO, "sash-keys");
     let tree = resized.tree().expect("sash key tree");
     assert!(
-        tree.assert_any_text("Split sash: pane 1 63% / pane 2 37%").is_ok(),
+        tree.assert_any_text("Split sash: pane 1 63% / pane 2 37%")
+            .is_ok(),
         "mod+alt+shift+pagedown should resize the sash by keyboard"
     );
 

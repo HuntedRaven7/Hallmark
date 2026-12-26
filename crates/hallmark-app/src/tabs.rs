@@ -325,7 +325,10 @@ pub fn sync_groups(s: &mut State) {
         }
     }
     s.tabs.groups.order = order.clone();
-    let active_repo = s.sessions.active().map(|session| group_key(&session.repo_id));
+    let active_repo = s
+        .sessions
+        .active()
+        .map(|session| group_key(&session.repo_id));
     let bar_repo = s.repo_id.as_ref().map(group_key);
     for (position, key) in order.iter().enumerate() {
         let sessions: Vec<&Session> = s
@@ -453,7 +456,10 @@ pub fn cycle_group_target(s: &mut State, _tx: &mut Tx, key: Option<&str>) {
         return;
     };
     let mut options: Vec<String> = Vec::new();
-    if s.repo_id.as_ref().is_some_and(|repo| group_key(repo) == key) {
+    if s.repo_id
+        .as_ref()
+        .is_some_and(|repo| group_key(repo) == key)
+    {
         options.extend(s.workspace_bar.candidates.iter().cloned());
     }
     for session in s.sessions.sessions() {
@@ -482,7 +488,10 @@ fn set_group_target(s: &mut State, key: &str, target: Option<String>) {
     if let Some(group) = s.tabs.groups.groups.get_mut(key) {
         group.target_branch = target.clone();
     }
-    if s.repo_id.as_ref().is_some_and(|repo| group_key(repo) == key) {
+    if s.repo_id
+        .as_ref()
+        .is_some_and(|repo| group_key(repo) == key)
+    {
         s.workspace_bar.target_branch = target.clone();
         if let Some((backend, repo)) = crate::shell::active_git_repo(s) {
             s.workspace_bar.refresh_upstream(&backend, &repo);
@@ -1497,8 +1506,11 @@ pub fn seed_demo_groups(s: &mut State, groups: usize, per_group: usize) {
         let target = targets.get(group).copied().flatten().map(str::to_owned);
         for i in 0..per_group.max(1) {
             let id = SessionId::new(format!("group-{group}-{i}"));
-            let kind = [SessionKind::BranchLane, SessionKind::PullRequest, SessionKind::WorktreeTask]
-                [i % 3];
+            let kind = [
+                SessionKind::BranchLane,
+                SessionKind::PullRequest,
+                SessionKind::WorktreeTask,
+            ][i % 3];
             let mut session = Session::new(
                 kind,
                 format!("{name} session {i:02} — {}", kind.label()),
@@ -1918,12 +1930,23 @@ fn group_bar(s: &State, p: &PaintTokens) -> El {
                 } else {
                     Color::TRANSPARENT
                 })
-                .border(1.0, if active { p.accent_selection_border } else { p.separator })
+                .border(
+                    1.0,
+                    if active {
+                        p.accent_selection_border
+                    } else {
+                        p.separator
+                    },
+                )
                 .child(
                     text(group.label.as_str())
                         .key(format!("{element_key}-name"))
                         .font(type_::LABEL)
-                        .color(if active { p.text_selected } else { p.header_text })
+                        .color(if active {
+                            p.text_selected
+                        } else {
+                            p.header_text
+                        })
                         .truncate(),
                 )
                 .child(
@@ -1952,9 +1975,12 @@ fn group_bar(s: &State, p: &PaintTokens) -> El {
     }
     if s.tabs.groups.order.len() > MAX_VISIBLE_GROUPS {
         bar = bar.child(
-            text(format!("+{}", s.tabs.groups.order.len() - MAX_VISIBLE_GROUPS))
-                .font(type_::MONO_CAPTION)
-                .color(p.header_text_secondary),
+            text(format!(
+                "+{}",
+                s.tabs.groups.order.len() - MAX_VISIBLE_GROUPS
+            ))
+            .font(type_::MONO_CAPTION)
+            .color(p.header_text_secondary),
         );
     }
     bar
@@ -2949,7 +2975,9 @@ mod tests {
         assert_eq!(s.tabs.groups.order.len(), 3);
         assert_eq!(s.tabs.groups.active.as_deref(), Some("/repos/alpha"));
         assert_eq!(
-            s.tabs.groups.groups["/repos/alpha"].target_branch.as_deref(),
+            s.tabs.groups.groups["/repos/alpha"]
+                .target_branch
+                .as_deref(),
             Some("origin/main")
         );
         assert_eq!(s.tabs.groups.groups["/repos/beta"].upstream_commits, 4);
