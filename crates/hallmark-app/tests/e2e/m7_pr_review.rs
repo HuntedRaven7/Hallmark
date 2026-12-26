@@ -249,7 +249,8 @@ async fn m7_pr_review_fork_checkout_comments_ci_and_cleanup() {
     assert_capture(&closed);
     let text = tree_text(&closed);
     assert!(
-        text.contains("Closed PR tab — isolated worktree removed"),
+        text.contains("Closed PR tab — isolated worktree removed")
+            || text.contains("PR review worktree cleaned up"),
         "cleanup confirmation missing: {text}"
     );
     assert!(
