@@ -117,7 +117,7 @@ async fn load_normalizes_detail_timeline_files_ci_threads_and_since_review() {
     assert!(!tab.files.is_empty(), "changed files missing");
     assert!(!tab.checks.is_empty(), "CI checks missing");
     assert!(!tab.threads.is_empty(), "inline review threads missing");
-    let since = tab.since.expect("since last review");
+    let since = tab.since.as_ref().expect("since last review");
     assert!(since.changed);
     assert_eq!(since.from, "c2");
     assert_eq!(since.reviewer, "alice");
