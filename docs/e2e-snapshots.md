@@ -36,9 +36,11 @@ Determinism comes from:
 
 Scenarios whose UI is still marked planned print `SKIP [planned] <feature>: <reason>` with
 `--nocapture` instead of failing. M2 additionally skips with `SKIP [planned] M2 jj scenario` when
-`jj` is not on `PATH`. On Windows, headless captures retry up to three times on the intermittent
-Rune `0xC0000005` startup crash (printing `RETRY [windows headless flake]`), matching the retry in
-`.github/workflows/packaging-smoke.yml`.
+`jj` is not on `PATH`. On Windows, every headless capture retries up to three times on the
+intermittent Rune `0xC0000005` startup crash (printing `RETRY [windows headless flake]`), matching
+the retry in `.github/workflows/packaging-smoke.yml`. The retry lives in
+`crates/hallmark-app/tests/e2e/common.rs::capture_retry` and is shared by `capture`, `capture_script`
+and `capture_inline`, so no scenario bypasses it.
 
 ## Regenerating PNG baselines
 
@@ -62,6 +64,14 @@ job across the Linux, macOS and Windows runners that regenerates that OS's basel
 without local access to every platform.
 
 Never commit a baseline generated on a different OS into another OS's directory.
+
+**M7 workspace-session scenarios intentionally commit no host-specific PNG baselines.** Their
+assertions are portable across Linux, macOS and Windows: 1800×1280 PNG dimensions, zero Rune
+layout/duplicate-key warnings, stable element-tree keys/text/labels and dynamic properties, plus
+on-disk Git/jj state and recorded forge fixtures. `assert_snapshot` prints `SKIP [baseline]` when
+no baseline exists for the current OS while still performing all of those checks. Use
+`HALLMARK_UPDATE_SNAPSHOTS=1` and the `snapshot-baselines` CI artifacts for visual review only;
+do not check generated M7 PNGs into `crates/hallmark-app/tests/e2e/snapshots/`.
 
 ## M7 theme scenarios and contrast gate
 
@@ -100,6 +110,37 @@ Scenarios cover the Yaru Mixed headerbar variant, `System` mode with `HALLMARK_G
 `HALLMARK_SYSTEM_ACCENT` / `HALLMARK_SYSTEM_DARK` / `HALLMARK_SYSTEM_HIGH_CONTRAST`, Settings panel
 desktop-integration status and capability-gated file dialogs (headless runs report
 `File chooser unavailable in headless mode` instead of requesting a portal dialog).
+
+## M7 workspace-session coverage matrix
+
+Every scenario below drives the real headless `hallmark-app` binary via `common::app()` (fixed
+identity `Hallmark Test <test@hallmark.invalid>`, `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE`
+`1700000000 +0000`, `TZ=UTC`, `NO_COLOR=1`, `RUNE_CREDENTIALS=memory`, empty `GIT_CONFIG_GLOBAL`,
+no inherited `GIT_*` overrides), fixed `900x640` viewport at Rune scale 2 (`1800x1280` PNG), and
+`--theme dark`. Replays come from `scripts/e2e/` or inline `InputScript`s written beside the PNG
+and element tree in `HALLMARK_E2E_OUT`.
+
+| Issue #134 acceptance scenario | Headless E2E module(s) | Representative replays / assertions |
+|---|---|---|
+| Create / switch / close / reorder tabs | `m7_tabs.rs`, `m7_keyboard_a11y.rs`, `m7_workspace_bar.rs` | `m7_tabs_switch.json`, `m7_tabs_new_menu.json`, `m7_tabs_close.json`, `m7_tabs_pin.json`, `m7_tabs_overflow.json`, `m7_keyboard_tab_reorder.json`, `m7_top_new_session.json`; `tabs.switch_*`, `tabs.move_left/right`, preserved worktree notice, bounded `virtual_cols` mounting |
+| PR / agent session tabs | `m7_tabs.rs`, `m7_workspace_bar.rs` | `m7_tabs_pr_session.json`, `m7_tabs_agent_session.json`, `m7_tabs_agent_panel.json`, `m7_badge_jump.json`, `m7_rail_agent.json`; `#` / `*` kind icons, CI/review/agent-findings badge cues and jump targets, capability skip reasons |
+| Assign file / hunk / line to lane (drag + keyboard) | `m7_assignment.rs`, `m7_unassigned.rs`, `m7_keyboard_a11y.rs` | `m7_assignment_drag_file.json`, `m7_assignment_drag_hunk.json`, `m7_assignment_drag_line.json`, `m7_assignment_palette_assign.json`, `m7_assignment_palette_unassign.json`, `m7_unassigned_keyboard_alt.json`, `m7_keyboard_assign.json`; exact working-tree byte preservation and conflict surfacing |
+| Absorb into commit | `m7_absorb.rs`, `m7_unassigned.rs` | `m7_absorb_drag_preview.json`, `m7_absorb_drag_apply.json`, `m7_absorb_conflict_resolve.json`, `m7_absorb_undo.json`, `m7_unassigned_drag_hunk_absorb.json`, `m7_keyboard_absorb.json`; exact diff preview, restacked commits, published-history approval, one-click undo |
+| Create dependent stack | `m7_stacked_lanes.rs`, `m7_workspace_bar.rs` | `m7_stack_create_child.json`, `m7_stack_confirm_child.json`, `m7_stack_drag_move.json`, `m7_stack_keyboard_restack.json`, `m7_stack_pr_badges.json`; child-branch approval, backup ref, wiremock stacked PR badges |
+| Commit rubbing (edit / uncommit / squash / split / reorder) | `m7_commit_card_actions.rs` | `m7_commit_card_expand.json`, `m7_commit_card_edit.json`, `m7_commit_card_edit_apply.json`, `m7_commit_card_uncommit.json`, `m7_commit_card_squash.json`, `m7_commit_card_split.json`, `m7_commit_card_reorder.json`, `m7_commit_card_drag_squash.json`, `m7_commit_card_undo.json`; card action keys, rewrite previews, applied Git state, `lane-undo-rewrite` |
+| Edit mode enter / save / cancel | `m7_edit_mode.rs`, `m7_keyboard_a11y.rs` | `m7_edit_mode_enter.json`, `m7_edit_mode_save.json`, `m7_edit_mode_cancel.json`, `m7_edit_mode_undo.json`, `m7_keyboard_edit_mode.json`; exact working-tree restoration on cancel, conflict resolver, dependent rebase |
+| Apply / unapply lane | `m7_apply_unapply.rs`, `m7_lane_cards.rs` | `m7_apply_lane_preview.json`, `m7_apply_lane_confirm.json`, `m7_unapply_lane_preview.json`, `m7_unapply_lane_confirm.json`, `m7_apply_two_lanes.json`; stock-Git safety notice, exact bytes, overlap refusal, timeline undo |
+| Pre-push risk + verify gate per session | `m7_prepush.rs`, `m7_tabs.rs` | Inline replays (`badges`, `drawer`, `blocked`, `session-marks`, `warned`, `pushed`) over bare remotes; `risk` / `verify` tab badges, `review-*` drawer keys, failed verify blocks push, session-scoped reviewed marks, two-step confirm |
+| Timeline undo | `m7_operations_timeline.rs`, `m7_absorb.rs`, `m7_apply_unapply.rs`, `m7_commit_card_actions.rs`, `m7_edit_mode.rs` | `m7_keyboard_timeline.json`, `m7_rail_operations.json`, inline timeline scripts; preview, session filter, keyboard navigation, plain-language revert, unsafe-revert refusal, exact restored Git/jj state |
+| jj lane adaptation | `m7_jj_capabilities.rs`, `m7_assignment.rs`, `m7_operations_timeline.rs` | `m7_jj_split.json`, `m7_assignment_jj_file.json`, `m7_assignment_jj_roundtrip.json`; `@` / local bookmarks, no fake Git staging UI, split/restore/squash/absorb mapping, op-log undo (skips cleanly when `jj` is unavailable) |
+| Split view | `m7_focus_pane.rs`, `m7_keyboard_a11y.rs` | `m7_keyboard_split.json`, inline focus-pane scripts, `m7_focus_huge_scroll.json`; focused split pane, staged/unstaged/outgoing sources, side-by-side review, reviewed marks, bounded huge-diff streaming |
+
+Supporting M7 scenarios cover theme/contrast (`m7_theme.rs`), Ubuntu headerbar and desktop
+integration (`m7_desktop_chrome.rs`), lane cards and commit rails (`m7_lane_cards.rs`), unassigned
+changes column (`m7_unassigned.rs`), session persistence/restore (`m7_persist.rs`), agent task tabs
+with approvals and checkpoints (`m7_agent_task.rs`), virtualization/memory node-count bounds
+(`m7_performance.rs`), workspace bar and navigation rail (`m7_workspace_bar.rs`), and grouped
+keyboard map/accessibility (`m7_keyboard_a11y.rs`).
 
 ## Reviewing snapshot diffs in PRs
 

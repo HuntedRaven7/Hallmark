@@ -6,8 +6,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::fs;
-
 use hallmark_test::git::GitFixture;
 use hallmark_test::headless::{
     HeadlessApp, HeadlessRun, InputScript, assert_png_diff, assert_png_size,
@@ -44,16 +42,7 @@ fn script_capture(
     steps: &InputScript,
     frames: usize,
 ) -> HeadlessRun {
-    let out = crate::common::artifact_root(SCENARIO).join(name);
-    fs::create_dir_all(&out).expect("create output dir");
-    let script_path = out.join("script.json");
-    steps.write(&script_path).expect("write script");
-    builder
-        .script_file(&script_path)
-        .frames(frames)
-        .every(5)
-        .capture(&out)
-        .expect("headless capture")
+    crate::common::capture_inline(&builder, SCENARIO, name, steps, frames, 5)
 }
 
 fn setup_repo(fixture: &GitFixture, name: &str) -> hallmark_test::git::GitRepo {
