@@ -98,7 +98,7 @@ proptest! {
             .parse::<usize>()
             .expect("count after");
         prop_assert_eq!(after_count, before_count);
-        prop_assert_ne!(repo.head().expect("after head"), before_head);
+        prop_assert_ne!(repo.head().expect("after head"), before_head.clone());
         let final_tree = git_output(&repo, &["ls-tree", "-r", "--name-only", "HEAD"]);
         for path in &expected_files {
             prop_assert!(final_tree.contains(path), "final tree missing {path}");
