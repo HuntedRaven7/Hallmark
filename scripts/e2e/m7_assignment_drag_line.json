@@ -1,5 +1,5 @@
 [
   {"t": 0.10, "type": "key", "name": "l", "cmd": true, "alt": true},
   {"t": 0.25, "type": "tap", "key": "assignment-expand-0"},
-  {"t": 0.40, "type": "drag", "key": "assignment-line-handle-0-0-0", "to": "lane-card-demo-lane-00-0", "dur": 0.50}
+  {"t": 0.40, "type": "drag", "key": "assignment-line-handle-0-0-0", "to": "lane-drop-zone-0", "dur": 0.50}
 ]
