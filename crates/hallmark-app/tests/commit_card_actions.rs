@@ -359,7 +359,13 @@ fn uncommit_file_undo_commit_and_split_preserve_content() {
     );
     exec(&mut rt, "reorder.apply");
     assert_eq!(content(&repo), before_content);
-    assert!(subjects(&repo).len() <= 1);
+    assert!(
+        subjects(&repo).len() <= 1,
+        "undo commit should drop the commit: subjects={:?} status={} error={:?}",
+        subjects(&repo),
+        rt.state.status,
+        rt.state.reorder.last_error
+    );
 
     // Split leaves an empty commit and uncommitted changes for dragging.
     let mut rt = runtime(&repo);
