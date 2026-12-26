@@ -841,56 +841,6 @@ pub fn commands() -> Vec<Command> {
             chord: mod_alt_key(ChordKey::Char('d')),
             run: |s, _tx| crate::operations_timeline::cycle_filter(s),
         },
-        // Split view and tab groups (#132) keyboard controls.
-        Command {
-            id: "split.horizontal",
-            title: "Split view horizontally",
-            category: "Split",
-            chord: mod_alt_shift_key(ChordKey::Char('h')),
-            run: |s, tx| open_split(s, tx, SplitAxis::Horizontal),
-        },
-        Command {
-            id: "split.vertical",
-            title: "Split view vertically",
-            category: "Split",
-            chord: mod_alt_shift_key(ChordKey::Char('v')),
-            run: |s, tx| open_split(s, tx, SplitAxis::Vertical),
-        },
-        Command {
-            id: "split.close",
-            title: "Close split pane",
-            category: "Split",
-            chord: mod_alt_shift_key(ChordKey::Char('c')),
-            run: close_split,
-        },
-        Command {
-            id: "split.swap",
-            title: "Swap split panes",
-            category: "Split",
-            chord: mod_alt_shift_key(ChordKey::Char('w')),
-            run: swap_split,
-        },
-        Command {
-            id: "split.focus_next",
-            title: "Focus next split pane",
-            category: "Split",
-            chord: alt_shift_key(ChordKey::Char('g')),
-            run: |s, tx| focus_split(s, tx, 1),
-        },
-        Command {
-            id: "split.focus_previous",
-            title: "Focus previous split pane",
-            category: "Split",
-            chord: alt_shift_key(ChordKey::Char('v')),
-            run: |s, tx| focus_split(s, tx, -1),
-        },
-        Command {
-            id: "split.sync_navigation",
-            title: "Toggle synchronized hunk navigation",
-            category: "Split",
-            chord: mod_alt_shift_key(ChordKey::Char('y')),
-            run: toggle_split_sync,
-        },
     ]
 }
 
@@ -2225,50 +2175,6 @@ fn preview_timeline(s: &mut State, _tx: &mut Tx) {
 
 fn undo_timeline(s: &mut State, tx: &mut Tx) {
     crate::operations_timeline::revert_selected(s, tx);
-}
-
-fn open_split(s: &mut State, _tx: &mut Tx, axis: SplitAxis) {
-    s.lane_board.split = Some(axis);
-    s.lane_board.split_focus = 0;
-    s.lane_board.last_keyboard_alternative = Some("split.open".to_owned());
-    s.set_status(format!("Split view {}", axis.label()));
-}
-
-fn close_split(s: &mut State, _tx: &mut Tx) {
-    s.lane_board.split = None;
-    s.lane_board.split_focus = 0;
-    s.set_status("Closed split pane");
-}
-
-fn swap_split(s: &mut State, _tx: &mut Tx) {
-    if s.lane_board.split.is_none() {
-        s.set_status("No split pane to swap");
-        return;
-    }
-    s.lane_board.split_focus = 1 - s.lane_board.split_focus;
-    s.set_status(format!(
-        "Swapped split panes; focus {}",
-        s.lane_board.split_focus + 1
-    ));
-}
-
-fn focus_split(s: &mut State, _tx: &mut Tx, delta: isize) {
-    if s.lane_board.split.is_none() {
-        s.lane_board.split = Some(SplitAxis::Horizontal);
-    }
-    s.lane_board.split_focus = (s.lane_board.split_focus as isize + delta).rem_euclid(2) as usize;
-    s.set_status(format!(
-        "Focused split pane {}",
-        s.lane_board.split_focus + 1
-    ));
-}
-
-fn toggle_split_sync(s: &mut State, _tx: &mut Tx) {
-    s.lane_board.split_sync = !s.lane_board.split_sync;
-    s.set_status(format!(
-        "Synchronized hunk navigation: {}",
-        if s.lane_board.split_sync { "on" } else { "off" }
-    ));
 }
 
 /// Accessible, keyboard-navigable three-column lane board.

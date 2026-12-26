@@ -502,6 +502,7 @@ pub fn default_commands() -> Vec<Command> {
     commands.extend(agent_review::commands());
     commands.extend(tabs::commands());
     commands.extend(lane_board::commands());
+    commands.extend(crate::split_view::commands());
     commands.extend(crate::focus_pane::commands());
     commands.extend(crate::desktop::commands());
     commands
@@ -620,6 +621,7 @@ pub fn select_target(s: &mut State, tx: &mut Tx, index: usize) {
     if let Some((backend, repo)) = active_git_repo(s) {
         s.workspace_bar.refresh_upstream(&backend, &repo);
     }
+    tabs::sync_groups(s);
     tx.return_focus("top-target-branch", true);
     s.set_status(format!(
         "Target branch: {candidate} — {}",
@@ -642,6 +644,7 @@ pub fn fetch_upstream(s: &mut State, _tx: &mut Tx) {
             s.workspace_bar.refresh_candidates(&backend, &repo);
             s.workspace_bar.refresh_upstream(&backend, &repo);
             s.workspace_bar.refresh_repo_entries(&backend);
+            tabs::sync_groups(s);
             s.set_status(format!(
                 "Fetched {remote}: {}",
                 s.workspace_bar.upstream_label()
@@ -674,6 +677,7 @@ pub fn update_upstream(s: &mut State, _tx: &mut Tx) {
             s.workspace_bar.refresh_upstream(&backend, &repo);
             s.workspace_bar.refresh_repo_entries(&backend);
             s.dispatch(changes::RepoAction::Refresh);
+            tabs::sync_groups(s);
             s.set_status(format!(
                 "Updated from {}: {}",
                 s.workspace_bar.target_label(),
@@ -745,6 +749,7 @@ pub fn select_repo(s: &mut State, _tx: &mut Tx, index: usize) {
         }
     }
     s.workspace_bar.repo_name = entry.name.clone();
+    tabs::sync_groups(s);
     s.set_status(format!("Repository: {}", entry.name));
 }
 
@@ -765,7 +770,7 @@ pub fn close_workspace_menus(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 /// Returns the active `GitBackend` and its registered `Repo` when a Git repository is open.
-fn active_git_repo(s: &State) -> Option<(GitBackend, Repo)> {
+pub fn active_git_repo(s: &State) -> Option<(GitBackend, Repo)> {
     let backend = <GitBackend as Clone>::clone(s.backend.as_ref()?);
     let id = backend.registry().active().or_else(|| s.repo_id.clone())?;
     let repo = backend.registry().get(&id)?;
@@ -863,6 +868,9 @@ pub fn toggle_sidebar(s: &mut State, _: &mut Tx) {
 }
 
 pub fn next_hunk(s: &mut State, _: &mut Tx) {
+    if crate::split_view::step_hunk(s, 1) {
+        return;
+    }
     let count = s.diff_view.hunks().len();
     if count == 0 {
         return;
@@ -874,6 +882,9 @@ pub fn next_hunk(s: &mut State, _: &mut Tx) {
 }
 
 pub fn previous_hunk(s: &mut State, _: &mut Tx) {
+    if crate::split_view::step_hunk(s, -1) {
+        return;
+    }
     let count = s.diff_view.hunks().len();
     if count == 0 {
         return;
@@ -899,7 +910,11 @@ pub fn execute(s: &mut State, tx: &mut Tx, id: CommandId) {
         return;
     };
     s.status_pinned = false;
-    if s.view == ViewId::Focus && crate::focus_pane::handle_shared_command(s, tx, id) {
+    if s.lane_board.split.is_some()
+        && crate::split_view::handle_shared_command(s, tx, command.id)
+    {
+        // Split view handles hunk navigation for the focused pane (and both panes when synced).
+    } else if s.view == ViewId::Focus && crate::focus_pane::handle_shared_command(s, tx, id) {
         // Focus pane handles shared diff/review/file commands against its own selection.
     } else if s.jj_view.loaded && command.id.starts_with("changes.") {
         jj_view::handle_changes_command(s, tx, command.id);
@@ -1083,6 +1098,14 @@ pub fn state_from_args() -> State {
     let mut tab_count = std::env::var("HALLMARK_TABS")
         .ok()
         .and_then(|value| value.parse::<usize>().ok());
+    let mut group_count = std::env::var("HALLMARK_GROUPS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok());
+    let mut split_axis = std::env::var("HALLMARK_SPLIT").ok();
+    let mut split_ratio = std::env::var("HALLMARK_SPLIT_RATIO")
+        .ok()
+        .and_then(|value| value.parse::<f32>().ok());
+    let mut split_sync = std::env::var("HALLMARK_SPLIT_SYNC").as_deref() == Ok("1");
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -1110,6 +1133,27 @@ pub fn state_from_args() -> State {
                     i += 1;
                 }
             }
+            "--hallmark-groups" => {
+                if let Some(value) = args.get(i + 1) {
+                    group_count = value.parse::<usize>().ok();
+                    i += 1;
+                }
+            }
+            "--hallmark-split" => {
+                if let Some(value) = args.get(i + 1) {
+                    split_axis = Some(value.clone());
+                    i += 1;
+                }
+            }
+            "--hallmark-split-ratio" => {
+                if let Some(value) = args.get(i + 1) {
+                    split_ratio = value.parse::<f32>().ok();
+                    i += 1;
+                }
+            }
+            "--hallmark-split-sync" => {
+                split_sync = true;
+            }
             other if other.starts_with("--hallmark-repo=") => {
                 repo = Some(other.trim_start_matches("--hallmark-repo=").to_owned());
             }
@@ -1127,6 +1171,24 @@ pub fn state_from_args() -> State {
                     .trim_start_matches("--hallmark-tabs=")
                     .parse::<usize>()
                     .ok();
+            }
+            other if other.starts_with("--hallmark-groups=") => {
+                group_count = other
+                    .trim_start_matches("--hallmark-groups=")
+                    .parse::<usize>()
+                    .ok();
+            }
+            other if other.starts_with("--hallmark-split=") => {
+                split_axis = Some(other.trim_start_matches("--hallmark-split=").to_owned());
+            }
+            other if other.starts_with("--hallmark-split-ratio=") => {
+                split_ratio = other
+                    .trim_start_matches("--hallmark-split-ratio=")
+                    .parse::<f32>()
+                    .ok();
+            }
+            other if other == "--hallmark-split-sync=1" => {
+                split_sync = true;
             }
             _ => {}
         }
@@ -1147,10 +1209,29 @@ pub fn state_from_args() -> State {
     if let Some(count) = tab_count {
         tabs::seed_demo_sessions(&mut state, count);
     }
+    if let Some(groups) = group_count {
+        tabs::seed_demo_groups(&mut state, groups, 2);
+    }
     if std::env::var("HALLMARK_STACK_LANES").as_deref() == Ok("1") {
         stacked_lanes::seed_stack_session(&mut state);
     }
+    if let Some(axis) = split_axis.as_deref() {
+        let axis = match axis {
+            "vertical" | "v" => Some(lane_board::SplitAxis::Vertical),
+            "horizontal" | "h" => Some(lane_board::SplitAxis::Horizontal),
+            _ => None,
+        };
+        if let Some(axis) = axis {
+            crate::split_view::seed_demo_split(
+                &mut state,
+                axis,
+                split_ratio.unwrap_or(0.5),
+                split_sync,
+            );
+        }
+    }
     tabs::sync_badges(&mut state);
+    tabs::sync_groups(&mut state);
     if let Some(view_name) = view.as_deref() {
         state.view = match view_name {
             "review" => ViewId::Review,
@@ -1678,6 +1759,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .color(p.header_text),
         )
         .child(el().grow(1.0))
+        .children(crate::split_view::header_controls(s, &p))
         .child(
             text(s.status.as_str())
                 .key("view-status")
@@ -1719,6 +1801,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         },
     };
 
+    let main_body = if s.lane_board.split.is_some() {
+        crate::split_view::view(s, cx, main_body)
+    } else {
+        main_body
+    };
     let main = col()
         .key("shell-main")
         .role("main")

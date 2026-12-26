@@ -182,6 +182,13 @@ Commands are grouped by category in registration order.
 | Switch to tab 7 | `mod+alt+7` | `⌥⌘7` | `Ctrl+Alt+7` | `tabs.switch_7` |
 | Switch to tab 8 | `mod+alt+8` | `⌥⌘8` | `Ctrl+Alt+8` | `tabs.switch_8` |
 | Switch to tab 9 | `mod+alt+9` | `⌥⌘9` | `Ctrl+Alt+9` | `tabs.switch_9` |
+| Next repository group | `mod+alt+shift+right` | `⌥⇧⌘→` | `Ctrl+Alt+Shift+→` | `tabs.group_next` |
+| Previous repository group | `mod+alt+shift+left` | `⌥⇧⌘←` | `Ctrl+Alt+Shift+←` | `tabs.group_previous` |
+| Cycle target branch for active group | `mod+alt+shift+a` | `⌥⇧⌘A` | `Ctrl+Alt+Shift+A` | `tabs.group_target` |
+| Switch to repository group 1 | `mod+shift+6` | `⇧⌘6` | `Ctrl+Shift+6` | `tabs.group_switch_1` |
+| Switch to repository group 2 | `mod+shift+7` | `⇧⌘7` | `Ctrl+Shift+7` | `tabs.group_switch_2` |
+| Switch to repository group 3 | `mod+shift+8` | `⇧⌘8` | `Ctrl+Shift+8` | `tabs.group_switch_3` |
+| Switch to repository group 4 | `mod+shift+9` | `⇧⌘9` | `Ctrl+Shift+9` | `tabs.group_switch_4` |
 
 ## Lane
 
@@ -291,6 +298,8 @@ Commands are grouped by category in registration order.
 | Focus next split pane | `alt+shift+g` | `⌥⇧G` | `Alt+Shift+G` | `split.focus_next` |
 | Focus previous split pane | `alt+shift+v` | `⌥⇧V` | `Alt+Shift+V` | `split.focus_previous` |
 | Toggle synchronized hunk navigation | `mod+alt+shift+y` | `⌥⇧⌘Y` | `Ctrl+Alt+Shift+Y` | `split.sync_navigation` |
+| Shrink first split pane | `mod+alt+shift+pageup` | `⌥⇧⌘⇞` | `Ctrl+Alt+Shift+Page Up` | `split.sash_decrease` |
+| Grow first split pane | `mod+alt+shift+pagedown` | `⌥⇧⌘⇟` | `Ctrl+Alt+Shift+Page Down` | `split.sash_increase` |
 
 ## Focus
 

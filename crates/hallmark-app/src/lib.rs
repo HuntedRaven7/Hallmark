@@ -31,6 +31,7 @@ pub mod reorder;
 pub mod session;
 pub mod session_store;
 pub mod shell;
+pub mod split_view;
 pub mod stacked_lanes;
 pub mod syntax;
 pub mod tabs;
@@ -142,6 +143,8 @@ pub struct State {
     pub stacked_lanes: stacked_lanes::StackedLanesState,
     /// Events emitted by off-thread stack operations (#121).
     pub stacked_events: Arc<Mutex<Vec<stacked_lanes::StackedEvent>>>,
+    /// Split comparison layout state (#132).
+    pub split_view: split_view::SplitViewState,
 }
 
 impl Default for State {
@@ -238,6 +241,7 @@ impl State {
             assignments: assignment::AssignmentState::default(),
             stacked_lanes: stacked_lanes::StackedLanesState::default(),
             stacked_events: Arc::new(Mutex::new(Vec::new())),
+            split_view: split_view::SplitViewState::default(),
         }
     }
 

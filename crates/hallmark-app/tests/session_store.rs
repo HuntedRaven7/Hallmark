@@ -134,6 +134,7 @@ fn sample_store() -> SessionStore {
             nav_rail_width: 56.0,
             focus_pane: FocusPane::Diff,
             filter: "parser".to_owned(),
+            ..LayoutState::default()
         },
     }
 }
@@ -632,6 +633,75 @@ fn arb_store() -> impl Strategy<Value = SessionStore> {
                 }
             },
         )
+}
+
+#[test]
+fn split_and_tab_group_layout_round_trips_and_sanitizes() {
+    let root = Path::new("/repos/hallmark");
+    let mut state = State::new(20);
+    hallmark_app::tabs::seed_demo_groups(&mut state, 3, 2);
+    state.lane_board.split = Some(hallmark_app::lane_board::SplitAxis::Horizontal);
+    state.lane_board.split_focus = 1;
+    state.lane_board.split_sync = true;
+    state.split_view.ratio = 0.64;
+    state.split_view.panes[0].session_id = Some(SessionId::new("group-0-0"));
+    state.split_view.panes[1].session_id = Some(SessionId::new("group-1-0"));
+    hallmark_app::tabs::sync_groups(&mut state);
+
+    let store = SessionStore::from_state(&state, root);
+    assert_eq!(store.layout.split_axis.as_deref(), Some("horizontal"));
+    assert!((store.layout.split_ratio - 0.64).abs() < 0.001);
+    assert_eq!(store.layout.split_focus, 1);
+    assert!(store.layout.split_sync);
+    assert_eq!(
+        store.layout.split_pane_sessions,
+        vec![
+            Some(SessionId::new("group-0-0")),
+            Some(SessionId::new("group-1-0")),
+        ]
+    );
+    assert_eq!(store.layout.active_tab_group.as_deref(), Some("alpha"));
+    assert_eq!(
+        store.layout.tab_group_targets.get("beta").map(String::as_str),
+        Some("origin/develop")
+    );
+
+    let json = serde_json::to_string(&store).expect("serialize layout");
+    let (decoded, status) = session_store::load_str(&json);
+    assert_eq!(status, LoadStatus::Loaded);
+    assert_eq!(decoded.layout, store.layout);
+
+    let mut restored = State::new(20);
+    decoded.apply_to_state(&mut restored, root);
+    assert_eq!(
+        restored.lane_board.split,
+        Some(hallmark_app::lane_board::SplitAxis::Horizontal)
+    );
+    assert_eq!(restored.lane_board.split_focus, 1);
+    assert!(restored.lane_board.split_sync);
+    assert!((restored.split_view.ratio - 0.64).abs() < 0.001);
+    assert_eq!(
+        restored.split_view.panes[1].session_id,
+        Some(SessionId::new("group-1-0"))
+    );
+    assert_eq!(
+        restored.tabs.groups.groups.get("beta").and_then(|g| g.target_branch.as_deref()),
+        Some("origin/develop")
+    );
+    assert_eq!(restored.tabs.groups.order.len(), 3);
+
+    // Invalid values are repaired without failing startup.
+    let mut corrupt = decoded.clone();
+    corrupt.layout.split_axis = Some("diagonal".to_owned());
+    corrupt.layout.split_ratio = 99.0;
+    corrupt.layout.split_focus = 7;
+    corrupt.layout.split_pane_sessions = vec![Some(SessionId::new("missing")), None, None];
+    let repairs = corrupt.sanitize();
+    assert!(!repairs.is_empty());
+    assert_eq!(corrupt.layout.split_axis, None);
+    assert!((corrupt.layout.split_ratio - 0.8).abs() < 0.001);
+    assert_eq!(corrupt.layout.split_focus, 0);
+    assert_eq!(corrupt.layout.split_pane_sessions, vec![None]);
 }
 
 proptest! {
