@@ -17,6 +17,7 @@ use crate::agent_review;
 use crate::changes;
 use crate::command::{Command, CommandId, CommandRegistry, SearchHit};
 use crate::desktop;
+use crate::lane_apply;
 use crate::lane_board;
 use crate::operations_timeline;
 use crate::theme::{self, PaintTokens};
@@ -1753,6 +1754,26 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(p.bg)
         .child(headerbar);
+    if let Some(warning) = lane_apply::multi_lane_notice(s) {
+        root = root.child(
+            row()
+                .key("workspace-lane-warning")
+                .role("status")
+                .label("Applied lanes stock Git safety notice")
+                .w_full()
+                .h(26.0)
+                .px(space::S3)
+                .items_center()
+                .fill(p.warning_bg)
+                .border(1.0, p.card_border)
+                .child(
+                    text(warning.as_str())
+                        .font(type_::LABEL)
+                        .color(p.text)
+                        .truncate_fade(),
+                ),
+        );
+    }
 
     if let Some(banner) = crate::edit_mode::banner(s) {
         root = root.child(banner);
@@ -1776,6 +1797,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else if let Some(overlay) = reorder::overlay(s, &p) {
         root = root.child(overlay);
     } else if let Some(overlay) = lane_board::prompt_overlay(s, &p) {
+        root = root.child(overlay);
+    } else if let Some(overlay) = lane_apply::overlay(s, &p) {
         root = root.child(overlay);
     }
     root

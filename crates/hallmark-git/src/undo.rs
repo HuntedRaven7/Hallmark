@@ -20,7 +20,7 @@ use crate::backend::GitBackend;
 use crate::detect::require_git_capability;
 use crate::error::{GitError, Result};
 use crate::process::ProcessPool;
-use crate::staging::{Staging, UndoSnapshot};
+use crate::staging::{Staging, UndoKind, UndoSnapshot};
 use crate::stash::{StashAction, StashManager};
 use crate::status::{StageStatus, status_at};
 
@@ -408,10 +408,18 @@ impl UndoManager {
             if snapshot.consumed || consumed.ids.contains(&snapshot.id) {
                 continue;
             }
-            let description = undo_description(&describe_discard(&snapshot));
+            let description = match snapshot.kind {
+                UndoKind::LaneApply | UndoKind::LaneUnapply => {
+                    undo_description(&snapshot.description)
+                }
+                UndoKind::DiscardFile | UndoKind::DiscardAll => {
+                    undo_description(&describe_discard(&snapshot))
+                }
+            };
             let detail = format!(
-                "Exact index and working-tree backup of {} saved before discarding",
-                snapshot.affected.join(", ")
+                "Exact index and working-tree backup of {} saved before {}",
+                snapshot.affected.join(", "),
+                snapshot.kind.label()
             );
             let operation = Operation {
                 id: snapshot.operation_id(),

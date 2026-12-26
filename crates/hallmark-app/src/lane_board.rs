@@ -38,6 +38,7 @@ use crate::diff_view::{DiffSide, LineAnchor};
 use crate::huge_diff;
 use crate::jj_view;
 use crate::jj_view::JjAction;
+use crate::lane_apply::{self, AppliedLane, LaneApplyOperation, PendingLaneApply};
 use crate::pre_push::PushDecisionKind;
 use crate::session::{
     self, Session, SessionCapabilities, SessionKind, SessionLane, session_capabilities,
@@ -79,8 +80,8 @@ const fn alt_shift_key(key: ChordKey) -> Chord {
 pub const MAX_COMMIT_CARDS: usize = 3;
 /// Number of plain-language entries in the operations timeline.
 pub const TIMELINE_ENTRY_COUNT: usize = 7;
-/// Height of one lane card, including header, staged drop zone and bounded commit rail.
-pub const LANE_CARD_HEIGHT: f32 = 300.0;
+/// Height of one lane card, including header, apply/unapply row, staged drop zone and commit rail.
+pub const LANE_CARD_HEIGHT: f32 = 326.0;
 /// Height of the bounded commit rail viewport inside one lane card.
 pub const COMMIT_RAIL_HEIGHT: f32 = 134.0;
 /// Estimated height of one commit row in the virtualized commit rail.
@@ -220,6 +221,12 @@ pub struct LaneBoardState {
     pub split_sync: bool,
     pub timeline_selected: usize,
     pub applied_lanes: BTreeSet<String>,
+    /// Exact records of lanes applied to the shared working tree (#124).
+    pub applied: BTreeMap<String, AppliedLane>,
+    /// Plain-language explanation of affected files for the selected lane (#124).
+    pub apply_notice: Option<String>,
+    /// Apply/unapply awaiting confirmation with affected files listed (#124).
+    pub pending_apply: Option<PendingLaneApply>,
     /// Id of the last command that stood in for a drag gesture.
     pub last_keyboard_alternative: Option<String>,
     /// Commit rail order shared by all lane cards (#118).
@@ -839,7 +846,9 @@ fn active_lane(s: &State) -> Option<String> {
     session.active_lane().map(|lane| lane.title.clone())
 }
 
-fn active_lane_id(s: &State) -> Option<String> {
+/// Stable id of the active session's selected lane, when available.
+#[must_use]
+pub fn active_lane_id(s: &State) -> Option<String> {
     let id = s.sessions.active_id()?;
     let session = s.sessions.find(id)?;
     session.active_lane().map(|lane| lane.id.clone())
@@ -1227,28 +1236,22 @@ fn move_lane(s: &mut State, _tx: &mut Tx, delta: isize) {
     s.set_status(format!("Moved lane {title} to position {}", to + 1));
 }
 
-fn apply_lane(s: &mut State, _tx: &mut Tx) {
-    let Some(lane) = active_lane(s) else {
-        s.set_status("No lane selected to apply");
-        return;
-    };
-    let Some(id) = active_lane_id(s) else {
-        return;
-    };
-    s.lane_board.applied_lanes.insert(id);
-    s.set_status(format!("Applied lane {lane} to workspace"));
+fn apply_lane(s: &mut State, tx: &mut Tx) {
+    let id = s
+        .lane_board
+        .commit_lane
+        .take()
+        .or_else(|| active_lane_id(s));
+    lane_apply::request(s, tx, id, LaneApplyOperation::Apply);
 }
 
-fn unapply_lane(s: &mut State, _tx: &mut Tx) {
-    let Some(lane) = active_lane(s) else {
-        s.set_status("No lane selected to unapply");
-        return;
-    };
-    let Some(id) = active_lane_id(s) else {
-        return;
-    };
-    s.lane_board.applied_lanes.remove(&id);
-    s.set_status(format!("Unapplied lane {lane} from workspace"));
+fn unapply_lane(s: &mut State, tx: &mut Tx) {
+    let id = s
+        .lane_board
+        .commit_lane
+        .take()
+        .or_else(|| active_lane_id(s));
+    lane_apply::request(s, tx, id, LaneApplyOperation::Unapply);
 }
 
 fn start_commit(s: &mut State, tx: &mut Tx) {
@@ -1792,11 +1795,19 @@ pub fn open_new_session_prompt(s: &mut State, tx: &mut Tx) {
 /// Handles keyboard editing of the new-session name prompt (#117).
 #[must_use]
 pub fn handle_prompt_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
-    if s.lane_board.new_session_prompt.is_none() {
+    if s.lane_board.new_session_prompt.is_none() && s.lane_board.pending_apply.is_none() {
         return false;
     }
     if ev.mods != rune::Mods::default() {
         return false;
+    }
+    if s.lane_board.pending_apply.is_some() {
+        match &ev.key {
+            rune::Key::Enter => lane_apply::confirm(s, tx),
+            rune::Key::Escape => lane_apply::cancel(s, tx),
+            _ => return false,
+        }
+        return true;
     }
     match &ev.key {
         rune::Key::Text(text) => {
@@ -2469,7 +2480,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
         }
     }
 
-    col()
+    let mut board = col()
         .key("lane-board")
         .role("region")
         .label("Accessible lane board")
@@ -2477,18 +2488,60 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
         .grow(1.0)
         .min_h(0.0)
         .gap(space::S1)
-        .child(banner)
-        .child(
+        .child(banner);
+    if let Some(notice) = lane_apply::lane_notice(s) {
+        board = board.child(a11y::interactive(
             row()
-                .key("lane-board-columns")
+                .key("lane-board-apply-notice")
+                .h(22.0)
                 .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .gap(space::S1)
-                .child(unassigned)
-                .child(lane_col)
-                .child(focus),
-        )
+                .px(space::S2)
+                .items_center()
+                .fill(p.control)
+                .border(1.0, p.card_border)
+                .child(
+                    text(notice.as_str())
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text)
+                        .truncate_fade(),
+                ),
+            "status",
+            "Apply and unapply lane affected files",
+            &p,
+        ));
+    }
+    if let Some(warning) = lane_apply::multi_lane_notice(s) {
+        board = board.child(a11y::interactive(
+            row()
+                .key("lane-board-multi-lane-warning")
+                .h(24.0)
+                .w_full()
+                .px(space::S2)
+                .items_center()
+                .fill(p.warning_bg)
+                .border(1.0, p.card_border)
+                .child(
+                    text(warning.as_str())
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text)
+                        .truncate_fade(),
+                ),
+            "status",
+            "Applied lanes stock Git safety notice",
+            &p,
+        ));
+    }
+    board.child(
+        row()
+            .key("lane-board-columns")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(space::S1)
+            .child(unassigned)
+            .child(lane_col)
+            .child(focus),
+    )
 }
 
 /// Working-copy `@` file row in a jj lane board: no stage or hunk drag handles (#129).
@@ -3645,7 +3698,58 @@ fn render_lane(s: &State, i: usize) -> El {
             .child(render_jj_lane_actions(s, i))
             .child(render_jj_commit_rail(s, i, &title));
     } else {
+        let is_applied = s.lane_board.applied.contains_key(&lane_id);
+        let file_count = if is_applied {
+            s.lane_board
+                .applied
+                .get(&lane_id)
+                .map_or(0, |lane| lane.affected.len())
+        } else {
+            lane_apply::lane_paths(s, &lane_id).len()
+        };
+        let apply_row = row()
+            .key(format!("lane-apply-row-{i}"))
+            .h(22.0)
+            .w_full()
+            .gap(space::S1)
+            .items_center()
+            .child(lane_action_button(
+                format!("lane-apply-{i}"),
+                "Apply",
+                "lane.apply",
+                lane_id.clone(),
+                !is_applied,
+                48.0,
+                &p,
+            ))
+            .child(lane_action_button(
+                format!("lane-unapply-{i}"),
+                "Unapply",
+                "lane.unapply",
+                lane_id.clone(),
+                is_applied,
+                64.0,
+                &p,
+            ))
+            .child(
+                text(if is_applied {
+                    format!("Applied · {file_count} file(s)")
+                } else {
+                    format!("Unapplied · {file_count} file(s)")
+                })
+                .key(format!("lane-apply-status-{i}"))
+                .font(type_::MONO_CAPTION)
+                .color(if is_applied {
+                    p.accent
+                } else {
+                    p.text_secondary
+                })
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate_fade(),
+            );
         card = card
+            .child(apply_row)
             .child(drop_zone)
             .child(staged_row)
             .child(render_commit_rail(s, i, &title));

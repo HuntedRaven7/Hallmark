@@ -23,6 +23,7 @@ pub mod focus_pane;
 pub mod history;
 pub mod huge_diff;
 pub mod jj_view;
+pub mod lane_apply;
 pub mod lane_board;
 pub mod operations_timeline;
 pub mod pre_push;
@@ -338,6 +339,10 @@ impl State {
         agent_review::refresh_checkpoints(&mut state);
         agent_review::sync_view(&mut state);
         state.restore_sessions();
+        if let Ok((_, git_dir)) = backend.repo_paths(&repo.id) {
+            state.lane_board.applied = crate::lane_apply::load_applied_lanes(&git_dir);
+            crate::lane_apply::sync_applied_lanes(&mut state);
+        }
         tabs::sync_badges(&mut state);
         // Restore an active edit-mode session (#123) from `<git-dir>/hallmark-edit-mode`,
         // including any conflicts from a rebase that stopped mid-edit.
@@ -572,6 +577,67 @@ impl State {
                 } else {
                     self.dispatch(changes::RepoAction::Refresh);
                 }
+            }
+            changes::RepoEvent::LaneApplied {
+                applied,
+                undo_op,
+                description,
+                before,
+            } => {
+                self.lane_board.apply_notice = Some(description.clone());
+                let affected = applied.affected.clone();
+                self.lane_board
+                    .applied
+                    .insert(applied.lane_id.clone(), applied);
+                crate::lane_apply::sync_applied_lanes(self);
+                crate::operations_timeline::record_lane_operation(
+                    self,
+                    description.clone(),
+                    format!(
+                        "Affected files: {}",
+                        crate::lane_apply::describe_paths(&affected)
+                    ),
+                    affected,
+                    before,
+                    undo_op,
+                );
+                self.pending_status = Some(description.clone());
+                self.set_status(description);
+                self.dispatch(changes::RepoAction::Refresh);
+                if self.backend.is_some() {
+                    self.dispatch_reorder(reorder::ReorderAction::RefreshHistory);
+                }
+                tabs::sync_badges(self);
+            }
+            changes::RepoEvent::LaneUnapplied {
+                lane_id,
+                affected,
+                undo_op,
+                description,
+                before,
+                ..
+            } => {
+                self.lane_board.applied.remove(&lane_id);
+                crate::lane_apply::sync_applied_lanes(self);
+                self.lane_board.apply_notice = Some(description.clone());
+                crate::operations_timeline::record_lane_operation(
+                    self,
+                    description.clone(),
+                    format!(
+                        "Affected files: {}",
+                        crate::lane_apply::describe_paths(&affected)
+                    ),
+                    affected,
+                    before,
+                    undo_op,
+                );
+                self.pending_status = Some(description.clone());
+                self.set_status(description);
+                self.dispatch(changes::RepoAction::Refresh);
+                if self.backend.is_some() {
+                    self.dispatch_reorder(reorder::ReorderAction::RefreshHistory);
+                }
+                tabs::sync_badges(self);
             }
             changes::RepoEvent::Conflicts(explanations) => {
                 self.assignments.set_conflicts(explanations);

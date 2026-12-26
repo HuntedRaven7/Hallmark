@@ -359,6 +359,97 @@ impl StashManager {
         }
     }
 
+    /// Save a lane's uncommitted working-tree state under a lane-tied named stash (#124).
+    ///
+    /// Only `paths` are stashed (`git stash push -u -- <paths>`), with a byte-exact backup
+    /// guarding the index and those paths. The stash is listed in the Operations Timeline as
+    /// an automatic stash backup and remains recoverable until explicitly undone.
+    pub async fn stash_lane(
+        &self,
+        root: &Path,
+        git_dir: &Path,
+        lane: &str,
+        paths: &[String],
+    ) -> Result<Option<AutoStashEntry>> {
+        if has_in_progress_operation(git_dir) {
+            return Err(GitError::backend(
+                "cannot stash lane while a merge, rebase, cherry-pick or bisect is in progress; working tree left untouched",
+            ));
+        }
+        let mut validated = Vec::with_capacity(paths.len());
+        for path in paths {
+            validated.push(validate_rel_path(path)?);
+        }
+        if validated.is_empty() {
+            return Ok(None);
+        }
+        let mut status_args = vec![
+            "status".to_owned(),
+            "--porcelain".to_owned(),
+            "--untracked-files=all".to_owned(),
+            "-z".to_owned(),
+            "--".to_owned(),
+        ];
+        status_args.extend(validated.iter().cloned());
+        let status_out = self.pool.git(status_args, root).await?;
+        if status_out.stdout.iter().all(|&b| b == 0) {
+            return Ok(None);
+        }
+
+        let token = next_token();
+        let branch = format!("lane/{lane}");
+        let label = format!("{AUTO_STASH_PREFIX}{branch}:{token}");
+        let base_commit = self.head_oid(root).await.ok();
+        let backup = write_backup(&self.pool, root, git_dir, &token, &validated).await?;
+
+        let mut args = vec![
+            "stash".to_owned(),
+            "push".to_owned(),
+            "-q".to_owned(),
+            "-u".to_owned(),
+            "-m".to_owned(),
+            label.clone(),
+            "--".to_owned(),
+        ];
+        args.extend(validated.iter().cloned());
+        let stashed = self.pool.git(args, root).await;
+        if let Err(err) = stashed {
+            let _ = restore_backup(&self.pool, root, git_dir, &backup).await;
+            return Err(GitError::backend(format!(
+                "could not stash lane {lane} (working tree left untouched): {err}"
+            )));
+        }
+        let stash_oid = match self.pool.git(["rev-parse", "refs/stash"], root).await {
+            Ok(out) => out.stdout_trimmed(),
+            Err(err) => {
+                let _ = restore_backup(&self.pool, root, git_dir, &backup).await;
+                return Err(GitError::backend(format!(
+                    "lane stash created but could not be identified (working tree left untouched): {err}"
+                )));
+            }
+        };
+        let entry = AutoStashEntry {
+            token,
+            branch,
+            label,
+            stash_oid,
+            base_commit,
+            include_untracked: true,
+            include_ignored: false,
+            created_at: now_unix(),
+            paths: validated,
+            consumed: false,
+        };
+        if let Err(err) = write_metadata(git_dir, &entry) {
+            let _ = self.drop_stash_oid(root, &entry.stash_oid).await;
+            let _ = restore_backup(&self.pool, root, git_dir, &backup).await;
+            return Err(GitError::backend(format!(
+                "could not record lane stash metadata (working tree left untouched): {err}"
+            )));
+        }
+        Ok(Some(entry))
+    }
+
     /// List unconsumed automatic stashes, newest first.
     #[must_use]
     pub fn list_autostashes(&self, git_dir: &Path) -> Vec<AutoStashEntry> {
@@ -606,6 +697,20 @@ impl GitBackend {
         require_git_capability(VcsCapability::Stash)?;
         let (_, git_dir) = crate::backend_repo_paths(self, repo)?;
         Ok(StashManager::new(Arc::clone(self.pool())).list_autostashes(&git_dir))
+    }
+
+    /// Save `paths` under a lane-tied named stash before applying or unapplying a lane (#124).
+    pub async fn stash_lane(
+        &self,
+        repo: &hallmark_core::RepoId,
+        lane: &str,
+        paths: &[String],
+    ) -> Result<Option<AutoStashEntry>> {
+        require_git_capability(VcsCapability::Stash)?;
+        let (root, git_dir) = crate::backend_repo_paths(self, repo)?;
+        StashManager::new(Arc::clone(self.pool()))
+            .stash_lane(&root, &git_dir, lane, paths)
+            .await
     }
 
     /// Explicitly drop one automatic stash by token (e.g. after resolving conflicts).
