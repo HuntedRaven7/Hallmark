@@ -4120,19 +4120,16 @@ fn render_commit_row(s: &State, lane_index: usize, card_index: usize) -> El {
                 || payload.is::<LineDrag>()
                 || payload.is::<CommitCardDrag>()
         })
-        .on_payload_hover({
-            let card_index = card_index;
-            move |st: &mut State, hover, _tx| {
-                let is_change = hover.payload().is::<FileDrag>()
-                    || hover.payload().is::<HunkDrag>()
-                    || hover.payload().is::<LineDrag>();
-                if is_change {
-                    st.lane_board.absorb_drop_hover = if hover.left() {
-                        None
-                    } else {
-                        Some(card_index)
-                    };
-                }
+        .on_payload_hover(move |st: &mut State, hover, _tx| {
+            let is_change = hover.payload().is::<FileDrag>()
+                || hover.payload().is::<HunkDrag>()
+                || hover.payload().is::<LineDrag>();
+            if is_change {
+                st.lane_board.absorb_drop_hover = if hover.left() {
+                    None
+                } else {
+                    Some(card_index)
+                };
             }
         })
         .on_payload_drop_as({

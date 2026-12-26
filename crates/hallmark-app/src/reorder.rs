@@ -401,7 +401,7 @@ pub fn perform(
 #[derive(Clone, Debug)]
 pub enum PreviewedAction {
     Rewrite {
-        preview: RewritePreview,
+        preview: Box<RewritePreview>,
         approval: PublishedApproval,
         squash_message: Option<String>,
     },
@@ -759,7 +759,7 @@ pub fn apply_preview(s: &mut State, _: &mut Tx) {
         };
         let squash_message = s.reorder.pending_squash_message.clone();
         s.dispatch_previewed(PreviewedAction::Rewrite {
-            preview,
+            preview: Box::new(preview),
             approval,
             squash_message,
         });
