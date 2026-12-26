@@ -119,7 +119,7 @@ async fn load_normalizes_detail_timeline_files_ci_threads_and_since_review() {
     assert!(!tab.threads.is_empty(), "inline review threads missing");
     let since = tab.since.expect("since last review");
     assert!(since.changed);
-    assert_eq!(since.from.0, "c2");
+    assert_eq!(since.from, "c2");
     assert_eq!(since.reviewer, "alice");
     assert!(
         !serde_json::to_string(&tab)

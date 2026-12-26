@@ -274,7 +274,6 @@ async fn m7_pr_review_maintainer_edit_and_preserve_on_close() {
         10,
     );
     assert_capture(&run);
-    let tree = run.tree().expect("maintainer tree");
     let text = tree_text(&run);
     assert!(
         text.contains("Same-repo PR · maintainer edit"),
@@ -290,7 +289,7 @@ async fn m7_pr_review_maintainer_edit_and_preserve_on_close() {
     );
     let worktree = main.path().parent().unwrap().join("main-work-pr-7");
     assert!(worktree.is_dir(), "worktree should be preserved on close");
-    let upstream = fixture
+    let upstream_out = fixture
         .git([
             "-C",
             &worktree.display().to_string(),
@@ -299,8 +298,8 @@ async fn m7_pr_review_maintainer_edit_and_preserve_on_close() {
             "--symbolic-full-name",
             "@{upstream}",
         ])
-        .expect("upstream")
-        .stdout_trimmed();
+        .expect("upstream");
+    let upstream = upstream_out.stdout_trimmed();
     assert_eq!(upstream, "origin/fix/cache");
     assert_eq!(main_state(&main), before, "main working tree was modified");
 }

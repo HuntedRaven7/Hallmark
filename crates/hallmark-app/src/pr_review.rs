@@ -306,7 +306,7 @@ fn derive_fork_url(remote_url: &str, fork_slug: &str) -> Option<String> {
     let fork_owner = fork_slug.split('/').next()?;
     if let Some(rest) = remote_url.strip_prefix("https://") {
         let (host, path) = rest.split_once('/')?;
-        let repo = path.trim_end_matches(".git").split('/').last()?;
+        let repo = path.trim_end_matches(".git").split('/').next_back()?;
         return Some(format!("https://{host}/{fork_owner}/{repo}.git"));
     }
     if let Some(rest) = remote_url.strip_prefix("git@") {
@@ -487,7 +487,7 @@ pub enum PrReviewAction {
 pub enum PrReviewEvent {
     Loaded {
         session_id: SessionId,
-        tab: PrReviewTab,
+        tab: Box<PrReviewTab>,
     },
     Logs {
         session_id: SessionId,
@@ -518,15 +518,6 @@ pub enum PrReviewEvent {
         session_id: Option<SessionId>,
         message: String,
     },
-}
-
-impl PrReviewEvent {
-    fn error(message: impl Into<String>) -> Self {
-        Self::Error {
-            session_id: None,
-            message: message.into(),
-        }
-    }
 }
 
 /// One-shot GitHub client bundle scoped to a single signed-in account.
@@ -676,7 +667,7 @@ fn from_pr_detail(
         reviewer,
         &hallmark_forge::github::since_last_review::ReviewAnchorStore::in_memory(),
     );
-    let tab = PrReviewTab {
+    PrReviewTab {
         number: pr.number,
         repo_slug: repo_slug.to_owned(),
         remote_url,
@@ -747,8 +738,7 @@ fn from_pr_detail(
         checkout: None,
         my_review: None,
         loaded: true,
-    };
-    tab
+    }
 }
 
 fn thread_row(thread: &ReviewThread) -> PrThreadRow {
@@ -840,7 +830,10 @@ pub async fn perform(action: PrReviewAction) -> PrReviewEvent {
                     });
                 }
             }
-            PrReviewEvent::Loaded { session_id, tab }
+            PrReviewEvent::Loaded {
+                session_id,
+                tab: Box::new(tab),
+            }
         }
         PrReviewAction::LoadLogs {
             session_id,
@@ -1292,10 +1285,8 @@ pub fn open_pr_session(
 /// Handles one event emitted by an off-thread PR review task.
 pub fn handle_event(s: &mut State, event: PrReviewEvent) {
     match event {
-        PrReviewEvent::Loaded {
-            session_id,
-            mut tab,
-        } => {
+        PrReviewEvent::Loaded { session_id, tab } => {
+            let mut tab = *tab;
             if let Some(existing) = s.pr_review.tabs.get(&session_id) {
                 // Preserve explicitly configured checkout metadata before the load completes.
                 tab.editable |= existing.editable;
@@ -2628,7 +2619,7 @@ fn section_detail(s: &State, tab: &PrReviewTab, p: &PaintTokens) -> El {
                 .child(
                     text(format!(
                         "What changed since my last review: {} ({}..{}) · {} force-push(es) · {} event(s)",
-                        since.map_or(false, |s| s.changed),
+                        since.is_some_and(|s| s.changed),
                         since.map_or("", |s| &s.from),
                         since.map_or("", |s| &s.to),
                         since.map_or(0, |s| s.force_pushes),
