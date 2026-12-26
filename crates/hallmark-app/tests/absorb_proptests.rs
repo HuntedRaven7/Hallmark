@@ -61,7 +61,8 @@ proptest! {
         repo.write_text("src/lane.rs", &work).expect("absorbed diff");
 
         let backend = Arc::new(GitBackend::new());
-        let repo_id = block_on(backend.open(repo.path())).expect("open backend");
+        let opened = block_on(backend.registry().open(repo.path())).expect("open backend");
+        let repo_id = opened.id;
         let commits = block_on(load_history(backend.pool(), repo.path())).expect("history");
         let preview = block_on(hallmark_git::rebase_ops::plan_absorb(
             backend.pool(),
