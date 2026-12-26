@@ -298,7 +298,14 @@ Each card shows a status word, path, `+`/`−` line counts, hunk count, risk fla
 
 - Drag a file, hunk or individual line card onto a lane's **Start a commit...** zone to assign it,
   or onto a commit card in a lane's rail to preview absorbing it into that commit
-  (`mod+alt+shift+enter` confirms, `mod+alt+shift+x` cancels).
+  (`mod+alt+shift+enter` confirms, `mod+alt+shift+x` cancels). The commit card highlights as the
+  drop target; the confirmation shows the exact diff to be absorbed and the commits that will be
+  rewritten when the commits above are restacked. Rewriting published commits requires explicit
+  approval (`alt+shift+c`), conflicts open the resolver, and **Undo rewrite** in the operations
+  timeline restores the pre-absorb history and uncommitted remainder with one click.
+- The keyboard equivalent is **Absorb selection into commit** (`alt+shift+e`) followed by
+  `mod+alt+shift+down` / `mod+alt+shift+up` to cycle target commits and `mod+alt+shift+enter` to
+  apply.
 - Keyboard equivalents are `alt+s` (stage file), `alt+h` (stage hunk), `alt+l` (stage line),
   `mod+alt+enter` (assign to focused lane), and the **Assignment** commands in the command palette
   (`mod+p`). Expand a file card's **hunks** button to select individual hunks and lines.

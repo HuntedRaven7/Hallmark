@@ -86,6 +86,9 @@ impl EditModeSession {
 }
 
 /// Outcome of entering, saving, cancelling or resolving conflicts in edit mode.
+// The conflict variant carries both the session and the undo record for the resolver; boxing
+// the payload would churn every public matcher for a rarely constructed enum.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum EditModeOutcome {
     Entered {
@@ -473,6 +476,8 @@ pub async fn resolve_edit_mode_conflicts(
             before_head: session.original_head.clone(),
             branch: session.original_branch.clone(),
             onto_before: None,
+            absorb_backup: None,
+            absorb_remainder: None,
             timestamp: session.created_at,
         });
     match crate::rebase_ops::resolve_rewrite_conflicts(pool, root, resolutions).await? {
@@ -585,6 +590,8 @@ fn write_session_undo_record(
         before_head: session.original_head.clone(),
         branch: session.original_branch.clone(),
         onto_before: None,
+        absorb_backup: None,
+        absorb_remainder: None,
         timestamp: now_unix(),
     };
     let dir = git_dir.join("hallmark-history-undo");

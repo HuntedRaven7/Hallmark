@@ -14,6 +14,7 @@ mod m3_github;
 mod m4_forges;
 mod m5_ux;
 mod m6_agent;
+mod m7_absorb;
 mod m7_agent_task;
 mod m7_apply_unapply;
 mod m7_assignment;
