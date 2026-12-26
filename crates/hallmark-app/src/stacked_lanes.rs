@@ -424,7 +424,6 @@ pub fn next_child_name(s: &State, parent: &str) -> String {
 /// Computes a deterministic, acyclic plan for moving `branch` relative to `target`.
 ///
 /// A branch can never be moved into one of its own descendants, and trunk roots stay anchored.
-#[must_use]
 pub fn plan_move(
     graph: &LocalStackGraph,
     branch: &str,
@@ -761,6 +760,9 @@ pub fn confirm_pending(s: &mut State, _tx: &mut rune::Tx) {
         s.set_status(format!("Confirmed (demo): {description}"));
         return;
     }
+    s.set_status(format!(
+        "Confirmed: {description} (backup refs are recorded before rewriting)"
+    ));
     s.dispatch_stacked(match action {
         PendingStackAction::CreateChild { parent, name } => StackedAction::CreateChild {
             parent,
@@ -783,9 +785,6 @@ pub fn confirm_pending(s: &mut State, _tx: &mut rune::Tx) {
             before,
         },
     });
-    s.set_status(format!(
-        "Confirmed: {description} (backup refs are recorded before rewriting)"
-    ));
 }
 
 /// Cancels the pending approval gate without touching Git refs.
@@ -1113,7 +1112,7 @@ impl State {
 mod tests {
     use super::*;
     use hallmark_core::{
-        CheckRun, CheckStatus, CommitId, ForgeKind, PullRequest, Remote, ReviewState,
+        CheckRun, CheckStatus, CommitId, ForgeKind, PullRequest, Remote, ReviewState, VcsBackend,
     };
     use hallmark_forge::github::detect_stacks;
     use hallmark_test::git::GitFixture;

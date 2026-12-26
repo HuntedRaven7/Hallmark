@@ -1284,7 +1284,11 @@ fn create_child_branch(s: &mut State, _tx: &mut Tx) {
         s.set_status("Create dependent branch blocked: rebase capability unavailable");
         return;
     }
-    let parent = active_lane(s)
+    let parent = s
+        .lane_board
+        .commit_lane
+        .take()
+        .or_else(active_lane)
         .or_else(|| s.workspace_bar.target_branch.clone())
         .unwrap_or_else(|| "main".to_owned());
     crate::stacked_lanes::request_create_child(s, &parent);
@@ -5091,11 +5095,8 @@ mod tests {
         assert!(s.stacked_lanes.pending.is_some(), "approval gate required");
 
         let rt = crate::headless_runtime(s);
-        let keys: Vec<&str> = rt
-            .elements()
-            .iter()
-            .filter_map(|e| e.key.as_deref())
-            .collect();
+        let elements = rt.elements();
+        let keys: Vec<&str> = elements.iter().filter_map(|e| e.key.as_deref()).collect();
         for key in [
             "lane-add-child-0",
             "stack-approval-bar",
@@ -5105,11 +5106,7 @@ mod tests {
         ] {
             assert!(keys.contains(&key), "missing stacked lane key {key}");
         }
-        let labels: Vec<&str> = rt
-            .elements()
-            .iter()
-            .filter_map(|e| e.label.as_deref())
-            .collect();
+        let labels: Vec<&str> = elements.iter().filter_map(|e| e.label.as_deref()).collect();
         assert!(
             labels
                 .iter()

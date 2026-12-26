@@ -148,28 +148,61 @@ fn m7_stacked_lanes_commands_and_plus_child_creation_approval() {
 #[test]
 fn m7_stacked_lanes_drag_between_stacks_records_backup_ref() {
     let (_fixture, repo) = stacked_repo();
-    let captured = capture_script(
-        &stacked_builder(repo.path()),
+    let builder = stacked_builder(repo.path());
+    let pending = capture_script(
+        &builder,
         SCENARIO,
         "drag-restack",
         "m7_stack_drag_move.json",
         80,
         5,
     );
-    assert_snapshot(&captured, SCENARIO, "drag-restack");
-    let tree = captured.tree().expect("drag restack tree");
-    tree.assert_key("lane-drag-handle-2")
-        .expect("stack/a drag handle");
-    tree.assert_key("lane-drop-zone-1")
-        .expect("other/x drop zone");
-    let text = tree_text(&captured);
+    assert_snapshot(&pending, SCENARIO, "drag-restack");
+    let tree = pending.tree().expect("drag restack tree");
+    for key in [
+        "lane-drag-handle-2",
+        "lane-drop-zone-1",
+        "stack-approval-bar",
+        "stack-confirm",
+        "stack-cancel",
+    ] {
+        tree.assert_key(key)
+            .unwrap_or_else(|e| panic!("{key}: {e}"));
+    }
     assert!(
-        text.contains("Restack pending approval") || text.contains("Restacked 1 branch"),
-        "approval and completion text: {text}"
+        tree_text(&pending).contains("Restack pending approval"),
+        "drag opened approval gate: {}",
+        tree_text(&pending)
     );
+    assert!(
+        repo.git(["for-each-ref", "refs/stack-backup"])
+            .expect("backup refs")
+            .stdout
+            .trim()
+            .is_empty()
+    );
+
+    let confirmed = capture_script(
+        &builder,
+        SCENARIO,
+        "drag-confirmed",
+        "m7_stack_drag_confirm.json",
+        80,
+        5,
+    );
+    assert_snapshot(&confirmed, SCENARIO, "drag-confirmed");
+    let text = tree_text(&confirmed);
     assert!(
         text.contains("refs/stack-backup/stack/a/"),
         "backup ref surfaced in UI: {text}"
+    );
+    assert!(
+        confirmed
+            .tree()
+            .expect("tree")
+            .by_key("stack-approval-bar")
+            .is_none(),
+        "approval bar clears after confirmation"
     );
     let backups = repo
         .git(["for-each-ref", "--format=%(refname)", "refs/stack-backup"])
@@ -188,26 +221,37 @@ fn m7_stacked_lanes_drag_between_stacks_records_backup_ref() {
 #[test]
 fn m7_stacked_lanes_keyboard_restack_and_cancel() {
     let (_fixture, repo) = stacked_repo();
-    let captured = capture_script(
-        &stacked_builder(repo.path()),
+    let builder = stacked_builder(repo.path());
+    let pending = capture_script(
+        &builder,
         SCENARIO,
         "keyboard-restack",
         "m7_stack_keyboard_restack.json",
         60,
         5,
     );
-    assert_snapshot(&captured, SCENARIO, "keyboard-restack");
-    let text = tree_text(&captured);
+    assert_snapshot(&pending, SCENARIO, "keyboard-restack");
     assert!(
-        text.contains("Restack pending approval"),
-        "keyboard shortcut opened approval gate: {text}"
+        tree_text(&pending).contains("Restack pending approval"),
+        "keyboard shortcut opened approval gate: {}",
+        tree_text(&pending)
+    );
+    let cancelled = capture_script(
+        &builder,
+        SCENARIO,
+        "keyboard-cancel",
+        "m7_stack_keyboard_cancel.json",
+        60,
+        5,
+    );
+    assert_snapshot(&cancelled, SCENARIO, "keyboard-cancel");
+    assert!(
+        tree_text(&cancelled).contains("Cancelled stack operation"),
+        "keyboard cancel cleared pending operation: {}",
+        tree_text(&cancelled)
     );
     assert!(
-        text.contains("Cancelled stack operation"),
-        "keyboard cancel cleared pending operation: {text}"
-    );
-    assert!(
-        captured
+        cancelled
             .tree()
             .expect("tree")
             .by_key("stack-approval-bar")
