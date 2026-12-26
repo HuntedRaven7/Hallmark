@@ -16,6 +16,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use hallmark_core::{
@@ -562,7 +563,7 @@ async fn capture_absorb_patches(
                         hunk_index: hunk,
                         line_indices: line_index.map(|line| vec![line]),
                     };
-                    PartialStaging::new(pool.clone())
+                    PartialStaging::new(Arc::new(pool.clone()))
                         .stage(root, &[selection])
                         .await?;
                 }
