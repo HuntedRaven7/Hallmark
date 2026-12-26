@@ -518,6 +518,26 @@ explicit confirmation, and every applied rewrite surfaces a one-click plain-lang
 the Operations Timeline (`undo.rs`); conflicts from rebase/restack open the guided resolver
 without losing work.
 
+## Stacked lanes and dependent branches (M7, #121)
+
+Dependent branches form a stack where each branch starts at the tip of the one below it
+(`main` → `stack/a` → `stack/b` → …). The lane header shows the visual stack order
+(`stack 1/2 · #3/4 · depth 2`) alongside stack PR badges with base/target PR numbers, CI state,
+and `needs restack` / `base merged` hints from `hallmark_forge::github::stacked`.
+
+- Press **`+`** on a lane header (or run **Create dependent child branch**, `mod+alt+h`) to create
+  a child branch at the current tip. No push or PR is created.
+- Drag a lane's branch handle onto another lane's card or **"Start a commit..."** zone to reorder
+  within a stack or move between stacks. Keyboard equivalents are **Move branch up/down in stack**
+  (`mod+shift+up` / `mod+shift+down`), **Move branch to next stack** (`mod+shift+right`), and
+  **Restack active stack** (`mod+shift+u`).
+- Every stack mutation first checks the `hallmark_git::stacked` approval gate and shows a
+  plain-language confirmation bar (**Confirm** `mod+shift+enter`, **Cancel** `mod+shift+escape`).
+  Only confirmation calls `restack_branch`, `restack_stack` or `create_child_branch` with
+  `RestackApproval::Confirmed`. `StackOps` writes `refs/stack-backup/<branch>/<old-tip>` before
+  rewriting history and surfaces the backup ref if a conflict stops the restack. Completed
+  operations appear in the [Operations Timeline](#operations-timeline-m7).
+
 ## Edit mode (M7, #123)
 
 Click **Edit commit** on an expanded commit card (or press `alt+shift+q` with a commit card
