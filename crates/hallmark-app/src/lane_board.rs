@@ -3808,10 +3808,7 @@ fn render_lane(s: &State, i: usize) -> El {
                 let lane_id = drop_lane_id.clone();
                 let title = drop_title.clone();
                 move |st: &mut State, drag: &crate::stacked_lanes::StackBranchDrag, _pt, _tx| {
-                    st.set_status(format!(
-                        "Dropped stack branch {} onto {title}",
-                        drag.branch
-                    ));
+                    st.set_status(format!("Dropped stack branch {} onto {title}", drag.branch));
                     crate::stacked_lanes::request_stack_move(st, &drag.branch, &lane_id);
                 }
             })

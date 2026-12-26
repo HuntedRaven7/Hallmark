@@ -11,14 +11,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use hallmark_core::CommitId;
 use hallmark_forge::github::stacked::{StackCiState, StackPrNode, StackView};
 use hallmark_git::process::block_on;
 use hallmark_git::{
     LocalStackGraph, RestackApproval, RestackOutcome, RestackReport, StackBranch,
-    StackBranchSnapshot, StackError, StackLink, StackOps, StackTopology, build_local_stack_graph,
+    StackBranchSnapshot, StackError, StackLink, StackTopology, build_local_stack_graph,
 };
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +40,8 @@ pub struct StackedLanesState {
     pub pending: Option<PendingStackAction>,
     /// Plain-language outcome of the last stack operation, including backup refs.
     pub notice: Option<String>,
+    /// Index of the stack selected for full-stack restack commands.
+    pub selected_stack: usize,
 }
 
 /// One stack mutation waiting for explicit approval.
@@ -55,7 +56,10 @@ pub enum PendingStackAction {
         new_base: String,
     },
     /// Replay an ordered stack onto its trunk with `restack_stack`.
-    RestackStack { branches: Vec<String>, trunk: String },
+    RestackStack {
+        branches: Vec<String>,
+        trunk: String,
+    },
 }
 
 impl PendingStackAction {
@@ -75,7 +79,10 @@ impl PendingStackAction {
                 old_base.as_deref().unwrap_or("merge base")
             ),
             Self::RestackStack { branches, trunk } => {
-                format!("Restack {} from {trunk} (backup refs before rewrite)", branches.join(" → "))
+                format!(
+                    "Restack {} from {trunk} (backup refs before rewrite)",
+                    branches.join(" → ")
+                )
             }
         }
     }
@@ -129,10 +136,9 @@ impl StackPrBadge {
     /// Builds a badge for `branch` from one [`StackView`], if the branch has a PR in it.
     #[must_use]
     pub fn from_view(view: &StackView, branch: &str) -> Option<Self> {
-        let node = view
-            .prs
-            .iter()
-            .find(|node| node.branch == branch || node.branch.strip_prefix("refs/heads/") == Some(branch))?;
+        let node = view.prs.iter().find(|node| {
+            node.branch == branch || node.branch.strip_prefix("refs/heads/") == Some(branch)
+        })?;
         Self::from_node(view, node)
     }
 
@@ -151,7 +157,10 @@ impl StackPrBadge {
             .filter(|&number| number != node.number);
         let status = &node.status;
         let base_label = base_pr.map_or_else(|| node.base.clone(), |number| format!("#{number}"));
-        let mut parts = vec![format!("#{} (base {base_label} → #{})", node.number, node.number)];
+        let mut parts = vec![format!(
+            "#{} (base {base_label} → #{})",
+            node.number, node.number
+        )];
         if !node.children.is_empty() {
             parts.push(format!(
                 "child {}",
@@ -302,11 +311,7 @@ pub fn stack_position(s: &State, branch: &str) -> Option<StackPosition> {
             .iter()
             .position(|stack| stack.branches.iter().any(|b| b.name == branch))?;
         let stack = &graph.stacks[stack_index];
-        let position = stack
-            .branches
-            .iter()
-            .position(|b| b.name == branch)?
-            + 1;
+        let position = stack.branches.iter().position(|b| b.name == branch)? + 1;
         let depth = graph.branch(branch).map_or(position - 1, |b| b.depth);
         return Some(StackPosition {
             stack_index: stack_index + 1,
@@ -317,7 +322,10 @@ pub fn stack_position(s: &State, branch: &str) -> Option<StackPosition> {
         });
     }
     let links = &s.stacked_lanes.explicit_links;
-    if !links.iter().any(|link| link.base == branch || link.head == branch) {
+    if !links
+        .iter()
+        .any(|link| link.base == branch || link.head == branch)
+    {
         return None;
     }
     let parent_of: BTreeMap<&str, &str> = links
@@ -384,18 +392,23 @@ pub fn load_pr_views_from_env() -> Vec<StackView> {
 /// Generates the next unused child branch name below `parent`.
 #[must_use]
 pub fn next_child_name(s: &State, parent: &str) -> String {
-    let mut used: BTreeSet<String> = s
-        .stacked_lanes
-        .local_graph
-        .as_ref()
-        .map_or_else(BTreeSet::new, |graph| {
-            graph
-                .branches
-                .iter()
-                .map(|branch| branch.name.clone())
-                .collect()
-        });
-    used.extend(s.stacked_lanes.explicit_links.iter().map(|link| link.head.clone()));
+    let mut used: BTreeSet<String> =
+        s.stacked_lanes
+            .local_graph
+            .as_ref()
+            .map_or_else(BTreeSet::new, |graph| {
+                graph
+                    .branches
+                    .iter()
+                    .map(|branch| branch.name.clone())
+                    .collect()
+            });
+    used.extend(
+        s.stacked_lanes
+            .explicit_links
+            .iter()
+            .map(|link| link.head.clone()),
+    );
     for session in s.sessions.sessions() {
         used.extend(session.lanes.iter().map(|lane| lane.id.clone()));
     }
@@ -412,7 +425,11 @@ pub fn next_child_name(s: &State, parent: &str) -> String {
 ///
 /// A branch can never be moved into one of its own descendants, and trunk roots stay anchored.
 #[must_use]
-pub fn plan_move(graph: &LocalStackGraph, branch: &str, target: &str) -> Result<StackMovePlan, String> {
+pub fn plan_move(
+    graph: &LocalStackGraph,
+    branch: &str,
+    target: &str,
+) -> Result<StackMovePlan, String> {
     if branch == target {
         return Ok(StackMovePlan::Noop);
     }
@@ -507,10 +524,13 @@ pub fn links_after_move(
 /// Requests creation of a dependent branch at `parent`'s current tip, awaiting approval.
 pub fn request_create_child(s: &mut State, parent: &str) {
     let name = next_child_name(s, parent);
-    if let Err(err) = check_approval_gate(s, &PendingStackAction::CreateChild {
-        parent: parent.to_owned(),
-        name: name.clone(),
-    }) {
+    if let Err(err) = check_approval_gate(
+        s,
+        &PendingStackAction::CreateChild {
+            parent: parent.to_owned(),
+            name: name.clone(),
+        },
+    ) {
         s.set_status(err);
         return;
     }
@@ -651,7 +671,11 @@ pub fn request_restack_active(s: &mut State) {
     };
     let stack = graph
         .stacks
-        .get(s.stacked_lanes.selected_stack.min(graph.stacks.len().saturating_sub(1)))
+        .get(
+            s.stacked_lanes
+                .selected_stack
+                .min(graph.stacks.len().saturating_sub(1)),
+        )
         .or_else(|| graph.stacks.first())
         .cloned();
     let Some(stack) = stack else {
@@ -685,7 +709,7 @@ pub fn request_restack_active(s: &mut State) {
 
 /// Proves the `hallmark_git::stacked` approval gate before any mutation is queued.
 fn check_approval_gate(s: &State, action: &PendingStackAction) -> Result<(), String> {
-    let Some((backend, repo, root)) = repo_paths(s) else {
+    let Some((backend, _repo, root)) = repo_paths(s) else {
         return Ok(());
     };
     let ops = backend.stack_ops();
@@ -718,7 +742,7 @@ fn check_approval_gate(s: &State, action: &PendingStackAction) -> Result<(), Str
         .map(|_| ()),
     };
     match result {
-        Err(StackError::ApprovalRequired { action }) => Ok(()),
+        Err(StackError::ApprovalRequired { .. }) => Ok(()),
         Ok(()) => Err("Approval gate did not block unconfirmed stack mutation".to_owned()),
         Err(err) => Err(format!("Stack operation blocked: {err}")),
     }
@@ -780,9 +804,10 @@ fn apply_demo_action(
 ) {
     match action {
         PendingStackAction::CreateChild { parent, name } => {
-            s.stacked_lanes
-                .explicit_links
-                .push(StackLink { base: parent.clone(), head: name.clone() });
+            s.stacked_lanes.explicit_links.push(StackLink {
+                base: parent.clone(),
+                head: name.clone(),
+            });
             if let Some(id) = s.sessions.active_id().cloned() {
                 let index = s
                     .sessions
@@ -792,7 +817,9 @@ fn apply_demo_action(
                     let _ = s.sessions.select_lane(&id, index);
                 }
             }
-            s.stacked_lanes.notice = Some(format!("Created dependent branch {name} at tip of {parent}"));
+            s.stacked_lanes.notice = Some(format!(
+                "Created dependent branch {name} at tip of {parent}"
+            ));
             operations_timeline::record_session_operation(
                 s,
                 format!("Created dependent branch {name}"),
@@ -801,17 +828,27 @@ fn apply_demo_action(
                 before,
             );
         }
-        PendingStackAction::RestackBranch { branch, new_base, .. } => {
+        PendingStackAction::RestackBranch {
+            branch, new_base, ..
+        } => {
             s.stacked_lanes.notice = Some(format!("Restacked {branch} onto {new_base} (demo)"));
         }
         PendingStackAction::RestackStack { branches, trunk } => {
-            s.stacked_lanes.notice =
-                Some(format!("Restacked {} onto {trunk} (demo)", branches.join(" → ")));
+            s.stacked_lanes.notice = Some(format!(
+                "Restacked {} onto {trunk} (demo)",
+                branches.join(" → ")
+            ));
         }
     }
 }
 
-fn repo_paths(s: &State) -> Option<(Arc<hallmark_git::GitBackend>, hallmark_core::RepoId, PathBuf)> {
+fn repo_paths(
+    s: &State,
+) -> Option<(
+    Arc<hallmark_git::GitBackend>,
+    hallmark_core::RepoId,
+    PathBuf,
+)> {
     let backend = Arc::clone(s.backend.as_ref()?);
     let repo = s.repo_id.clone()?;
     let (root, _) = backend.repo_paths(&repo).ok()?;
@@ -895,22 +932,20 @@ pub fn perform_stacked(
             branches,
             trunk,
             before,
-        } => match block_on(ops.restack_stack(
-            &root,
-            &branches,
-            &trunk,
-            RestackApproval::Confirmed,
-        )) {
-            Ok(report) => {
-                let notice = format_restack_notice(&report);
-                return StackedEvent::Restacked {
-                    report,
-                    notice,
-                    before,
-                };
+        } => {
+            match block_on(ops.restack_stack(&root, &branches, &trunk, RestackApproval::Confirmed))
+            {
+                Ok(report) => {
+                    let notice = format_restack_notice(&report);
+                    return StackedEvent::Restacked {
+                        report,
+                        notice,
+                        before,
+                    };
+                }
+                Err(err) => Err(err),
             }
-            Err(err) => Err(err),
-        },
+        }
     };
     StackedEvent::Error(result.unwrap_err().to_string())
 }
@@ -959,17 +994,21 @@ pub fn handle_stacked_event(s: &mut State, event: StackedEvent) {
             notice,
             before,
         } => {
-            s.stacked_lanes
-                .explicit_links
-                .push(StackLink { base: parent, head: branch.name.clone() });
+            s.stacked_lanes.explicit_links.push(StackLink {
+                base: parent.clone(),
+                head: branch.name.clone(),
+            });
             if let Some(id) = s.sessions.active_id().cloned()
-                && s.sessions.find(&id).is_some_and(|session| {
-                    !session.lanes.iter().any(|lane| lane.id == branch.name)
-                })
+                && s.sessions
+                    .find(&id)
+                    .is_some_and(|session| !session.lanes.iter().any(|lane| lane.id == branch.name))
             {
                 let index = s
                     .sessions
-                    .add_lane(&id, SessionLane::new(branch.name.clone(), branch.name.clone()))
+                    .add_lane(
+                        &id,
+                        SessionLane::new(branch.name.clone(), branch.name.clone()),
+                    )
                     .unwrap_or(0);
                 let _ = s.sessions.select_lane(&id, index);
             }
@@ -1073,7 +1112,9 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hallmark_core::{CheckStatus, CheckRun, ForgeKind, PullRequest, Remote, ReviewState};
+    use hallmark_core::{
+        CheckRun, CheckStatus, CommitId, ForgeKind, PullRequest, Remote, ReviewState,
+    };
     use hallmark_forge::github::detect_stacks;
     use hallmark_test::git::GitFixture;
     use proptest::prelude::*;
@@ -1124,7 +1165,13 @@ mod tests {
     #[test]
     fn stack_pr_badge_exposes_base_target_numbers_ci_and_hints() {
         let prs = vec![
-            pr(11, "stack/a", "main", ReviewState::Merged, CheckStatus::Success),
+            pr(
+                11,
+                "stack/a",
+                "main",
+                ReviewState::Merged,
+                CheckStatus::Success,
+            ),
             pr(
                 12,
                 "stack/b",
@@ -1132,7 +1179,13 @@ mod tests {
                 ReviewState::Open,
                 CheckStatus::Failure,
             ),
-            pr(13, "stack/c", "stack/b", ReviewState::Open, CheckStatus::Pending),
+            pr(
+                13,
+                "stack/c",
+                "stack/b",
+                ReviewState::Open,
+                CheckStatus::Pending,
+            ),
         ];
         let views = detect_stacks(&prs, &remote());
         let view = &views[0];
@@ -1175,8 +1228,7 @@ mod tests {
         let opened = block_on(backend.open(repo.path())).expect("open");
         let graph = block_on(backend.local_stack(&opened.id, Some("main"), &[])).expect("graph");
         assert_eq!(
-            graph
-                .stacks[0]
+            graph.stacks[0]
                 .branches
                 .iter()
                 .map(|b| b.name.as_str())
@@ -1198,21 +1250,29 @@ mod tests {
                 name: "stack/b/child-1".to_owned(),
             })
         );
-        let refs_before = repo.git(["branch", "--format=%(refname:short)"]).expect("refs");
-        assert!(!refs_before.stdout.contains("child-1"), "created before approval");
+        let refs_before = repo
+            .git(["branch", "--format=%(refname:short)"])
+            .expect("refs");
+        assert!(
+            !refs_before.stdout.contains("child-1"),
+            "created before approval"
+        );
 
         let mut tx = rune::Tx::default();
         confirm_pending(&mut s, &mut tx);
         assert!(s.stacked_lanes.pending.is_none());
-        let refs_after = repo.git(["branch", "--format=%(refname:short)"]).expect("refs");
+        let refs_after = repo
+            .git(["branch", "--format=%(refname:short)"])
+            .expect("refs");
         assert!(refs_after.stdout.contains("stack/b/child-1"));
-        assert!(s
-            .stacked_lanes
-            .local_graph
-            .as_ref()
-            .expect("refreshed graph")
-            .branch("stack/b/child-1")
-            .is_some());
+        assert!(
+            s.stacked_lanes
+                .local_graph
+                .as_ref()
+                .expect("refreshed graph")
+                .branch("stack/b/child-1")
+                .is_some()
+        );
     }
 
     #[test]
@@ -1245,12 +1305,13 @@ mod tests {
             s.stacked_lanes.pending,
             Some(PendingStackAction::RestackBranch { .. })
         ));
-        assert!(repo
-            .git(["for-each-ref", "refs/stack-backup"])
-            .expect("backup refs")
-            .stdout
-            .trim()
-            .is_empty());
+        assert!(
+            repo.git(["for-each-ref", "refs/stack-backup"])
+                .expect("backup refs")
+                .stdout
+                .trim()
+                .is_empty()
+        );
 
         let mut tx = rune::Tx::default();
         confirm_pending(&mut s, &mut tx);
@@ -1258,12 +1319,13 @@ mod tests {
             .git(["for-each-ref", "--format=%(refname)", "refs/stack-backup"])
             .expect("backup refs");
         assert!(backups.stdout.contains("refs/stack-backup/stack/b/"));
-        assert!(s
-            .stacked_lanes
-            .notice
-            .as_deref()
-            .expect("notice")
-            .contains("refs/stack-backup/stack/b/"));
+        assert!(
+            s.stacked_lanes
+                .notice
+                .as_deref()
+                .expect("notice")
+                .contains("refs/stack-backup/stack/b/")
+        );
     }
 
     proptest! {

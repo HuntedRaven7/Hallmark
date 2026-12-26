@@ -33,12 +33,10 @@ fn stacked_repo() -> (GitFixture, hallmark_test::git::GitRepo) {
     let repo = fixture.init("stacked-ui").expect("init");
     repo.write_text("README.md", "base\n").expect("write base");
     repo.commit_all("base").expect("commit base");
-    for (branch, file) in [
-        ("stack/a", "a.txt"),
-        ("stack/b", "b.txt"),
-    ] {
+    for (branch, file) in [("stack/a", "a.txt"), ("stack/b", "b.txt")] {
         repo.git(["checkout", "-q", "-b", branch]).expect("branch");
-        repo.write_text(file, &format!("{branch}\n")).expect("write");
+        repo.write_text(file, &format!("{branch}\n"))
+            .expect("write");
         repo.commit_all(&format!("commit {file}")).expect("commit");
     }
     repo.git(["checkout", "-q", "-b", "other/x", "main"])
@@ -50,8 +48,7 @@ fn stacked_repo() -> (GitFixture, hallmark_test::git::GitRepo) {
 }
 
 fn stacked_builder(repo: &Path) -> hallmark_test::headless::HeadlessApp {
-    repo_app(repo, Some("lane-board"))
-        .env("HALLMARK_STACK_LANES", "1")
+    repo_app(repo, Some("lane-board")).env("HALLMARK_STACK_LANES", "1")
 }
 
 #[test]
@@ -88,7 +85,8 @@ fn m7_stacked_lanes_commands_and_plus_child_creation_approval() {
         "stack-confirm",
         "stack-cancel",
     ] {
-        tree.assert_key(key).unwrap_or_else(|e| panic!("{key}: {e}"));
+        tree.assert_key(key)
+            .unwrap_or_else(|e| panic!("{key}: {e}"));
     }
     let text = tree_text(&pending);
     assert!(text.contains("stack 1/1"), "stack order shown: {text}");
@@ -97,7 +95,8 @@ fn m7_stacked_lanes_commands_and_plus_child_creation_approval() {
         "child branch name in approval: {text}"
     );
     assert!(
-        !repo.git_raw(["rev-parse", "stack/a/child-1"])
+        !repo
+            .git_raw(["rev-parse", "stack/a/child-1"])
             .expect("check unapproved branch")
             .status
             .success(),
@@ -161,7 +160,8 @@ fn m7_stacked_lanes_drag_between_stacks_records_backup_ref() {
     let tree = captured.tree().expect("drag restack tree");
     tree.assert_key("lane-drag-handle-2")
         .expect("stack/a drag handle");
-    tree.assert_key("lane-drop-zone-1").expect("other/x drop zone");
+    tree.assert_key("lane-drop-zone-1")
+        .expect("other/x drop zone");
     let text = tree_text(&captured);
     assert!(
         text.contains("Restack pending approval") || text.contains("Restacked 1 branch"),
@@ -215,12 +215,13 @@ fn m7_stacked_lanes_keyboard_restack_and_cancel() {
         "approval bar hidden after cancel"
     );
     // Cancel never rewrote any branch or created backup refs.
-    assert!(repo
-        .git(["for-each-ref", "refs/stack-backup"])
-        .expect("backup refs")
-        .stdout
-        .trim()
-        .is_empty());
+    assert!(
+        repo.git(["for-each-ref", "refs/stack-backup"])
+            .expect("backup refs")
+            .stdout
+            .trim()
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -298,7 +299,10 @@ async fn m7_stack_pr_badges_from_wiremock_github_and_no_automatic_push_or_pr() {
         Mock::given(method("GET"))
             .and(path(format!("/repos/acme/widget/commits/{sha}/status")))
             .and(header("authorization", auth.as_str()))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "state": "pending", "statuses": [] })))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "state": "pending", "statuses": [] })),
+            )
             .with_priority(1)
             .mount(&server)
             .await;
@@ -368,12 +372,13 @@ async fn m7_stack_pr_badges_from_wiremock_github_and_no_automatic_push_or_pr() {
     assert!(badge.base_merged);
     assert_eq!(badge.ci, hallmark_forge::github::StackCiState::Failing);
 
-    let views_path = std::env::temp_dir().join(format!(
-        "hallmark-stack-views-{}.json",
-        std::process::id()
-    ));
-    fs::write(&views_path, serde_json::to_string(&views).expect("serialize views"))
-        .expect("write stack views fixture");
+    let views_path =
+        std::env::temp_dir().join(format!("hallmark-stack-views-{}.json", std::process::id()));
+    fs::write(
+        &views_path,
+        serde_json::to_string(&views).expect("serialize views"),
+    )
+    .expect("write stack views fixture");
     let captured = capture_script(
         &stacked_builder(repo.path()).env("HALLMARK_STACK_VIEWS", &views_path),
         SCENARIO,
@@ -396,7 +401,10 @@ async fn m7_stack_pr_badges_from_wiremock_github_and_no_automatic_push_or_pr() {
     assert!(
         !requests.iter().any(|request| request.method != "GET"),
         "UI must not push or create PRs automatically: {:?}",
-        requests.iter().map(|r| r.method.as_str()).collect::<Vec<_>>()
+        requests
+            .iter()
+            .map(|r| r.method.as_str())
+            .collect::<Vec<_>>()
     );
     drop(captured);
     let _ = fs::remove_file(views_path);

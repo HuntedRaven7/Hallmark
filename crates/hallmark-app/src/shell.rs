@@ -20,6 +20,7 @@ use crate::desktop;
 use crate::lane_apply;
 use crate::lane_board;
 use crate::operations_timeline;
+use crate::stacked_lanes;
 use crate::theme::{self, PaintTokens};
 use crate::{diff_view, history, huge_diff, jj_view, pre_push, reorder, tabs, worktree_dashboard};
 
