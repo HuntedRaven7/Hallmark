@@ -430,7 +430,8 @@ pub fn cycle_group(s: &mut State, tx: &mut Tx, delta: isize) {
         .and_then(|key| s.tabs.groups.order.iter().position(|item| item == key))
         .unwrap_or(0);
     let next = (current as isize + delta).rem_euclid(s.tabs.groups.order.len() as isize) as usize;
-    activate_group(s, tx, &s.tabs.groups.order[next]);
+    let key = s.tabs.groups.order[next].clone();
+    activate_group(s, tx, &key);
 }
 
 /// Activates the group at `index` (0-based), ignoring out-of-range indices.

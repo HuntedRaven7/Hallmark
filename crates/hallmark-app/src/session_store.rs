@@ -543,12 +543,13 @@ impl SessionStore {
                 .iter()
                 .any(|session| session.repo_id.as_str() == key)
         };
-        self.layout.active_tab_group = self
+        let active_group = self
             .layout
             .active_tab_group
             .as_deref()
             .map(redact_secrets)
             .filter(|key| known_repo(key));
+        self.layout.active_tab_group = active_group;
         let mut targets = std::mem::take(&mut self.layout.tab_group_targets);
         self.layout.tab_group_targets = targets
             .drain()
