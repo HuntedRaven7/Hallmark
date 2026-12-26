@@ -15,6 +15,7 @@ mod m4_forges;
 mod m5_ux;
 mod m6_agent;
 mod m7_assignment;
+mod m7_commit_card_actions;
 mod m7_desktop_chrome;
 mod m7_focus_pane;
 mod m7_jj_capabilities;

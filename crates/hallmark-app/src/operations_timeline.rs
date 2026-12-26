@@ -962,6 +962,15 @@ pub fn revert_selected(s: &mut State, _tx: &mut Tx) {
     }
 }
 
+/// One-click plain-language undo of the most recent history rewrite (#122).
+///
+/// Uses the exact `hallmark-history-undo` record created by the rewrite (the same `undo.rs`
+/// plain-language label is shown in the timeline banner), avoiding same-second reflog ties
+/// picking an intermediate rebase step instead of the pre-rewrite HEAD.
+pub fn undo_last_rewrite(s: &mut State, tx: &mut Tx) {
+    crate::reorder::undo_rewrite(s, tx);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

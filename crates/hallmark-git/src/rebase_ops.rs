@@ -106,15 +106,33 @@ pub enum RewriteKind {
     Reorder { from: usize, to: usize },
     /// Combine two adjacent commits; `source` is folded into `target`.
     Squash { source: String, target: String },
+    /// A commit-card rubbing action (edit message, uncommit file, undo commit, split).
+    CommitCard {
+        action: String,
+        /// Diff to leave uncommitted in the working tree after the rewrite finishes.
+        detach: Option<DetachSpec>,
+    },
+}
+
+/// Original diff to leave uncommitted in the working tree after a detach rewrite (#122).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DetachSpec {
+    /// Parent of `to` (`None` for a root commit).
+    pub from: Option<String>,
+    /// Original commit whose changes are being detached.
+    pub to: String,
+    /// Optional path filter for uncommitting a single file.
+    pub path: Option<String>,
 }
 
 impl RewriteKind {
     /// Plain-language name of the operation.
     #[must_use]
-    pub const fn label(&self) -> &'static str {
+    pub fn label(&self) -> &str {
         match self {
             Self::Reorder { .. } => "Reorder commits",
             Self::Squash { .. } => "Squash commits",
+            Self::CommitCard { action, .. } => action.as_str(),
         }
     }
 }
@@ -500,7 +518,37 @@ pub async fn apply_rewrite(
             preview.published.join(", "),
         ));
     }
-    ensure_clean_working_tree(pool, root).await?;
+    let detach = matches!(
+        &preview.kind,
+        RewriteKind::CommitCard {
+            detach: Some(_),
+            ..
+        }
+    );
+    if !detach {
+        ensure_clean_working_tree(pool, root).await?;
+    }
+    // Detach rewrites re-apply the commit's diff after the rebase finishes, so any pre-existing
+    // uncommitted work is preserved in a stash backup instead of being popped onto the result.
+    let mut stashed = false;
+    if detach {
+        let status = pool
+            .git(["status", "--porcelain", "--untracked-files=no"], root)
+            .await?;
+        if !status.stdout_trimmed().is_empty() {
+            pool.git(
+                [
+                    "stash",
+                    "push",
+                    "-m",
+                    &format!("hallmark-detach-backup: {}", preview.description),
+                ],
+                root,
+            )
+            .await?;
+            stashed = true;
+        }
+    }
 
     let undo =
         save_undo_record(pool, root, &git_dir, "rewrite", &preview.description, None).await?;
@@ -512,7 +560,7 @@ pub async fn apply_rewrite(
     // Git invokes GIT_SEQUENCE_EDITOR with the path of the generated todo file appended.
     // `cp "<prepared todo>"` therefore writes our exact sequence without a terminal or shell
     // script file, and works on POSIX sh as well as Git for Windows' bundled sh.
-    let mut spec = CommandSpec::git(rebase_args(&preview.base), root)?
+    let mut spec = CommandSpec::git(rebase_args(&preview.base, !detach), root)?
         .with_env(
             "GIT_SEQUENCE_EDITOR",
             format!("cp \"{}\"", slash_path(&todo_path)),
@@ -527,15 +575,97 @@ pub async fn apply_rewrite(
         );
     }
     let out = run_with_output(pool, spec).await?;
-    finish_rewrite(pool, root, &git_dir, &preview.description, &undo, out).await
+    let outcome = finish_rewrite(pool, root, &git_dir, &preview.description, &undo, out).await?;
+    if let RewriteOutcome::Applied { .. } = &outcome
+        && let RewriteKind::CommitCard {
+            detach: Some(detach),
+            ..
+        } = &preview.kind
+    {
+        return apply_detached_diff(pool, root, detach, &preview.description, &undo, stashed).await;
+    }
+    Ok(outcome)
 }
 
-fn rebase_args(base: &str) -> Vec<String> {
-    let mut args = vec![
-        "rebase".to_owned(),
-        "-i".to_owned(),
-        "--autostash".to_owned(),
-    ];
+/// Re-apply a detached commit diff to the working tree after `git rebase -i` finishes cleanly.
+///
+/// Interactive rebase refuses to finish with a dirty index or working tree, so detached changes
+/// are applied only once the rebase has committed its final state.
+async fn apply_detached_diff(
+    pool: &ProcessPool,
+    root: &Path,
+    detach: &DetachSpec,
+    description: &str,
+    undo: &UndoRecord,
+    stashed: bool,
+) -> Result<RewriteOutcome> {
+    let mut args = match &detach.from {
+        Some(from) => vec![
+            "diff".to_owned(),
+            "--binary".to_owned(),
+            from.clone(),
+            detach.to.clone(),
+        ],
+        None => vec![
+            "show".to_owned(),
+            "--binary".to_owned(),
+            "--format=".to_owned(),
+            "--root".to_owned(),
+            detach.to.clone(),
+        ],
+    };
+    if let Some(path) = &detach.path {
+        args.push("--".to_owned());
+        args.push(path.clone());
+    }
+    let patch = pool.git(args, root).await?;
+    let apply = CommandSpec::git(["apply", "--3way"], root)?.with_stdin(patch.stdout);
+    let out = run_with_output(pool, apply).await?;
+    if out.success() {
+        if stashed {
+            let pop = run_with_output(pool, CommandSpec::git(["stash", "pop"], root)?).await?;
+            if !pop.success() {
+                let conflicts = working_tree_conflicts(pool, root).await?;
+                if !conflicts.is_empty() {
+                    return Ok(RewriteOutcome::Conflict {
+                        description: description.to_owned(),
+                        conflicts,
+                        undo: undo.clone(),
+                    });
+                }
+                return Ok(RewriteOutcome::Applied {
+                    description: format!(
+                        "{description} — changes left uncommitted; prior work kept in stash (pop failed: {})",
+                        pop.stderr_utf8().trim()
+                    ),
+                    undo: undo.clone(),
+                });
+            }
+        }
+        return Ok(RewriteOutcome::Applied {
+            description: format!("{description} — changes left uncommitted; press alt+z to undo"),
+            undo: undo.clone(),
+        });
+    }
+    let conflicts = working_tree_conflicts(pool, root).await?;
+    if !conflicts.is_empty() {
+        return Ok(RewriteOutcome::Conflict {
+            description: description.to_owned(),
+            conflicts,
+            undo: undo.clone(),
+        });
+    }
+    Err(HistoryRewriteError::Git(GitError::backend(format!(
+        "could not leave detached changes uncommitted: {}",
+        combine_output(&out.stdout_utf8(), &out.stderr_utf8())
+    ))))
+}
+
+fn rebase_args(base: &str, autostash: bool) -> Vec<String> {
+    let mut args = vec!["rebase".to_owned(), "-i".to_owned()];
+    if autostash {
+        args.push("--autostash".to_owned());
+    }
     if base.is_empty() {
         args.push("--root".to_owned());
     } else {
@@ -635,6 +765,13 @@ pub async fn resolve_rewrite_conflicts(
         pool.git(["add", "--", path], root).await?;
     }
     let git_dir = git_dir(pool, root).await?;
+    if !has_in_progress_rewrite(&git_dir) {
+        let description = latest_undo_record(&git_dir)
+            .map(|r| r.description)
+            .unwrap_or_else(|| "Resolved conflicts".to_owned());
+        let undo = current_undo_record(&git_dir, &description);
+        return Ok(RewriteOutcome::Applied { description, undo });
+    }
     let is_cherry_pick = git_dir.join("CHERRY_PICK_HEAD").exists();
     if is_cherry_pick {
         return continue_cherry_pick(pool, root).await;

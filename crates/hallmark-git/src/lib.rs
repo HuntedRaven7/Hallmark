@@ -86,8 +86,9 @@ pub use process::{
     CancelToken, CommandOutput, CommandSpec, ProcessPool, ProcessPoolConfig, ProcessTicket,
 };
 pub use rebase_ops::{
-    CherryPickOutcome, CherryPickPreview, CommitInfo, EmptyCommitPolicy, HistoryRewriteError,
-    PublishedApproval, RewriteKind, RewriteOutcome, RewritePreview, UndoRecord,
+    CherryPickOutcome, CherryPickPreview, CommitInfo, DetachSpec, EmptyCommitPolicy,
+    HistoryRewriteError, PublishedApproval, RewriteKind, RewriteOutcome, RewritePreview,
+    UndoRecord,
 };
 pub use repos::{
     AddOutcome, CloneOptions, CloneProgress, CloneStage, MatchField, RecentRepo, RepoMatch,

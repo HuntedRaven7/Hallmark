@@ -211,6 +211,20 @@ Commands are grouped by category in registration order.
 | Commit staged lane changes | `mod+alt+shift+t` | `⌥⇧⌘T` | `Ctrl+Alt+Shift+T` | `commit.submit` |
 | Cancel commit editor | `mod+alt+shift+escape` | `⌥⇧⌘⎋` | `Ctrl+Alt+Shift+Esc` | `commit.cancel` |
 
+## Commit card
+
+| Command | Settings chord | macOS | Linux / Windows | Command ID |
+| --- | --- | --- | --- | --- |
+| Edit message of selected commit | `mod+alt+shift+e` | `⌥⇧⌘E` | `Ctrl+Alt+Shift+E` | `commit.edit_message` |
+| Uncommit selected file from commit | `mod+alt+shift+d` | `⌥⇧⌘D` | `Ctrl+Alt+Shift+D` | `commit.uncommit_file` |
+| Undo commit (leave changes uncommitted) | `mod+alt+shift+z` | `⌥⇧⌘Z` | `Ctrl+Alt+Shift+Z` | `commit.undo_commit` |
+| Squash selected commit with previous | `mod+alt+shift+g` | `⌥⇧⌘G` | `Ctrl+Alt+Shift+G` | `commit.squash_previous` |
+| Split selected commit (empty commit + changes) | `mod+alt+shift+m` | `⌥⇧⌘M` | `Ctrl+Alt+Shift+M` | `commit.split` |
+| Move selected commit card up | `mod+alt+shift+k` | `⌥⇧⌘K` | `Ctrl+Alt+Shift+K` | `commit.card_up` |
+| Move selected commit card down | `mod+alt+shift+j` | `⌥⇧⌘J` | `Ctrl+Alt+Shift+J` | `commit.card_down` |
+| Move selected commit to next lane | `mod+alt+shift+l` | `⌥⇧⌘L` | `Ctrl+Alt+Shift+L` | `commit.move_to_lane` |
+| One-click undo of last history rewrite | `mod+alt+shift+q` | `⌥⇧⌘Q` | `Ctrl+Alt+Shift+Q` | `commit.undo_rewrite` |
+
 ## Assignment
 
 | Command | Settings chord | macOS | Linux / Windows | Command ID |
