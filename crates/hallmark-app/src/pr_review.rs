@@ -2152,6 +2152,7 @@ fn render_section_row(s: &State, i: usize) -> El {
                     )
                     .child(
                         text(event.summary.as_str())
+                            .key(format!("pr-review-timeline-{i}"))
                             .font(type_::MONO_CAPTION)
                             .color(p.text)
                             .truncate_fade(),
@@ -2185,6 +2186,7 @@ fn render_section_row(s: &State, i: usize) -> El {
                     )
                     .child(
                         text(file.path.as_str())
+                            .key(format!("pr-review-file-{i}"))
                             .font(type_::MONO_CAPTION)
                             .color(p.text)
                             .truncate_fade(),
@@ -2225,6 +2227,7 @@ fn render_section_row(s: &State, i: usize) -> El {
                     )
                     .child(
                         text(check.name.as_str())
+                            .key(format!("pr-review-check-{i}"))
                             .font(type_::MONO_CAPTION)
                             .color(p.text)
                             .truncate_fade(),
@@ -2278,6 +2281,7 @@ fn render_section_row(s: &State, i: usize) -> El {
                     )
                     .child(
                         text(label.as_str())
+                            .key(format!("pr-review-thread-{i}"))
                             .font(type_::MONO_CAPTION)
                             .color(p.text)
                             .truncate_fade(),
@@ -2303,6 +2307,7 @@ fn render_section_row(s: &State, i: usize) -> El {
                         .items_center()
                         .child(
                             text(summary.as_str())
+                                .key(format!("pr-review-since-event-{i}"))
                                 .font(type_::MONO_CAPTION)
                                 .color(p.text)
                                 .truncate_fade(),
