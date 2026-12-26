@@ -427,7 +427,13 @@ impl State {
         let sink = Arc::clone(&self.pr_review_events);
         let waker = self.waker.clone();
         let spawned = rune::task::spawn("hallmark-pr-review", move || {
-            let event = block_on(pr_review::perform(action));
+            // Rune's task threads do not enter a Tokio runtime; forge HTTP clients need
+            // one for timeouts and connection pooling.
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("PR review Tokio runtime");
+            let event = rt.block_on(pr_review::perform(action));
             sink.lock().unwrap_or_else(|e| e.into_inner()).push(event);
             if let Some(waker) = &waker {
                 waker();
