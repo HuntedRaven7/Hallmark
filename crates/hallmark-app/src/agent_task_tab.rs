@@ -90,7 +90,7 @@ impl PermissionPolicy {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct AgentCheckpointRecord {
     id: String,
     task_id: String,
