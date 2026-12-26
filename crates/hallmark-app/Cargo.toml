@@ -38,6 +38,7 @@ hallmark-review.workspace = true
 rune = { workspace = true, features = ["native-file-dialog"] }
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 hallmark-jj.workspace = true

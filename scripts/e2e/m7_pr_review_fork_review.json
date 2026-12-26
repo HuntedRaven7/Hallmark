@@ -1,0 +1,15 @@
+[
+  {"t": 0.10, "type": "key", "name": "t", "cmd": true},
+  {"t": 0.60, "type": "tap", "key": "tabs-new-pr"},
+  {"t": 1.80, "type": "tap", "key": "pr-review-checkout-approve"},
+  {"t": 2.80, "type": "tap", "key": "pr-review-approve-mutation"},
+  {"t": 3.60, "type": "tap", "key": "pr-review-section-ci"},
+  {"t": 4.20, "type": "tap", "key": "pr-review-row-0"},
+  {"t": 4.80, "type": "tap", "key": "pr-review-section-threads"},
+  {"t": 5.30, "type": "tap", "key": "pr-review-comment-input"},
+  {"t": 5.45, "type": "type", "text": "Please guard the header", "every": 0.02},
+  {"t": 6.10, "type": "tap", "key": "pr-review-post-comment"},
+  {"t": 6.60, "type": "tap", "key": "pr-review-approve-mutation"},
+  {"t": 7.20, "type": "tap", "key": "pr-review-approve"},
+  {"t": 7.70, "type": "tap", "key": "pr-review-approve-mutation"}
+]

@@ -39,6 +39,8 @@ pub enum ViewId {
     Keymap,
     /// Three-pane M7 lane board with the staged/unstaged/outgoing Focus pane (#125).
     Focus,
+    /// Worktree-backed PR review session tab (#130).
+    PullRequest,
     /// Agent task session tab: provenance, inline findings, checkpoints and approvals (#131).
     AgentTask,
 }
@@ -52,6 +54,7 @@ impl ViewId {
             Self::Worktrees => "Worktrees",
             Self::Keymap => "Keybindings",
             Self::Focus => "Focus",
+            Self::PullRequest => "PR review",
             Self::AgentTask => "Agent task",
         }
     }
@@ -507,6 +510,7 @@ pub fn default_commands() -> Vec<Command> {
     commands.extend(agent_review::commands());
     commands.extend(crate::agent_task_tab::commands());
     commands.extend(tabs::commands());
+    commands.extend(crate::pr_review::commands());
     commands.extend(lane_board::commands());
     commands.extend(crate::split_view::commands());
     commands.extend(crate::focus_pane::commands());
@@ -538,6 +542,7 @@ pub fn set_view(s: &mut State, tx: &mut Tx, view: ViewId) {
         }
         ViewId::Keymap => {}
         ViewId::Focus => crate::focus_pane::sync_view(s),
+        ViewId::PullRequest => {}
         ViewId::AgentTask => crate::agent_task_tab::sync_view(s),
     }
     if view != ViewId::Focus && view != ViewId::AgentTask {
@@ -569,6 +574,11 @@ pub fn open_worktrees(s: &mut State, tx: &mut Tx) {
 
 pub fn open_keymap(s: &mut State, tx: &mut Tx) {
     set_view(s, tx, ViewId::Keymap);
+}
+
+/// Opens the worktree-backed PR review pane (#130).
+pub fn open_pull_request(s: &mut State, tx: &mut Tx) {
+    set_view(s, tx, ViewId::PullRequest);
 }
 
 /// Opens the agent sessions panel from the left rail.
@@ -977,6 +987,10 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         pre_push::close_drawer(s);
         return true;
     }
+    if s.palette.is_none() && s.pr_review.has_overlay() && ev.key == Key::Escape {
+        crate::pr_review::cancel_overlays(s, tx);
+        return true;
+    }
     // M7 direct tab activation: `mod+1..9` when multiple session tabs are open.
     // Registered numeric chords use `mod+alt+1..9` so CommandRegistry stays conflict-free
     // with `view.*` (`mod+1..4`) on every platform.
@@ -1055,10 +1069,12 @@ fn poll(s: &mut State, _dt: f64, tx: &mut Tx) -> bool {
     let events = s.take_events();
     let reorder_events = s.take_reorder_events();
     let worktree_events = s.take_worktree_events();
+    let pr_review_events = s.take_pr_review_events();
     let stacked_events = s.take_stacked_events();
     let any = !events.is_empty()
         || !reorder_events.is_empty()
         || !worktree_events.is_empty()
+        || !pr_review_events.is_empty()
         || !stacked_events.is_empty();
     for event in events {
         s.handle_event(event);
@@ -1068,6 +1084,9 @@ fn poll(s: &mut State, _dt: f64, tx: &mut Tx) -> bool {
     }
     for event in worktree_events {
         s.handle_worktree_event(event);
+    }
+    for event in pr_review_events {
+        crate::pr_review::handle_event(s, event);
     }
     for event in stacked_events {
         s.handle_stacked_event(event);
@@ -1228,6 +1247,20 @@ pub fn state_from_args() -> State {
     if let Some(count) = tab_count {
         tabs::seed_demo_sessions(&mut state, count);
     }
+    state.headless = args.iter().any(|arg| {
+        arg == "--snap"
+            || arg == "--tree"
+            || arg == "--script"
+            || arg.starts_with("--snap=")
+            || arg.starts_with("--tree=")
+            || arg.starts_with("--script=")
+    });
+    state.pr_review.accounts = crate::pr_review::load_accounts(state.headless);
+    if state.pr_review.active_account.is_none() {
+        state.pr_review.active_account = crate::pr_review::env_config()
+            .account
+            .or_else(|| state.pr_review.accounts.first().map(|a| a.id.clone()));
+    }
     if let Some(groups) = group_count {
         tabs::seed_demo_groups(&mut state, groups, 2);
     }
@@ -1296,6 +1329,7 @@ pub fn state_from_args() -> State {
             "worktrees" => ViewId::Worktrees,
             "keymap" => ViewId::Keymap,
             "focus" => ViewId::Focus,
+            "pr_review" | "pr-review" => ViewId::PullRequest,
             "agent_task" | "agent-task" => {
                 state.agent_review.panel_open = true;
                 ViewId::AgentTask
@@ -1319,14 +1353,6 @@ pub fn state_from_args() -> State {
             _ => ViewId::Changes,
         };
     }
-    state.headless = args.iter().any(|arg| {
-        arg == "--snap"
-            || arg == "--tree"
-            || arg == "--script"
-            || arg.starts_with("--snap=")
-            || arg.starts_with("--tree=")
-            || arg.starts_with("--script=")
-    });
     if state.headless {
         state.desktop.file_dialogs = false;
     }
@@ -1341,7 +1367,7 @@ pub fn state_from_args() -> State {
         crate::focus_pane::sync_view(&mut state);
     } else if state.view == ViewId::Review {
         pre_push::sync_view(&mut state);
-    } else {
+    } else if state.view != ViewId::PullRequest {
         changes::sync_view(&mut state);
     }
     if state.view == ViewId::AgentTask {
@@ -1800,6 +1826,16 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 active_view && s.view == ViewId::Focus,
                 open_focus,
                 &p,
+            ))
+            .child(rail_button(
+                "nav-pr-review",
+                "P",
+                "PR",
+                "PR review",
+                "Worktree-backed PR review session (alt+6)",
+                active_view && s.view == ViewId::PullRequest,
+                open_pull_request,
+                &p,
             ));
         body = body.child(sidebar);
     }
@@ -1863,6 +1899,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             ViewId::Review => pre_push::view(s, cx),
             ViewId::Worktrees => worktree_dashboard::view(s, cx),
             ViewId::Focus => crate::focus_pane::view(s, cx),
+            ViewId::PullRequest => crate::pr_review::view(s, cx),
             ViewId::AgentTask => crate::agent_task_tab::view(s, cx),
         },
     };
@@ -1956,6 +1993,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(palette_overlay(s, palette, &p));
     } else if s.pre_push.drawer_open && s.view != ViewId::Review {
         root = root.child(pre_push_drawer(s, cx, &p));
+    } else if let Some(overlay) = crate::pr_review::overlay(s, &p) {
+        root = root.child(overlay);
     } else if let Some(overlay) = tabs::overlay(s, &p) {
         root = root.child(overlay);
     } else if let Some(overlay) = reorder::overlay(s, &p) {
