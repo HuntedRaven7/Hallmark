@@ -561,7 +561,10 @@ impl State {
                 crate::operations_timeline::record_lane_operation(
                     self,
                     description.clone(),
-                    format!("Affected files: {}", crate::lane_apply::describe_paths(&affected)),
+                    format!(
+                        "Affected files: {}",
+                        crate::lane_apply::describe_paths(&affected)
+                    ),
                     affected,
                     before,
                     undo_op,
@@ -580,6 +583,7 @@ impl State {
                 undo_op,
                 description,
                 before,
+                ..
             } => {
                 self.lane_board.applied.remove(&lane_id);
                 crate::lane_apply::sync_applied_lanes(self);
@@ -587,7 +591,10 @@ impl State {
                 crate::operations_timeline::record_lane_operation(
                     self,
                     description.clone(),
-                    format!("Affected files: {}", crate::lane_apply::describe_paths(&affected)),
+                    format!(
+                        "Affected files: {}",
+                        crate::lane_apply::describe_paths(&affected)
+                    ),
                     affected,
                     before,
                     undo_op,

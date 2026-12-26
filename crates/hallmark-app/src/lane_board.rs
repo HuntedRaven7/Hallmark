@@ -37,8 +37,8 @@ use crate::command::Command;
 use crate::diff_view::{DiffSide, LineAnchor};
 use crate::huge_diff;
 use crate::jj_view;
-use crate::lane_apply::{self, AppliedLane, LaneApplyOperation, PendingLaneApply};
 use crate::jj_view::JjAction;
+use crate::lane_apply::{self, AppliedLane, LaneApplyOperation, PendingLaneApply};
 use crate::pre_push::PushDecisionKind;
 use crate::session::{
     self, Session, SessionCapabilities, SessionKind, SessionLane, session_capabilities,
@@ -1241,7 +1241,7 @@ fn apply_lane(s: &mut State, tx: &mut Tx) {
         .lane_board
         .commit_lane
         .take()
-        .or_else(active_lane_id);
+        .or_else(|| active_lane_id(s));
     lane_apply::request(s, tx, id, LaneApplyOperation::Apply);
 }
 
@@ -1250,7 +1250,7 @@ fn unapply_lane(s: &mut State, tx: &mut Tx) {
         .lane_board
         .commit_lane
         .take()
-        .or_else(active_lane_id);
+        .or_else(|| active_lane_id(s));
     lane_apply::request(s, tx, id, LaneApplyOperation::Unapply);
 }
 
@@ -2503,62 +2503,58 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
         .gap(space::S1)
         .child(banner);
     if let Some(notice) = lane_apply::lane_notice(s) {
-        board = board.child(
-            a11y::interactive(
-                row()
-                    .key("lane-board-apply-notice")
-                    .h(22.0)
-                    .w_full()
-                    .px(space::S2)
-                    .items_center()
-                    .fill(p.control)
-                    .border(1.0, p.card_border)
-                    .child(
-                        text(notice.as_str())
-                            .font(type_::MONO_CAPTION)
-                            .color(p.text)
-                            .truncate_fade(),
-                    ),
-                "status",
-                "Apply and unapply lane affected files",
-                &p,
-            ),
-        );
+        board = board.child(a11y::interactive(
+            row()
+                .key("lane-board-apply-notice")
+                .h(22.0)
+                .w_full()
+                .px(space::S2)
+                .items_center()
+                .fill(p.control)
+                .border(1.0, p.card_border)
+                .child(
+                    text(notice.as_str())
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text)
+                        .truncate_fade(),
+                ),
+            "status",
+            "Apply and unapply lane affected files",
+            &p,
+        ));
     }
     if let Some(warning) = lane_apply::multi_lane_notice(s) {
-        board = board.child(
-            a11y::interactive(
-                row()
-                    .key("lane-board-multi-lane-warning")
-                    .h(24.0)
-                    .w_full()
-                    .px(space::S2)
-                    .items_center()
-                    .fill(p.warning_bg)
-                    .border(1.0, p.card_border)
-                    .child(
-                        text(warning.as_str())
-                            .font(type_::MONO_CAPTION)
-                            .color(p.text)
-                            .truncate_fade(),
-                    ),
-                "status",
-                "Applied lanes stock Git safety notice",
-                &p,
-            ),
-        );
+        board = board.child(a11y::interactive(
+            row()
+                .key("lane-board-multi-lane-warning")
+                .h(24.0)
+                .w_full()
+                .px(space::S2)
+                .items_center()
+                .fill(p.warning_bg)
+                .border(1.0, p.card_border)
+                .child(
+                    text(warning.as_str())
+                        .font(type_::MONO_CAPTION)
+                        .color(p.text)
+                        .truncate_fade(),
+                ),
+            "status",
+            "Applied lanes stock Git safety notice",
+            &p,
+        ));
     }
     board.child(
-            row()
-                .key("lane-board-columns")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .gap(space::S1)
-                .child(unassigned)
-                .child(lane_col)
-                .child(focus),
-        )
+        row()
+            .key("lane-board-columns")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(space::S1)
+            .child(unassigned)
+            .child(lane_col)
+            .child(focus),
+    )
 }
 
 /// Working-copy `@` file row in a jj lane board: no stage or hunk drag handles (#129).
@@ -3756,7 +3752,11 @@ fn render_lane(s: &State, i: usize) -> El {
                 })
                 .key(format!("lane-apply-status-{i}"))
                 .font(type_::MONO_CAPTION)
-                .color(if is_applied { p.accent } else { p.text_secondary })
+                .color(if is_applied {
+                    p.accent
+                } else {
+                    p.text_secondary
+                })
                 .grow(1.0)
                 .min_w(0.0)
                 .truncate_fade(),

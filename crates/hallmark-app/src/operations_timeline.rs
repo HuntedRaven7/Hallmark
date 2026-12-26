@@ -419,7 +419,13 @@ pub fn record_lane_operation(
         .active()
         .map_or_else(|| "Workspace".to_owned(), |session| session.title.clone());
     let id = git_op.as_ref().map_or_else(
-        || format!("session:{}:{}", session::unix_now(), s.timeline.journal.len() + 1),
+        || {
+            format!(
+                "session:{}:{}",
+                session::unix_now(),
+                s.timeline.journal.len() + 1
+            )
+        },
         |op| op.0.clone(),
     );
     let after_operation = capture_active_session_fingerprint(s);

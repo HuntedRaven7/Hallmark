@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use hallmark_core::{OperationId, RepoId, VcsCapability};
 use hallmark_git::process::block_on;
-use hallmark_git::{GitBackend, UndoKind, UndoSnapshot};
+use hallmark_git::{GitBackend, UndoKind};
 use serde::{Deserialize, Serialize};
 
 use crate::State;
@@ -275,9 +275,11 @@ pub fn preview(
 
     let affected: Vec<String> = affected.into_iter().collect();
     for path in &affected {
-        if s.lane_board.applied.iter().any(|(id, lane)| {
-            id != lane_id && lane.affected.iter().any(|other| other == path)
-        }) {
+        if s.lane_board
+            .applied
+            .iter()
+            .any(|(id, lane)| id != lane_id && lane.affected.iter().any(|other| other == path))
+        {
             overlapping.push(path.clone());
         }
     }
@@ -473,17 +475,17 @@ pub fn confirm(s: &mut State, _tx: &mut rune::Tx) {
                 before,
                 ..
             } => {
-                s.lane_board
-                    .applied
-                    .insert(lane_id.clone(), AppliedLane {
+                s.lane_board.applied.insert(
+                    lane_id.clone(),
+                    AppliedLane {
                         lane_id: lane_id.clone(),
                         lane_title: lane_title.clone(),
                         affected: pending.affected.clone(),
                         ..AppliedLane::default()
-                    });
+                    },
+                );
                 sync_applied_lanes(s);
-                let description =
-                    format!("Applied lane {lane_title} to workspace (session only)");
+                let description = format!("Applied lane {lane_title} to workspace (session only)");
                 operations_timeline::record_lane_operation(
                     s,
                     description.clone(),
@@ -565,13 +567,11 @@ pub fn perform_action(
             already_applied,
         ) {
             Ok(outcome) => Some(RepoEvent::LaneApplied {
-                applied: outcome
-                    .applied
-                    .unwrap_or_else(|| AppliedLane {
-                        lane_id: lane_id.clone(),
-                        lane_title: lane_title.clone(),
-                        ..AppliedLane::default()
-                    }),
+                applied: outcome.applied.unwrap_or_else(|| AppliedLane {
+                    lane_id: lane_id.clone(),
+                    lane_title: lane_title.clone(),
+                    ..AppliedLane::default()
+                }),
                 undo_op: outcome.undo_op,
                 description: outcome.description,
                 before: before.clone(),
@@ -730,7 +730,7 @@ pub fn perform_unapply(
             continue;
         };
         let current = working_bytes(&root, path)?;
-        if wanted.clone().flatten() != current && !overlapping.contains(path) {
+        if *wanted != current && !overlapping.contains(path) {
             overlapping.push(path.clone());
         }
     }
@@ -807,7 +807,11 @@ pub fn load_applied_lanes(git_dir: &Path) -> BTreeMap<String, AppliedLane> {
         .filter(|(_, lane)| {
             lane.undo_op.as_deref().is_none_or(|op| {
                 let id = op.strip_prefix("hallmark-undo:").unwrap_or(op);
-                git_dir.join("hallmark-undo").join(id).join("meta.json").is_file()
+                git_dir
+                    .join("hallmark-undo")
+                    .join(id)
+                    .join("meta.json")
+                    .is_file()
             })
         })
         .collect()
@@ -831,7 +835,12 @@ pub fn describe_paths(paths: &[String]) -> String {
     if paths.is_empty() {
         return "no files".to_owned();
     }
-    let shown = paths.iter().take(6).map(String::as_str).collect::<Vec<_>>().join(", ");
+    let shown = paths
+        .iter()
+        .take(6)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
     if paths.len() > 6 {
         format!("{shown} and {} more", paths.len() - 6)
     } else {
@@ -892,8 +901,12 @@ fn branch_files(
     branch: &str,
     base: Option<&str>,
 ) -> Vec<String> {
-    if git_output(backend, root, &["rev-parse", "--verify", &format!("refs/heads/{branch}")])
-        .is_err()
+    if git_output(
+        backend,
+        root,
+        &["rev-parse", "--verify", &format!("refs/heads/{branch}")],
+    )
+    .is_err()
     {
         return Vec::new();
     }
@@ -930,8 +943,8 @@ fn desired_files(
         }
     }
     for path in paths {
-        let bytes = index_bytes(backend, root, path)
-            .or_else(|| working_bytes(root, path).ok().flatten());
+        let bytes =
+            index_bytes(backend, root, path).or_else(|| working_bytes(root, path).ok().flatten());
         if bytes.is_some() || desired.contains_key(path) {
             desired.insert(path.clone(), bytes);
         }
@@ -946,10 +959,7 @@ pub fn overlay(s: &State, p: &crate::theme::PaintTokens) -> Option<rune::El> {
     use rune::{col, el, row, text};
 
     let pending = s.lane_board.pending_apply.as_ref()?;
-    let mut files = col()
-        .key("lane-apply-files")
-        .w_full()
-        .gap(2.0);
+    let mut files = col().key("lane-apply-files").w_full().gap(2.0);
     for (i, path) in pending.affected.iter().take(8).enumerate() {
         files = files.child(
             text(path.as_str())
@@ -1016,7 +1026,11 @@ pub fn overlay(s: &State, p: &crate::theme::PaintTokens) -> Option<rune::El> {
                         )
                         .on_press(confirm),
                     "button",
-                    format!("Confirm {} lane {}", pending.operation.verb(), pending.lane_title),
+                    format!(
+                        "Confirm {} lane {}",
+                        pending.operation.verb(),
+                        pending.lane_title
+                    ),
                     p,
                 ))
                 .child(crate::a11y::interactive(
@@ -1072,19 +1086,28 @@ mod tests {
     fn multi_lane_notice_explains_stock_git_risk() {
         let mut s = state_with_lanes();
         assert!(multi_lane_notice(&s).is_none());
-        s.lane_board.applied.insert("lane-1".to_owned(), AppliedLane {
-            lane_title: "Lane 1".to_owned(),
-            ..AppliedLane::default()
-        });
+        s.lane_board.applied.insert(
+            "lane-1".to_owned(),
+            AppliedLane {
+                lane_title: "Lane 1".to_owned(),
+                ..AppliedLane::default()
+            },
+        );
         assert!(multi_lane_notice(&s).is_none());
-        s.lane_board.applied.insert("lane-2".to_owned(), AppliedLane {
-            lane_title: "Lane 2".to_owned(),
-            ..AppliedLane::default()
-        });
+        s.lane_board.applied.insert(
+            "lane-2".to_owned(),
+            AppliedLane {
+                lane_title: "Lane 2".to_owned(),
+                ..AppliedLane::default()
+            },
+        );
         let notice = multi_lane_notice(&s).expect("two applied lanes");
         assert!(notice.contains("git switch"), "{notice}");
         assert!(notice.contains("index"), "{notice}");
-        assert!(notice.contains("Lane 1") && notice.contains("Lane 2"), "{notice}");
+        assert!(
+            notice.contains("Lane 1") && notice.contains("Lane 2"),
+            "{notice}"
+        );
     }
 
     #[test]
@@ -1097,7 +1120,11 @@ mod tests {
         let plan = preview(&s, "lane-1", "Lane 1", LaneApplyOperation::Apply);
         assert!(plan.safe);
         assert_eq!(plan.affected, vec!["src/a.rs", "src/b.rs"]);
-        assert!(plan.explanation.contains("src/a.rs"), "{}", plan.explanation);
+        assert!(
+            plan.explanation.contains("src/a.rs"),
+            "{}",
+            plan.explanation
+        );
         let blocked = preview(&s, "lane-1", "Lane 1", LaneApplyOperation::Unapply);
         assert!(!blocked.safe);
         assert!(blocked.explanation.contains("not applied"));
@@ -1116,11 +1143,15 @@ mod tests {
     fn session_only_apply_unapply_is_undoable_via_timeline() {
         let mut s = state_with_lanes();
         let mut tx = rune::Tx::default();
-        s.lane_board.staged.insert(
-            "lane-1".to_owned(),
-            vec!["src/a.rs".to_owned()],
+        s.lane_board
+            .staged
+            .insert("lane-1".to_owned(), vec!["src/a.rs".to_owned()]);
+        request(
+            &mut s,
+            &mut tx,
+            Some("lane-1".to_owned()),
+            LaneApplyOperation::Apply,
         );
-        request(&mut s, &mut tx, Some("lane-1".to_owned()), LaneApplyOperation::Apply);
         assert!(s.lane_board.pending_apply.is_some());
         confirm(&mut s, &mut tx);
         assert!(s.lane_board.applied.contains_key("lane-1"));
@@ -1133,18 +1164,25 @@ mod tests {
             .cloned()
             .expect("timeline apply entry");
         let result = operations_timeline::revert_entry(&mut s, &entry).expect("timeline undo");
-        assert!(result.message.contains("Undo: Applied lane"), "{}", result.message);
+        assert!(
+            result.message.contains("Undo: Applied lane"),
+            "{}",
+            result.message
+        );
         assert!(!s.lane_board.applied_lanes.contains("lane-1"));
     }
 
     #[test]
     fn applied_lanes_restored_on_session_metadata_revert() {
         let mut s = state_with_lanes();
-        s.lane_board.applied.insert("lane-1".to_owned(), AppliedLane {
-            lane_id: "lane-1".to_owned(),
-            lane_title: "Lane 1".to_owned(),
-            ..AppliedLane::default()
-        });
+        s.lane_board.applied.insert(
+            "lane-1".to_owned(),
+            AppliedLane {
+                lane_id: "lane-1".to_owned(),
+                lane_title: "Lane 1".to_owned(),
+                ..AppliedLane::default()
+            },
+        );
         sync_applied_lanes(&mut s);
         let before = operations_timeline::capture_active_session_metadata(&s);
         s.lane_board.applied.clear();

@@ -186,7 +186,9 @@ fn m7_apply_unapply_preserves_exact_bytes_refuses_overlap_and_undoes() {
     canceled_tree
         .assert_text_contains("lane-apply-explanation", "src/lane.rs")
         .expect("confirmation explains affected files before acting");
-    canceled_tree.assert_key("lane-apply-confirm").expect("confirm button");
+    canceled_tree
+        .assert_key("lane-apply-confirm")
+        .expect("confirm button");
     assert!(
         canceled_tree.assert_any_text("Canceled Apply lane").is_ok(),
         "cancel status: {}",
@@ -242,7 +244,10 @@ fn m7_apply_unapply_preserves_exact_bytes_refuses_overlap_and_undoes() {
     let refused_tree = refused.tree().expect("refusal tree");
     assert!(
         refused_tree
-            .assert_text_contains("lane-board-apply-notice", "overlapping edits in src/lane.rs")
+            .assert_text_contains(
+                "lane-board-apply-notice",
+                "overlapping edits in src/lane.rs"
+            )
             .is_ok(),
         "refusal explains overlapping files: {}",
         tree_text(&refused)
@@ -293,7 +298,11 @@ fn m7_apply_unapply_preserves_exact_bytes_refuses_overlap_and_undoes() {
     undo_unapply
         .tap(0.10, &unapply_row)
         .tap(0.35, "timeline-revert-button");
-    let undo_unapply_run = capture_inline(&timeline_builder, "repo-timeline-undo-unapply", undo_unapply);
+    let undo_unapply_run = capture_inline(
+        &timeline_builder,
+        "repo-timeline-undo-unapply",
+        undo_unapply,
+    );
     assert_eq!(
         fs::read_to_string(repo.path().join("src/lane.rs")).expect("undo unapply bytes"),
         assigned,

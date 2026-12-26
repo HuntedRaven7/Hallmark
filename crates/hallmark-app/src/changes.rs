@@ -724,10 +724,12 @@ pub fn perform(
     let (Some(backend), Some(repo)) = (backend, repo) else {
         return RepoEvent::Error("No repository open".to_owned());
     };
-    if let Some(event) = perform_action(backend, repo, &action) {
+    if let Some(event) = perform_action(Some(backend), Some(repo), &action) {
         match (&action, &event) {
             (
-                RepoAction::ApplyLane { already_applied, .. },
+                RepoAction::ApplyLane {
+                    already_applied, ..
+                },
                 RepoEvent::LaneApplied { applied, .. },
             ) => {
                 let mut updated = already_applied.clone();
