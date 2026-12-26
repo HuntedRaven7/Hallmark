@@ -137,9 +137,9 @@ and element tree in `HALLMARK_E2E_OUT`.
 
 Supporting M7 scenarios cover theme/contrast (`m7_theme.rs`), Ubuntu headerbar and desktop
 integration (`m7_desktop_chrome.rs`), lane cards and commit rails (`m7_lane_cards.rs`), unassigned
-changes column (`m7_unassigned.rs`), session persistence/restore (`m7_persist.rs`), workspace bar
-and navigation rail (`m7_workspace_bar.rs`), and grouped keyboard map/accessibility
-(`m7_keyboard_a11y.rs`).
+changes column (`m7_unassigned.rs`), session persistence/restore (`m7_persist.rs`), agent task tabs
+with approvals and checkpoints (`m7_agent_task.rs`), workspace bar and navigation rail
+(`m7_workspace_bar.rs`), and grouped keyboard map/accessibility (`m7_keyboard_a11y.rs`).
 
 ## Reviewing snapshot diffs in PRs
 

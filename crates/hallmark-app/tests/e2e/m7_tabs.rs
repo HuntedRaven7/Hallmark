@@ -363,7 +363,7 @@ fn m7_pr_and_agent_session_tabs_switch_and_jump() {
         "agent session tab should describe open findings"
     );
 
-    // Opening the agent review panel from the active agent session tab via alt+v.
+    // Activating the agent session tab opens its agent review panel and approval badge.
     let panel = capture_script(
         &builder,
         "m7-tabs",
@@ -376,8 +376,8 @@ fn m7_pr_and_agent_session_tabs_switch_and_jump() {
     let tree = panel.tree().expect("agent panel tree");
     tree.assert_key("agent-review-panel")
         .expect("agent findings review panel");
-    assert!(
-        tree.assert_any_text("Agent review panel opened").is_ok(),
-        "alt+v should open the agent review panel for the active agent tab"
-    );
+    tree.assert_text("session-tab-badge-demo-04-agent_findings", "[F]2")
+        .expect("agent findings badge");
+    tree.assert_text("session-tab-badge-demo-04-agent_approvals", "[A]1")
+        .expect("single-use approval badge");
 }
