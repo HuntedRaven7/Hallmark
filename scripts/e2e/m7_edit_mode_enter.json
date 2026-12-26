@@ -1,0 +1,4 @@
+[
+  {"t": 0.10, "type": "tap", "key": "commit-card-0-1"},
+  {"t": 0.25, "type": "key", "name": "q", "alt": true, "shift": true}
+]

@@ -2049,47 +2049,34 @@ fn cancel_absorb(s: &mut State, _tx: &mut Tx) {
     s.set_status("Absorb preview cancelled");
 }
 
-fn enter_edit_mode(s: &mut State, _tx: &mut Tx) {
-    let commit = s
+fn enter_edit_mode(s: &mut State, tx: &mut Tx) {
+    let Some(commit) = s
         .reorder
         .commits
         .get(s.lane_board.selected_card)
         .map(|commit| commit.short_id.clone())
-        .or_else(|| active_lane(s))
-        .unwrap_or_else(|| "working copy".to_owned());
-    s.lane_board.edit_mode_commit = Some(commit.clone());
-    s.lane_board.last_keyboard_alternative = Some("edit_mode.enter".to_owned());
-    s.set_status(format!(
-        "Edit mode: {commit} — save with mod+alt+shift+s, cancel with alt+shift+u"
-    ));
-}
-
-fn leave_edit_mode(s: &mut State, save: bool) {
-    let Some(commit) = s.lane_board.edit_mode_commit.take() else {
-        s.set_status("Not in edit mode");
+    else {
+        if s.backend.is_none() {
+            // No repository open: keep the keyboard walkthrough state consistent.
+            s.lane_board.edit_mode_commit = Some("working copy".to_owned());
+            s.lane_board.last_keyboard_alternative = Some("edit_mode.enter".to_owned());
+            s.set_status(
+                "Edit mode: working copy — save with mod+alt+shift+s, cancel with alt+shift+u",
+            );
+        } else {
+            s.set_status("Select a commit card to enter edit mode");
+        }
         return;
     };
-    s.lane_board.last_keyboard_alternative = Some(
-        if save {
-            "edit_mode.save"
-        } else {
-            "edit_mode.cancel"
-        }
-        .to_owned(),
-    );
-    s.set_status(if save {
-        format!("Saved and exited edit mode for {commit}")
-    } else {
-        format!("Cancelled edit mode for {commit}")
-    });
+    crate::edit_mode::enter(s, tx, &commit);
 }
 
-fn save_edit_mode(s: &mut State, _tx: &mut Tx) {
-    leave_edit_mode(s, true);
+fn save_edit_mode(s: &mut State, tx: &mut Tx) {
+    crate::edit_mode::save(s, tx, None);
 }
 
-fn cancel_edit_mode(s: &mut State, _tx: &mut Tx) {
-    leave_edit_mode(s, false);
+fn cancel_edit_mode(s: &mut State, tx: &mut Tx) {
+    crate::edit_mode::cancel(s, tx);
 }
 
 fn move_timeline(s: &mut State, delta: isize) {
@@ -4302,13 +4289,29 @@ fn render_commit_row(s: &State, lane_index: usize, card_index: usize) -> El {
                 44.0,
                 &p,
             ));
+        let third_row = row()
+            .key(format!("commit-actions-{lane_index}-{card_index}-3"))
+            .w_full()
+            .gap(space::S1)
+            .items_center()
+            .px(space::S3)
+            .child(commit_action_button(
+                format!("commit-action-{lane_index}-{card_index}-edit-mode"),
+                "Edit commit",
+                "edit_mode.enter",
+                card_index,
+                true,
+                86.0,
+                &p,
+            ));
         out = out.child(
             col()
                 .key(format!("commit-actions-{lane_index}-{card_index}"))
                 .w_full()
                 .gap(space::S1)
                 .child(first_row)
-                .child(second_row),
+                .child(second_row)
+                .child(third_row),
         );
     }
     out
