@@ -31,9 +31,13 @@ pub fn normalize(path: &Path) -> PathBuf {
 }
 
 /// Forward-slash separated string form of a path, for domain types and fixtures.
+///
+/// Rust's `\\?\` verbatim prefix on Windows is stripped so Git for Windows never receives
+/// `//?/C:/...` path arguments (see `worktree_ops::clean_git_path`).
 #[must_use]
 pub fn slash_string(path: &Path) -> String {
-    normalize(path).to_string_lossy().replace('\\', "/")
+    let text = normalize(path).to_string_lossy().replace('\\', "/");
+    text.strip_prefix("//?/").unwrap_or(&text).to_owned()
 }
 
 /// Stable, platform-independent 64-bit FNV-1a hash of a normalized path.
